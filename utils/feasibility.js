@@ -42,6 +42,66 @@ const ADD_ONS = [
 ];
 
 const keyOf = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+// ---------- Investment: what it costs to set up each stream on THIS space ----------
+// Ranges in ₹ for the build (equipment, surface, structures, fit-out). They depend on the stream, on how many units
+// fit in the area it gets (courts, kiosks, chargers, cottages) and on the kind of space: a court on a terrace needs
+// a raised, waterproof base and costs more than one on ground; open land needs more base work than a shed.
+// Site readiness (clean site, water, washrooms, power connection) is the owner's part and is not included.
+// The owner can invest and keep the profit, or our investing partner funds it (see investOptions).
+const clampN = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const L = 100000;
+function investFor(key, { area, typeKey }) {
+  const terrace = /terrace|rooftop/.test(typeKey);
+  const openLand = /land|vacant|site|open/.test(typeKey) && !terrace;
+  const shed = /shed|factory|godown|warehouse/.test(typeKey);
+  const a = area || 0;
+  switch (key) {
+    case 'courts': {   // pickleball / padel / box cricket: about 2,500 sq ft per court with run-off
+      const n = clampN(Math.floor(a / 2500) || 1, 1, 6);
+      const per = terrace ? [12 * L, 15 * L] : openLand ? [9 * L, 12 * L] : [8 * L, 10 * L];
+      return { low: n * per[0], high: n * per[1], basis: `${n} court${n > 1 ? 's' : ''} × ₹${per[0] / L}–${per[1] / L} lakh${terrace ? ' (terrace base and waterproofing)' : ''}` };
+    }
+    case 'kiosks': {   // food and quick-retail kiosks, about 400 sq ft each with seating
+      const n = clampN(Math.floor(a / 700) || 2, 2, 8);
+      return { low: n * 2 * L, high: n * 4 * L, basis: `${n} kiosks × ₹2–4 lakh (structure, power, seating)` };
+    }
+    case 'ev': {       // EV charging bays: about 500 sq ft per bay incl. parking
+      const n = clampN(Math.floor(a / 800) || 2, 2, 6);
+      return { low: n * 1.5 * L, high: n * 4 * L, basis: `${n} charging bays × ₹1.5–4 lakh` };
+    }
+    case 'markets':    // weekend market / pop-ups: stalls, lights, shade
+      return { low: Math.round(1 * L + a * 10), high: Math.round(3 * L + a * 20), basis: 'Stalls, lighting and shade for weekend markets' };
+    case 'storage':    // racks, security, lighting; open land needs a shed first
+      return openLand
+        ? { low: Math.round(a * 250), high: Math.round(a * 450), basis: 'A covered shed, racks and security on open land' }
+        : { low: Math.round(a * 40), high: Math.round(a * 100), basis: 'Racks, lighting and security' };
+    case 'darkstore':
+      return { low: Math.round(a * (openLand ? 400 : 150)), high: Math.round(a * (openLand ? 700 : 300)), basis: openLand ? 'A covered structure plus racks and cold storage' : 'Fit-out, racks and cold storage' };
+    case 'banquet':
+      return { low: Math.round(a * (shed ? 120 : 150)), high: Math.round(a * (shed ? 200 : 250)), basis: 'Lawn or hall setup, lighting, washrooms and kitchen area' };
+    case 'carcare':
+      return { low: 5 * L, high: 10 * L, basis: 'Washing bays, equipment and drainage' };
+    case 'qsr':
+      return { low: 15 * L, high: 30 * L, basis: 'Drive-through or outlet structure (often funded by the brand)' };
+    case 'cottages': { // NomadLivings cottages, about 8,000 sq ft each with open area
+      const n = clampN(Math.floor(a / 8000) || 1, 1, 15);
+      return { low: n * 6 * L, high: n * 10 * L, basis: `${n} cottage${n > 1 ? 's' : ''} × ₹6–10 lakh` };
+    }
+    default:
+      return { low: 0, high: 0, basis: '' };
+  }
+}
+// What the owner keeps if they invest: site revenue minus running costs (about half), and how long until the money is back
+function investOptions(monthly, inv) {
+  if (!inv || !inv.high) return null;
+  const profit = round100(monthly * 0.5);
+  const mid = (inv.low + inv.high) / 2;
+  return {
+    selfFunded: { profitMonthly: profit, paybackMonths: profit ? Math.ceil(mid / profit) : null },
+    partnerFunded: { lockInYears: 5, note: 'Our investing partner funds the build; a 5-year lock-in until the investment is recovered, so your profit share is lower until then.' }
+  };
+}
 const ROAD_FACTOR = { main: 1, inner: 0.75, outskirts: 0.55 };
 const ROAD_NAME = { main: 'On a main road', inner: 'On an inner road', outskirts: 'Outskirts or industrial area' };
 // "all the time", "24x7", "always free" mean the whole space is free; anything else written in is part-time
@@ -102,6 +162,12 @@ function feasibilityFor(user) {
       investment: n.investment, funding: fundedBy(u.funder), time: u.build, runBy: n.runBy, ...rating
     };
   });
+  // Tailored investment for each core stream on this space
+  for (const c of core) {
+    const inv = investFor(c.key, { area: c.area, typeKey });
+    c.invest = inv.high ? { low: round100(inv.low), high: round100(inv.high), basis: inv.basis } : null;
+    c.options = investOptions(c.monthly, c.invest);
+  }
 
   // Add-on streams that suit this space
   const sCtx = { typeKey, road, uses: uses.map(u => u.key) };
@@ -109,11 +175,13 @@ function feasibilityFor(user) {
     // Solar is rent per sq ft on about half the area; the rest are flat monthly ranges
     const low = a.perSqft ? round100(size * 0.5 * a.perSqft[0]) : a.low;
     const high = a.perSqft ? round100(size * 0.5 * a.perSqft[1]) : a.high;
-    return { key: a.key, kind: 'addon', name: a.name, low, high, investment: a.investment, funding: a.funding, time: a.time, runBy: a.runBy,
+    return { key: a.key, kind: 'addon', name: a.name, low, high, investment: a.investment, invest: { low: 0, high: 0, basis: a.funding }, funding: a.funding, time: a.time, runBy: a.runBy,
       feasibility: road === 'outskirts' && a.key !== 'solar' && a.key !== 'telecom' ? 'Medium' : 'High', reasons: a.note ? [a.note] : [] };
   });
 
   const coreTotal = core.reduce((t, c) => t + c.monthly, 0);
+  const investTotal = core.reduce((t, c) => ({ low: t.low + (c.invest?.low || 0), high: t.high + (c.invest?.high || 0) }), { low: 0, high: 0 });
+  const lakh = (n) => (n >= 10000000 ? `${(n / 10000000).toFixed(1).replace(/\.0$/, '')} crore` : n >= 100000 ?`${(n / 100000).toFixed(n >= 1000000 ? 0 : 1).replace(/\.0$/, '')} lakh` : n.toLocaleString('en-IN'));
   const addOnLow = addOns.reduce((t, a) => t + a.low, 0), addOnHigh = addOns.reduce((t, a) => t + a.high, 0);
   const high = core.filter(c => c.feasibility === 'High');
   const medium = core.filter(c => c.feasibility === 'Medium');
@@ -136,7 +204,7 @@ function feasibilityFor(user) {
     ['When it is free', fullTime ? 'All the time: long-term uses are possible' : `${s.hours}: suits events, markets and parking more than fixed builds`],
     ['Uses that fit well', pending ? 'Shown once you add the type and size' : `${high.length} high, ${medium.length} medium, ${core.length - high.length - medium.length} low`],
     ['Revenue streams', `${core.length} core + ${addOns.length} add-on${user?.feasibilityAi?.streams?.length ? ` + ${user.feasibilityAi.streams.length} suggested by AI` : ''}`],
-    ['Investment from you', 'Nothing upfront: brands, operators or RentMySite can fund the build-out (see the share tiers)'],
+    ['Investment', investTotal.high ? `₹${lakh(investTotal.low)}–${lakh(investTotal.high)} for all core streams. Invest it yourself and keep the profit, or our investing partner funds it (5-year lock-in until recovered).` : 'Shown once you add the type and size'],
     ['Time to first revenue', startWith.length ? `${core.concat(addOns).find(x => x.name === startWith[0]).time}, starting with ${startWith[0].toLowerCase()}` : 'After the survey']
   ];
 
@@ -144,7 +212,7 @@ function feasibilityFor(user) {
     verdict, indicators, startWith,
     core, addOns,
     ai: user?.feasibilityAi?.streams?.length && user.feasibilityAi.inputs === inputsKey(user) ? user.feasibilityAi : null,
-    totals: { core: coreTotal, addOnLow, addOnHigh, low: coreTotal + addOnLow, high: coreTotal + addOnHigh },
+    totals: { core: coreTotal, addOnLow, addOnHigh, low: coreTotal + addOnLow, high: coreTotal + addOnHigh, investLow: investTotal.low, investHigh: investTotal.high },
     preparedOn: new Date().toISOString()
   };
 }
@@ -249,4 +317,4 @@ function aiDue(user) {
   return Date.now() - new Date(user.feasibilityAiTriedAt || 0).getTime() > 10 * 60 * 1000;
 }
 
-module.exports = { feasibilityFor, rankedUses, refreshAi, aiDue, aiConfigured, inputsKey, isFullTime, rateUse, NEEDS, ADD_ONS };
+module.exports = { investFor, investOptions, feasibilityFor, rankedUses, refreshAi, aiDue, aiConfigured, inputsKey, isFullTime, rateUse, NEEDS, ADD_ONS };

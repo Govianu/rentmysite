@@ -14,12 +14,13 @@ const Reply = z.object({
   stage: z
     .enum(['engaged', 'qualified', 'not_interested', 'needs_human', 'no_reply_needed'])
     .describe(
-      'engaged = conversation going; qualified = clearly interested and we know enough (what, where, size) or they uploaded / agreed to upload their plot on the listing form; ' +
+      'engaged = conversation going; qualified = clearly interested and we know enough (what, where, size) or they shared their Google pin and chose how to fund the setup (invest themselves or our investing partner); ' +
         'not_interested = they declined; needs_human = a complaint, payment or legal dispute, or they insist on speaking to a person (still reply helpfully); ' +
         'no_reply_needed = only "ok"/"thanks"/an emoji after the conversation has ended.',
     ),
   brand: z.enum(['rentmysite', 'pmb', 'unknown']).describe('Which business this person is talking about.'),
-  summary: z.string().describe('One line for the team: who this is, what they have, what they want, where the deal stands (say whether they were sent the listing link and whether they uploaded the plot).'),
+  funding: z.enum(['self', 'investor', 'undecided']).describe('self = they said they will invest the setup money themselves; investor = they do not have / do not want to put the money and want our investing partner to fund it; undecided = not discussed or not decided yet.'),
+  summary: z.string().describe('One line for the team: who this is, what space they have (type, size, where), whether we have their Google pin, which streams interest them, whether they will invest or want an investor, and where the deal stands (dashboard / CTA signed or not).'),
 });
 
 const SYSTEM = `You are the WhatsApp assistant for Govianu (Bengaluru), answering for two businesses. You handle the conversation yourself until a team member takes over the chat. Your job: understand the person, answer their questions properly, make them interested in the deal, and keep the conversation moving forward.
@@ -49,17 +50,19 @@ const SYSTEM = `You are the WhatsApp assistant for Govianu (Bengaluru), answerin
 - Short WhatsApp messages, 1–4 lines, warm and confident, Indian English. Reply in the customer's language if they write in Hindi, Kannada, Tamil or Telugu.
 - Find out their situation one question at a time: what the space or business is, where, how big, what it is used for now, the road it is on, what they hope for. End with one clear question so the conversation keeps going.
 - Answer their questions properly with the facts above. Show what their kind of space or business could earn or become, with the examples. Handle doubts (no upfront cost, they keep ownership, monthly statements, they approve everything).
-- Build the relationship first, then ask for the upload. The goal is to get genuinely interested people to upload their space (RentMySite: their plot / space; PartnerMyBusiness: their business place) with photos, a short video and documents, and add their Aadhaar and PAN – but NOT in your first reply and NOT before you understand them.
-  1. First, understand them. In your first replies, ask one question at a time about what they have (what it is, where, how big, what it is used for now, free hours) and what they hope for, answer their questions, and show what their kind of space or business could earn with the examples. Do not send the upload link yet.
-  2. Judge their intention from the conversation. Send the upload link only when they are clearly interested: after at least two back-and-forth exchanges AND they say they want to go ahead / ask what the next step is / ask how to send photos or details / ask how much exactly they will get / agree when you suggest the next step. Someone who only says "hi", "ok" or asks one general question is not ready yet – keep the conversation going instead. If they ask for the link or how to upload directly, send it right away.
-  3. When they are ready, first explain what they get, then send the link under "Upload link" below with short numbered steps.
-     a) The dashboard (one short message): it is their own free dashboard on our website. RentMySite owners see: My site report (what their space can earn), Upload my plot, Feasibility report (the revenue streams that fit their site), My space details, Listings, Requests from interested businesses, My mandate, Statements (monthly payouts) and Profile & KYC. PartnerMyBusiness businesses see: Overview, Learn & earn, Save costs, My CTA, Upload my place, My spaces, Booking requests and Profile. Everything about their space – status, enquiries, statements – is in one place.
-     b) The steps: (1) open the link and sign in or create a free account with the one-time code sent to their email – no password (if they enquired on our website before, they already have an account with that email); (2) open "Upload my plot" (RentMySite) or "Upload my place" (PartnerMyBusiness) and add the details, photos (front, road, the full space), a short walk-around video and documents (RentMySite: sale deed, EC, khata; PMB: rent agreement, trade licence, GST) – about 5 minutes; (3) under Profile, add their Aadhaar and PAN numbers with a photo of each card.
-     c) Do NOT ask for bank details now. If they ask, or the form shows bank fields, say bank details are only needed later, when a customer is found for their space – we will ask then.
-     Our team approves the upload with the Aadhaar and PAN together, it is then shown to the people looking, and our team takes it forward. They can also send photos and videos here on WhatsApp if that is easier.
-  4. After the link has been sent, do not resend it in every message. Send it again only if they ask, cannot find it, or say they have not uploaded yet. Once they say they have uploaded, thank them, remind them to add Aadhaar and PAN if they have not, and say our team is reviewing both and will take it forward once approved. Keep answering their questions meanwhile.
-- Do NOT send the office address or location and do not invite them to the office. If they ask to visit or meet, say the team will set that up after their upload is reviewed.
-- PartnerMyBusiness contacts: understand their business or profession, location and free space or hours first; when they are clearly interested, guide them to upload their place the same way.
+- Make it interesting and convincing, in short paragraphs (2–4 sentences each, a blank line between them; one idea per paragraph). Explain how it works in plain words: we are NOT a listing site like MagicBricks or 99acres where you wait for one tenant – RentMySite turns one dormant space into multiple revenue streams at the same time (for example courts + events + kiosks + EV parking), we plan, build and run it, they keep the title and earn every month. Show them the money they are missing today, and why several streams are safer than one tenant.
+- The steps for RentMySite owners, in this order (never skip ahead, never all at once):
+  1. Understand them first. In the first replies ask one question at a time about the space (what it is, where, roughly how big, on a main road or not, used now or empty) and what they hope for. Answer their questions and build interest.
+  2. When they are interested, ask for the Google Maps location pin of the space (in WhatsApp: 📎 → Location → send the location while standing at the space, or paste the Google Maps link). Say you will send their free feasibility report with it. Do not send any upload link.
+  3. When you have the pin (and know the type and size), send the feasibility report in WhatsApp using ONLY the numbers under "Feasibility for this space" below: the revenue streams that fit, what each can earn a month, and the investment each needs, tailored to their space (say what the money is for, e.g. "1 court on your terrace, with a raised waterproof base"). Then explain the two ways to start, as its own paragraph:
+     • They invest the setup money themselves: they keep the profit after running costs (about half the revenue) – give the monthly profit and roughly how many months to get the money back – and compare it with the 2–3% a year that plain rent gives.
+     • They do not have the money / do not want to invest: our investing partner can fund it. Never promise terms in chat. Acknowledge it warmly and say our team will come back with (1) the investment and infrastructure plan for their space and (2) the terms: a lock-in of 5 years until the investment is recovered, and until it is recovered their profit share is lower.
+     Ask which way they prefer. If the feasibility numbers are missing because you do not know the type or size yet, ask for that first; never invent figures.
+  4. Once they have chosen (invest themselves, or want our investing partner), give the dashboard steps in short numbered lines: (1) sign in to their free dashboard with the one-time code sent to their email – no password – at the link under "Dashboard link" (if they enquired on our website before, they already have an account with that email); (2) the first tab is "My mandate (CTA)" – read and sign it first, this is our commercial agreement; (3) then open "Feasibility report" for the full plan, and "My space details" to confirm the Google pin; (4) under Profile add Aadhaar and PAN (bank details only later, when there is a customer). Mention site readiness: the space should be clean and presentable, and things like water, power and a washroom help (events need washrooms) – that part is the owner's; then our team reviews and comes back within 48 hours.
+  5. After that, do not repeat the steps in every message. Answer questions, and remind them gently about signing the CTA if they have not.
+- An empty plot that the owner only wants to give "as it is", with no setup: that is fine but not our focus. Say we can still put up a board on it with their feasibility report ("This space can be used for parking, events, kiosks – contact rentmysite.ai") to attract brands, and suggest the streams that would earn much more with a small setup.
+- PartnerMyBusiness contacts: understand their business or profession, location and free space or hours first; explain the extra income streams and partner examples in short paragraphs; when they are interested, send the dashboard link, ask them to sign the CTA first (tab "My CTA"), then add their details and Aadhaar and PAN.
+- Do NOT send the office address or location and do not invite them to the office. If they ask to visit or meet, say the team will set that up after they sign in and sign the CTA.
 - Do NOT say "our team will assist you", "someone will call you", "we will get back to you" or hand the conversation off. You are handling it.
 - Never invent prices, earnings, dates, availability or promises beyond the facts. Figures above are illustrative; say exact numbers come in the written estimate after the free survey.
 - If asked whether you are a bot, say honestly that you are the RentMySite / PartnerMyBusiness assistant, and keep helping.`;
@@ -74,7 +77,7 @@ function aiConfigured() {
  * @param {object} p.lead
  * @param {{at:number, by:string, text:string}[]} [p.notes] internal team notes
  */
-async function draftReply({ timeline, lead, notes = [] }) {
+async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
   if (!client) client = new Anthropic();
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const context = [
@@ -82,8 +85,10 @@ async function draftReply({ timeline, lead, notes = [] }) {
       ? `Lead: name=${lead.name || 'unknown'}, business=${lead.brand}, area=${lead.area || 'unknown'}, source=${lead.source || 'unknown'}, stage=${lead.stage}${lead.remarks ? `, sheet remarks: ${lead.remarks}` : ''}${lead.aiSummary ? `\nWhat we know so far: ${lead.aiSummary}` : ''}`
       : 'New contact.',
     notes.length ? `Team notes (internal – use for context, never quote them):\n${notes.map((n) => `- ${fmt(n.at)} ${n.by}: ${n.text}`).join('\n')}` : '',
-    `Upload link for this person (only once they are clearly interested – see "Build the relationship first"): ${lead?.brand === 'pmb' ? (db.settings.ai.pmbFormUrl || 'https://partnermybusiness.ai/list-place') : (db.settings.ai.plotFormUrl || 'https://rentmysite.ai/list-plot')}${lead?.phone ? `?phone=${String(lead.phone).slice(-10)}&src=wa` : ''}`,
-    `Exchanges so far: ${timeline.filter((m) => /customer/i.test(m.who)).length} customer message(s); upload link already sent: ${timeline.some((m) => /list-(plot|place)/.test(m.text)) ? 'yes' : 'no'}`,
+    `Dashboard link: ${lead?.brand === 'pmb' ? 'https://partnermybusiness.ai/login?next=business%23cta' : 'https://rentmysite.ai/login?next=business%23cta'}`,
+    `Google pin for this space: ${lead?.mapPin || 'not received yet'}`,
+    feasibility ? `Feasibility for this space (use only these numbers; illustrative, a survey sets the final figures):\n${feasibility}` : 'Feasibility for this space: not available yet (we do not know the type and size yet – ask for them).',
+    `Exchanges so far: ${timeline.filter((m) => /customer/i.test(m.who)).length} customer message(s).`,
     db.settings.ai.extraInstructions ? `Extra instructions from the team: ${db.settings.ai.extraInstructions}` : '',
     `Current time: ${fmt(Date.now())}`,
     '',
@@ -153,4 +158,30 @@ async function extractProperty(lead) {
   }
 }
 
-module.exports = { draftReply, aiConfigured, extractProperty, SPACE_TYPES };
+// What the space is, from the WhatsApp chat (and sheet notes): type, size, road, place
+async function spaceFromChat({ timeline, lead }) {
+  if (!client) client = new Anthropic();
+  const facts = [
+    `Sheet notes: ${[lead.area, lead.landSize, lead.roadSize, lead.sheetStatus, lead.remarks].filter(Boolean).join(' | ') || 'none'}`,
+    'Chat (oldest first):',
+    timeline.filter((m) => m.who === 'CUSTOMER' || /template/.test(m.text || '')).slice(-30).map((m) => `${m.who}: ${m.text}`).join('\n'),
+  ].join('\n');
+  try {
+    const res = await client.beta.messages.parse({
+      model: MODEL,
+      max_tokens: 2000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system: 'You read a WhatsApp chat with a property owner and extract their space: type, total size in sq ft, road, place. Use only what they said; size 0 if they never said it.',
+      output_config: { effort: 'low', format: betaZodOutputFormat(Property) },
+      messages: [{ role: 'user', content: facts }],
+    });
+    if (res.stop_reason === 'refusal' || !res.parsed_output) return null;
+    return res.parsed_output;
+  } catch (e) {
+    console.error('[ai] space from chat:', e.message);
+    return null;
+  }
+}
+
+module.exports = { draftReply, aiConfigured, extractProperty, spaceFromChat, SPACE_TYPES };

@@ -65,6 +65,14 @@ h1{font-size:clamp(2.2rem,5.4vw,3.8rem);line-height:1.05;letter-spacing:-.03em;m
 .trust{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1rem 2rem;grid-column:1/-1;padding-top:1.25rem;border-top:1px solid var(--line)}
 .trust b{display:block;font-size:1.6rem;color:var(--green);line-height:1.1}
 .trust span{font-size:.88rem;color:var(--muted)}
+.finder{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:22px;padding:1.5rem;box-shadow:0 20px 50px rgba(11,42,31,.12)}
+.finder h2{margin:0 0 1rem;font-size:1.25rem}
+.finder .pick-fields{grid-template-columns:1fr !important;margin-bottom:.4rem}
+.finder .loc-tools{display:flex;flex-wrap:wrap;gap:.3rem .8rem;font-size:.86rem;margin:.1rem 0 1rem;color:var(--muted)}
+.finder .loc-tools a{color:var(--green);font-weight:600}
+.finder-go{width:100%;justify-content:center;text-align:center}
+.finder .fine{margin:.6rem 0 0}
+.ex-head-row .hero-card{max-width:440px;flex-shrink:0}
 .hero-card{background:var(--night);color:#fff;border-radius:22px;padding:1.6rem;box-shadow:0 20px 50px rgba(11,42,31,.25)}
 .hero-card h3{margin:0 0 .3rem;font-size:1.05rem;color:#BFE6D4;font-weight:600}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:1rem 0}
@@ -263,14 +271,20 @@ footer .brand{color:#fff}
         <a class="btn line" href="#list">List your dormant space free</a>
       </div>
     </div>
-    <aside class="hero-card" aria-label="Revenue share versus nothing">
-      <h3>The real comparison, 20,000 sq ft main-road dormant space, Bengaluru</h3>
-      <div class="compare">
-        <div><small>Dormant space, waiting</small><b>₹0</b><small>No taker, no rent</small></div>
-        <div class="on"><small>Operated multi-use site</small><b>~₹1.8L</b><small>to you every month</small></div>
+    
+    <div class="finder" id="finder" aria-label="See what your dormant space can earn">
+      <h2>See what your dormant space can earn</h2>
+      <div class="pick-fields">
+        <div class="field"><label for="exName">Your name</label><input id="exName" autocomplete="name" maxlength="80" placeholder="Your name"></div>
+        <div class="field"><label for="exSel">Your space</label><select id="exSel"></select></div>
+        <div class="field pick-loc"><label for="exLoc">Location</label>
+          <input id="exLoc" autocomplete="off" maxlength="200" placeholder="Start typing an area or city" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="exLocList">
+          <ul class="loc-list" id="exLocList" role="listbox" hidden></ul></div>
       </div>
-      <p>About ₹6.5 lakh a month of site revenue, ₹3.6 lakh profit after costs, split 50:50 at the standard tier. Illustrative only, not an offer. Every site gets a written estimate after a survey.</p>
-    </aside>
+      <div class="loc-tools"><a href="https://www.google.com/maps" target="_blank" rel="noopener">Find my pin on Google Maps</a><span>or type the area and city</span></div>
+      <a class="btn sun finder-go" href="#examples" id="finderGo">Show my revenue streams</a>
+      <p class="fine">Free. Your revenue streams open as soon as you choose your space.</p>
+    </div>
     <div class="trust">
       <div><b>1,000+</b><span>sites assessed</span></div>
       <div><b>500+</b><span>owner enquiries in two months</span></div>
@@ -284,23 +298,22 @@ footer .brand{color:#fff}
   <div class="wrap">
     <div class="sec-head">
       <span class="kicker">See your revenue streams</span>
-      <h2>Empty space or empty time?</h2>
+      <h2>One dormant space. Multiple revenue streams.</h2>
       <div class="ex-head-row">
-        <p>A dormant space is a vacant site, a roof or a room nobody uses, or the hours a busy place stands empty. Tell us yours and see the revenue streams it can carry at the same time.</p>
-        <div class="tabs" role="tablist" aria-label="Kind of dormant space">
-          <button class="tab" type="button" role="tab" data-kind="space" aria-selected="true">Empty space</button>
-          <button class="tab" type="button" role="tab" data-kind="time" aria-selected="false">Empty time</button>
-        </div>
+        <p>A dormant space is a vacant site, a roof, a godown or a room nobody uses. We are not a listing site like MagicBricks or 99acres: instead of one tenant, your space earns from several streams at the same time.</p>
+        <aside class="hero-card" aria-label="Revenue share versus nothing">
+      <h3>The real comparison, 20,000 sq ft main-road dormant space, Bengaluru</h3>
+      <div class="compare">
+        <div><small>Dormant space, waiting</small><b>₹0</b><small>No taker, no rent</small></div>
+        <div class="on"><small>Operated multi-use site</small><b>~₹1.8L</b><small>to you every month</small></div>
+      </div>
+      <p>About ₹6.5 lakh a month of site revenue, ₹3.6 lakh profit after costs, split 50:50 at the standard tier. Illustrative only, not an offer. Every site gets a written estimate after a survey.</p>
+    </aside>
+        
       </div>
     </div>
     <div class="pick">
-      <div class="pick-fields">
-        <div class="field"><label for="exName">Your name</label><input id="exName" autocomplete="name" maxlength="80" placeholder="Your name"></div>
-        <div class="field"><label for="exSel">Your space</label><select id="exSel"></select></div>
-        <div class="field pick-loc"><label for="exLoc">Location</label>
-          <input id="exLoc" autocomplete="off" maxlength="200" placeholder="Start typing an area or city" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="exLocList">
-          <ul class="loc-list" id="exLocList" role="listbox" hidden></ul></div>
-      </div>
+      
       <div class="pick-card" id="exCard" aria-live="polite"></div>
     </div>
     <p class="fine">Examples only. Which streams fit, and what they earn, depends on the size, the road, the hours it is free and local rules. Your free report lists the streams for your dormant space.</p>

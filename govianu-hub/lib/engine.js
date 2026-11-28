@@ -141,6 +141,9 @@ function textOf(data) {
   const c = data.context || {};
   if (data.type === 'text') return c.body || '';
   if (data.type === 'template') return `[template] ${c.template_name || ''}`.trim();
+  // A shared WhatsApp location: keep it as a Google Maps link the team and the AI can use
+  const lat = c.latitude ?? c.location?.latitude, lng = c.longitude ?? c.location?.longitude;
+  if (data.type === 'location' || (lat != null && lng != null)) return `[location pin] https://maps.google.com/?q=${lat},${lng}${c.name ? ' ' + c.name : ''}${c.address ? ', ' + c.address : ''}`.trim();
   if (c.caption) return `${c.caption} [${data.type}]`;
   if (c.body) return c.body;
   return `[${data.type || 'message'}]`;
@@ -167,6 +170,8 @@ async function handleWhatsApp(ev) {
       const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' });
       autoAssign(lead);
       lead.lastInboundAt = at;
+      const pin = String(text).match(/https?:\/\/(?:maps\.google\.[a-z.]+\/\S*|(?:www\.)?google\.[a-z.]+\/maps\S*|maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+)/i);
+      if (pin) { lead.mapPin = pin[0]; lead.mapPinAt = at; }
       lead.waWindowUntil = Date.parse(conv.expire_at) || at + 24 * 60 * MIN;
       lead.myopConversationId = conv.id || lead.myopConversationId;
       advance(lead, 'replied');
@@ -525,6 +530,26 @@ const nameOfSender = (by) => {
   return e ? `US (${e.name})` : 'US';
 };
 
+// The feasibility numbers the AI may quote: the space read from the chat (cached until the customer writes again)
+async function feasibilityText(lead, timeline) {
+  const { spaceFromChat } = require('./ai');
+  if (!lead.chatSpace || lead.chatSpace.at !== lead.lastInboundAt) {
+    const sp = await spaceFromChat({ timeline, lead });
+    if (sp) lead.chatSpace = { ...sp, at: lead.lastInboundAt };
+  }
+  const sp = lead.chatSpace;
+  if (!sp || !sp.sizeSqft || !sp.type || sp.type === 'Other') return '';
+  const f = require('../../utils/feasibility').feasibilityFor({ space: { type: sp.type, size: sp.sizeSqft, road: sp.road === 'unknown' ? 'main' : sp.road, location: sp.place } });
+  const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+  const lines = [`Space: ${sp.property || sp.type} (${sp.sizeSqft.toLocaleString('en-IN')} sq ft, ${sp.road} road${sp.place ? ', ' + sp.place : ''})`];
+  for (const c of f.core.filter((x) => x.monthly)) {
+    lines.push(`- ${c.name}: about ${inr(c.monthly)} a month site revenue; investment ${c.invest ? `${inr(c.invest.low)}–${inr(c.invest.high)} (${c.invest.basis})` : 'little'}${c.options ? `; if they invest: about ${inr(c.options.selfFunded.profitMonthly)} profit a month, money back in about ${c.options.selfFunded.paybackMonths} months` : ''}; feasibility ${c.feasibility}`);
+  }
+  for (const a of f.addOns.slice(0, 3)) lines.push(`- Add-on ${a.name}: ${inr(a.low)}–${inr(a.high)} a month; no investment from the owner (${a.funding})`);
+  lines.push(`All core streams together: about ${inr(f.totals.core)} a month; total investment ${inr(f.totals.investLow)}–${inr(f.totals.investHigh)}`);
+  return lines.join('\n');
+}
+
 async function aiReply(phone) {
   const pend = db.pending[phone];
   const lead = db.leads[phone];
@@ -545,10 +570,22 @@ async function aiReply(phone) {
     })),
   ].sort((a, b) => a.at - b.at);
   const notes = (lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text }));
-  const out = await draftReply({ timeline, lead, notes });
+  const feasibility = lead.brand === 'pmb' ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
+  const out = await draftReply({ timeline, lead, notes, feasibility });
   if (!out || db.pending[phone]?.status !== 'open' || lead.aiPaused) return;
   if (out.brand !== 'unknown' && !lead.brandLocked && lead.stage === 'replied' && !lead.campaign?.sentAt) lead.brand = out.brand;
   lead.aiSummary = out.summary;
+  // They want our investing partner to fund the setup: the team prepares the investment + infrastructure plan
+  if (out.funding && out.funding !== 'undecided' && lead.funding !== out.funding) {
+    lead.funding = out.funding;
+    const what = out.funding === 'investor' ? 'Wants our investing partner to fund the setup – prepare the investment & infrastructure plan and the 5-year lock-in terms' : 'Will invest the setup money themselves';
+    lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: what }];
+    logActivity(null, 'note', lead, what);
+    if (out.funding === 'investor') {
+      const owner = employee(lead.assignedTo);
+      for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, `💰 Needs investor funding: ${lead.name || fmtPhone(phone)} – prepare the investment & infrastructure plan.\n${out.summary}`, phone);
+    }
+  }
   if (out.reply.trim() && out.stage !== 'no_reply_needed') {
     await hubSend(null, phone, { text: out.reply.trim(), by: 'ai' });
     pend.aiReplied = true;
@@ -785,4 +822,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

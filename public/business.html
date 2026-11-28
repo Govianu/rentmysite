@@ -24,13 +24,12 @@
       <span id="whoStatus"></span>
     </div>
     <nav class="nav" aria-label="Dashboard">
+      <a href="#cta" data-view="cta">My mandate (CTA)</a>
       <a href="#overview" data-view="overview">My site report</a>
-      <a href="#plots" data-view="plots">Upload my plot</a>
       <a href="#feasibility" data-view="feasibility">Feasibility report</a>
       <a href="#space" data-view="space">My space details</a>
       <a href="#spaces" data-view="spaces">Listings</a>
       <a href="#bookings" data-view="bookings">Requests</a>
-      <a href="#cta" data-view="cta">My mandate</a>
       <a href="#statements" data-view="statements">Statements</a>
       <a href="#profile" data-view="profile">Profile &amp; KYC</a>
     </nav>
@@ -61,7 +60,7 @@
           <div class="field"><label for="sSize">Size (sq ft)</label><input id="sSize" name="size" type="number" min="0" inputmode="numeric"></div>
         </div>
         <div class="row">
-          <div class="field"><label for="sLoc">Location or Google Maps link</label><input id="sLoc" name="location" maxlength="300"></div>
+          <div class="field"><label for="sLoc">Google Maps pin of your space</label><input id="sLoc" name="location" maxlength="300" placeholder="https://maps.app.goo.gl/…"><span class="hint">Open Google Maps, drop a pin on your space → Share → Copy link, and paste it here. <a href="https://www.google.com/maps" target="_blank" rel="noopener">Open Google Maps</a></span></div>
           <div class="field"><label for="sRoad">Road</label><select id="sRoad" name="road"><option value="main">On a main road</option><option value="inner">On an inner road</option><option value="outskirts">Outskirts or industrial area</option></select></div>
         </div>
         <div class="field"><label for="sHours">When is it free? <span class="hint">e.g. all the time, weekends, 9 pm to 9 am</span></label><input id="sHours" name="hours" maxlength="200"></div>
@@ -90,10 +89,6 @@
       <div class="panel empty"><strong>No statements yet</strong>Your first statement appears in the month your site starts earning.</div>
     </section>
 
-    <section id="view-plots" hidden>
-      <div class="view-head"><div><h1>Upload my plot</h1><p>Three steps: upload your plot, complete your KYC, and our team approves both together. Your phone number, exact address and documents are never shown publicly.</p></div></div>
-      <div id="plotsBox"><p class="meta">Loading…</p></div>
-    </section>
 
     <section id="view-profile" hidden>
       <div class="view-head"><div><h1>Profile &amp; KYC</h1><p>Needed before your site goes live, so we can pay you safely.</p></div></div>
@@ -112,6 +107,5 @@
 <script src="/js/cta-dash.js"></script>
 <script src="/js/owner.js"></script>
 <script src="/js/kyc.js"></script>
-<script src="/js/owner-plots.js"></script>
 </body>
 </html>
