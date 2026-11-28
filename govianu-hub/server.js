@@ -58,6 +58,20 @@ r.post('/api/site-event', h(async (req) => {
   return require('./lib/site').handleSiteEvent(req.body || {});
 }));
 
+// ───── hub.govianu.com website: off unless HUB_WEB=on ─────
+// The team works in WhatsApp & Calls inside the RentMySite and PartnerMyBusiness dashboards. The engine keeps running
+// for them (MyOperator webhook, website events and the sites' server-to-server calls with X-Hub-Key); only the hub's
+// own pages and email sign-in are switched off, and visitors are sent to the RentMySite team dashboard.
+const HUB_WEB = String(process.env.HUB_WEB || 'off').toLowerCase() === 'on';
+const TEAM_DASH = process.env.HUB_WEB_REDIRECT || 'https://rentmysite.ai/team?next=comms';
+if (!HUB_WEB) {
+  r.use((req, res, next) => {
+    if (req.path.startsWith('/api/webhooks') || req.path === '/api/site-event' || req.get('x-hub-key')) return next();
+    if (req.path.startsWith('/api/')) return res.status(410).json({ error: 'The Govianu Hub website is switched off. Use WhatsApp & Calls in the RentMySite or PartnerMyBusiness team dashboard.' });
+    return res.redirect(302, TEAM_DASH);
+  });
+}
+
 // ───── auth ─────
 r.post('/api/auth/request', h((req) => auth.requestCode(req.body.email)));
 r.post('/api/auth/verify', h((req, res) => {
