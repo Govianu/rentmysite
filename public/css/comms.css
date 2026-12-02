@@ -39,3 +39,7 @@
 .comms-reply select { min-height: 0; }
 .comms-contacted { margin: .8rem 0; padding: .55rem .8rem; border-radius: 10px; background: var(--teal-soft); }
 .comms-notes { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 340px; }
+/* 🔴 ready leads: Google pin + chose how to fund the setup – the only leads that alert the team */
+.comms-hot td { background: var(--danger-soft, #F7E3E0); }
+.comms-hot td:first-child { box-shadow: inset 4px 0 0 var(--danger, #A8372B); }
+.comms-hot-pill { background: var(--danger, #A8372B); color: #fff; font-weight: 700; }

@@ -1,4 +1,4 @@
-const { db, save, normPhone, fill, uid, now, employee, logActivity, notify } = require('./store');
+const { db, save, normPhone, fill, uid, now, employee, logActivity, notify, BRANDS } = require('./store');
 const myop = require('./myop');
 const { draftReply, aiConfigured } = require('./ai');
 const { sendMail, mailConfigured } = require('./mail');
@@ -61,11 +61,35 @@ const advance = (lead, to) => {
 
 // ───────────────────────── staff alerts ─────────────────────────
 const HUB_URL = () => (process.env.APP_URL || 'https://hub.govianu.com').replace(/\/$/, '');
+// The team dashboard of the lead's business, where WhatsApp & Calls lives
+const teamDash = (phone) => {
+  const site = BRANDS[db.leads[phone]?.brand]?.site || BRANDS.rentmysite.site;
+  try { return new URL(site).origin + '/team?next=comms'; } catch { return site; }
+};
+// 🔴 Ready: they shared the Google pin of their space AND chose how to fund it (invest themselves or our investing partner)
+const isHot = (lead) => Boolean(lead && lead.mapPin && ['self', 'investor'].includes(lead.funding));
+// The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
+const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !lead.aiPaused);
+const shouldAlert = (lead) => isHot(lead) || !aiHandles(lead);
+async function markHot(lead) {
+  if (!isHot(lead) || lead.hot) return;
+  lead.hot = true;
+  lead.hotAt = now();
+  advance(lead, 'qualified');
+  const how = lead.funding === 'self' ? 'will invest themselves' : 'wants our investing partner to fund it – prepare the investment & infrastructure plan';
+  lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Ready: shared the Google pin and ${how}` }];
+  logActivity(null, 'note', lead, `🔴 Ready lead: Google pin + ${lead.funding === 'self' ? 'self-funded' : 'investor-funded'}`);
+  const owner = employee(lead.assignedTo);
+  for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) {
+    await alertEmployee(e, `🔴 READY LEAD: ${lead.name || fmtPhone(lead.phone)} (${lead.brand}) shared the Google pin and ${how}.\nPin: ${lead.mapPin}\n${lead.aiSummary || ''}\nReply or call now to take over.`, lead.phone, { email: true });
+  }
+  save();
+}
 async function alertEmployee(emp, text, phone, { email = false } = {}) {
   if (!emp) return;
   notify(emp.id, text, phone);
   // On the phone the alert opens the lead itself (or the "waiting for reply" list for a reminder about several)
-  text = `${text}\n\n👉 Open: ${HUB_URL()}/#/${phone ? `lead/${phone}` : 'waiting'}`;
+  text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;
   const p = normPhone(emp.phone);
   if (p && myop.configured()) {
     const { templateName, variable } = db.settings.staffAlert;
@@ -179,7 +203,8 @@ async function handleWhatsApp(ev) {
       db.messages.push({ id: uid(), myopId: p.id, phone, brand: lead.brand, dir: 'in', by: 'customer', text, at, status: 'received' });
       const pend = openPending(lead, 'message', text, at);
       const emp = employee(lead.assignedTo);
-      if (pend.count === 1) {
+      if (pin) await markHot(lead);
+      if (pend.count === 1 && shouldAlert(lead)) {
         const who = emp && !isShared(emp) ? [emp] : alertTeam(lead.brand);
         const head = emp && !isShared(emp) ? '💬' : '💬 NEW – first to reply gets this lead:';
         for (const e of who) await alertEmployee(e, `${head} ${lead.name || fmtPhone(phone)} messaged on WhatsApp (${lead.brand}): "${text.slice(0, 120)}"`, phone);
@@ -395,7 +420,7 @@ async function finalizeCall(c) {
     openPending(lead, 'missed_call', `Missed call (${c.status})`, c.startedAt || now());
     await missedCallReply(lead).catch((e) => console.error('[missed-call reply]', lead.phone, e.message));
     const owner = employee(lead.assignedTo);
-    for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, `📞 Missed call from ${lead.name || fmtPhone(lead.phone)} (${lead.brand}). Please call back${owner && !isShared(owner) ? '' : ' – first to call gets this lead'}.`, lead.phone);
+    if (shouldAlert(lead)) for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, `📞 Missed call from ${lead.name || fmtPhone(lead.phone)} (${lead.brand}). Please call back${owner && !isShared(owner) ? '' : ' – first to call gets this lead'}.`, lead.phone);
   }
 }
 
@@ -581,11 +606,8 @@ async function aiReply(phone) {
     const what = out.funding === 'investor' ? 'Wants our investing partner to fund the setup – prepare the investment & infrastructure plan and the 5-year lock-in terms' : 'Will invest the setup money themselves';
     lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: what }];
     logActivity(null, 'note', lead, what);
-    if (out.funding === 'investor') {
-      const owner = employee(lead.assignedTo);
-      for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, `💰 Needs investor funding: ${lead.name || fmtPhone(phone)} – prepare the investment & infrastructure plan.\n${out.summary}`, phone);
-    }
   }
+  await markHot(lead);
   if (out.reply.trim() && out.stage !== 'no_reply_needed') {
     await hubSend(null, phone, { text: out.reply.trim(), by: 'ai' });
     pend.aiReplied = true;
@@ -595,7 +617,7 @@ async function aiReply(phone) {
     lead.aiQualifiedAlerted = true;
   }
   // the team hears about hot or tricky chats; the AI keeps the conversation going until someone takes over
-  if ((out.stage === 'qualified' && lead.aiQualifiedAlerted === true && !lead.aiQualifiedSent) || out.stage === 'needs_human') {
+  if (out.stage === 'needs_human') {
     if (out.stage === 'qualified') lead.aiQualifiedSent = true;
     const owner = employee(lead.assignedTo);
     const msg = `${out.stage === 'qualified' ? '🔥 HOT LEAD' : '🙋 Wants a person'}: ${lead.name || fmtPhone(phone)} (${lead.brand})\n${out.summary}\nThe assistant is chatting with them – reply or call to take over.`;
@@ -613,7 +635,7 @@ async function aiReply(phone) {
 async function reminderTick() {
   const r = db.settings.reminders;
   if (!r.enabled) return;
-  const open = Object.values(db.pending).filter((p) => p.status === 'open');
+  const open = Object.values(db.pending).filter((p) => p.status === 'open' && shouldAlert(db.leads[p.phone]));
   const overdue = open.filter((p) => now() - p.firstAt >= r.firstAfterMin * MIN);
   if (!overdue.length) return;
 
@@ -822,4 +844,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
