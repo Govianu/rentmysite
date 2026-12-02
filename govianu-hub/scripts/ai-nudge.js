@@ -3,12 +3,12 @@
 //   node scripts/ai-nudge.js "lakshman" send                  sends the draft (only inside WhatsApp's 24-hour window)
 //   node scripts/ai-nudge.js 9845012345 "ask if he can set up a washroom" send      with your own instruction
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), quiet: true });
-const BASE = `http://127.0.0.1:${process.env.PORT || 4100}/api`;
+const BASE = `http://127.0.0.1:${process.env.PORT || 4100}${(process.env.BASE_PATH || "").replace(/\/$/, "")}/api`;
 const headers = { 'Content-Type': 'application/json', 'X-Hub-Key': process.env.HUB_API_KEY || '', 'X-Hub-Actor': process.env.AUTOPILOT_ACTOR || 'media@govianu.com', 'X-Hub-Admin': '1' };
 const args = process.argv.slice(2);
 const send = args.includes('send');
 const [q, instruction = ''] = args.filter((a) => a !== 'send');
-const call = async (path, opts = {}) => { const r = await fetch(BASE + path, { headers, ...opts }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; };
+const call = async (path, opts = {}) => { const r = await fetch(BASE + path, { headers, ...opts }).catch((e) => { throw new Error(`cannot reach the hub at ${BASE} (${e.cause?.code || e.message}) – is govianu-hub online in pm2 status, and is PORT in govianu-hub/.env the port it runs on?`); }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; };
 const t = (ms) => (ms ? new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 (async () => {
   if (!q) throw new Error('give a name or phone number, e.g. node scripts/ai-nudge.js "lakshman"');
