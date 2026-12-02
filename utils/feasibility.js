@@ -204,7 +204,7 @@ function feasibilityFor(user) {
     ['When it is free', fullTime ? 'All the time: long-term uses are possible' : `${s.hours}: suits events, markets and parking more than fixed builds`],
     ['Uses that fit well', pending ? 'Shown once you add the type and size' : `${high.length} high, ${medium.length} medium, ${core.length - high.length - medium.length} low`],
     ['Revenue streams', `${core.length} core + ${addOns.length} add-on${user?.feasibilityAi?.streams?.length ? ` + ${user.feasibilityAi.streams.length} suggested by AI` : ''}`],
-    ['Investment', investTotal.high ? `₹${lakh(investTotal.low)}–${lakh(investTotal.high)} for all core streams. Invest it yourself and keep the profit, or our investing partner funds it (5-year lock-in until recovered).` : 'Shown once you add the type and size'],
+    ['Investment', investTotal.high ? `₹${lakh(investTotal.low)}–${lakh(investTotal.high)} for all core streams. You invest in the setup and keep the profit after running costs.` : 'Shown once you add the type and size'],
     ['Time to first revenue', startWith.length ? `${core.concat(addOns).find(x => x.name === startWith[0]).time}, starting with ${startWith[0].toLowerCase()}` : 'After the survey']
   ];
 

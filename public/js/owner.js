@@ -95,15 +95,15 @@
       ${f.addOns.length ? `<h4>Add-on streams <span class="meta">need little or no floor space</span></h4>${streamTable(f.addOns, f.core.length)}` : ''}
       ${aiRows.length ? `<h4>Suggested by AI for your site</h4>${f.ai.summary ? `<p>${esc(f.ai.summary)}</p>` : ''}${streamTable(aiRows, f.core.length + f.addOns.length)}`
         : f.aiPending ? '<p class="meta feas-ai-wait">AI is looking at your site for more revenue streams. This takes about a minute…</p>' : ''}
-      ${f.totals.investHigh ? `<h3>3. Investment: two ways to start</h3>
+      ${f.totals.investHigh ? `<h3>3. Investment and your returns</h3>
       <div class="feas-totals">
-        <div class="std"><small>Option 1 · You invest</small><b>${range(f.totals.investLow, f.totals.investHigh)}</b><small>for all core streams; you keep the profit after running costs (about half the revenue)</small></div>
-        <div><small>Option 2 · Our investing partner funds it</small><b>₹0 from you</b><small>5-year lock-in until the investment is recovered; your profit share is lower until then</small></div>
+        <div class="std"><small>Investment for all core streams</small><b>${range(f.totals.investLow, f.totals.investHigh)}</b><small>you keep the profit after running costs (about half the revenue)</small></div>
+        <div><small>Compared with plain rent</small><b>2–3% a year</b><small>what renting out a space usually returns</small></div>
       </div>
       <div class="feas-table-wrap"><table class="feas-table"><thead><tr><th>If you invest yourself</th><th>Investment</th><th>Your profit a month</th><th>Money back in</th></tr></thead><tbody>
         ${f.core.filter((c) => c.invest && c.options).map((c) => `<tr><td><strong>${esc(c.name)}</strong><small>${esc(c.invest.basis)}</small></td><td data-label="Investment">${range(c.invest.low, c.invest.high)}</td><td data-label="Profit a month">${inr(c.options.selfFunded.profitMonthly)}</td><td data-label="Money back in">about ${c.options.selfFunded.paybackMonths} months</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="meta">Not ready to invest? Our team prepares the investment and infrastructure plan with our investing partner and comes back to you. Site readiness (clean site, water, washrooms, power) is the owner's part and not included above.</p>` : ''}
+      <p class="meta">Questions about the investment? Talk to our team. Site readiness (clean site, water, washrooms, power) is the owner's part and not included above.</p>` : ''}
       <p class="fine">Illustrative only, not an offer. Figures are site revenue before running costs (about 45%) and before your share; your share depends on the funding tier in your mandate. Earnings depend on location, approvals and demand and are not guaranteed. A survey sets the real figures.</p>
       <div class="feas-cta"><a class="btn" href="#cta">Sign my mandate (CTA)</a><a class="btn ghost" href="#space">Update my space details</a></div>
     </div>`;
