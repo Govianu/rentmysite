@@ -253,6 +253,47 @@ footer .wrap{display:grid;gap:1.5rem}
 footer a{color:#fff}
 footer .brand{color:#fff}
 .team-btn{display:inline-flex;align-items:center;min-height:36px;padding:.35rem .9rem;border:1.5px solid rgba(255,255,255,.5);border-radius:999px;color:#fff;text-decoration:none;font-weight:600}
+/* explained simply, in the hero */
+.simple{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1rem 1.1rem;margin:0 0 1.4rem;max-width:560px}
+.simple-head{margin:.5rem 0 .7rem;font-weight:700}
+.simple-stage{min-height:118px}
+.simple-card{animation:in .3s ease}
+.simple-card .tag{display:block}
+.simple-card h3{margin:.2rem 0 .3rem;font-size:1.08rem}
+.simple-card p{margin:0;color:var(--muted);font-size:.95rem}
+.simple-nav{display:flex;align-items:center;gap:.6rem;margin-top:.6rem}
+.simple-nav button.arr{width:34px;height:34px;border-radius:50%;border:1.5px solid var(--line);background:var(--card);cursor:pointer;font-size:1.1rem;line-height:1}
+.dots{display:flex;flex-wrap:wrap;gap:.35rem;flex:1}
+.dots button{width:9px;height:9px;border-radius:50%;border:0;padding:0;background:var(--line);cursor:pointer}
+.dots button[aria-current="true"]{background:var(--green);width:22px;border-radius:6px}
+/* ideas for the owner's site, one per slide */
+.btn.ghost{background:transparent;color:var(--green)}
+.btn.ghost:hover{background:var(--green-soft)}
+.idea{background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:0 10px 30px rgba(16,35,27,.06);padding:clamp(1rem,3vw,2rem);outline:none;touch-action:pan-y}
+.idea:focus-visible{box-shadow:0 0 0 3px var(--sun)}
+.idea-slide{display:grid;gap:1.2rem 2rem;align-items:center;min-height:330px;animation:in .25s ease}
+@media (min-width:760px){.idea-slide{grid-template-columns:260px 1fr}}
+.idea-art{border-radius:18px;display:grid;place-items:center;align-content:center;gap:.35rem;min-height:210px;font-size:4.6rem;line-height:1;text-align:center;padding:1rem}
+.idea-art b{font-size:3.2rem;color:var(--green-dark)}
+.idea-art small{font-size:.85rem;font-weight:700;color:var(--ink);opacity:.75}
+.idea-body h3{font-size:clamp(1.45rem,2.8vw,2.1rem);margin:.35rem 0 .5rem;line-height:1.15;letter-spacing:-.01em}
+.idea-body p{margin:0 0 .8rem}
+.idea-how{font-size:1.12rem}
+.idea-facts{list-style:none;padding:0;margin:0 0 1rem;display:grid;gap:.4rem}
+.idea-facts li{background:var(--paper);border-radius:10px;padding:.5rem .8rem;font-size:.95rem}
+.idea-facts li::before{content:"✓  ";color:var(--green);font-weight:800}
+.idea-ladder{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.2rem 0 1rem}
+.idea-ladder span{background:var(--green);color:#fff;border-radius:999px;padding:.3rem .8rem;font-weight:600;font-size:.88rem}
+.idea-ladder i{font-style:normal;color:var(--muted)}
+.idea-steps{margin:0 0 1rem;padding-left:1.2rem;display:grid;gap:.35rem}
+.idea-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.idea-nav{display:flex;align-items:center;gap:.75rem;margin-top:1.2rem}
+.idea-arrow{flex:none;width:48px;height:48px;border-radius:50%;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:1.6rem;line-height:1;cursor:pointer}
+.idea-arrow.next{background:var(--green);border-color:var(--green);color:#fff}
+.idea-nav .dots{justify-content:center}
+.idea-count{font-size:.85rem;color:var(--muted);min-width:3.4em;text-align:center;font-weight:600}
+#ideaAll .lib-grid{margin-top:1rem}
+@media (max-width:759px){.idea-slide{min-height:0}.idea-art{min-height:0;grid-auto-flow:column;justify-content:start;gap:.8rem;font-size:2.6rem;padding:.7rem 1rem}.idea-art b{font-size:2.2rem}}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
@@ -282,7 +323,13 @@ footer .brand{color:#fff}
   <div class="wrap">
     <div>
       <h1>Dormant space into multiple revenue streams.</h1>
-      <p class="lead">List your dormant space for free: a vacant site, a terrace, godown, shed, spare seats, or the hours your place stands empty. We plan it, build it and run it as a multi-use site. You keep the title and earn every month.</p>
+      <p class="lead">List your dormant space for free. We plan it, build it and run it as a multi-use site. You keep the title and earn every month.</p>
+      <div class="simple" id="simple" aria-roledescription="slides" aria-label="Explained simply">
+        <span class="kicker">Explained simply</span>
+        <p class="simple-head">Like Airbnb, but for any dormant space. If it sits idle, it can probably earn.</p>
+        <div class="simple-stage" id="simpleStage" aria-live="polite"></div>
+        <div class="simple-nav"><button type="button" class="arr" data-s="-1" aria-label="Previous">‹</button><div class="dots" id="simpleDots"></div><button type="button" class="arr" data-s="1" aria-label="Next">›</button></div>
+      </div>
       <div class="hero-cta">
         <a class="btn sun" href="#estimate">Get my 60-second estimate</a>
         <a class="btn line" href="#list">List your dormant space free</a>
@@ -293,14 +340,13 @@ footer .brand{color:#fff}
       <h2>See what your dormant space can earn</h2>
       <div class="pick-fields">
         <div class="field"><label for="exName">Your name</label><input id="exName" autocomplete="name" maxlength="80" placeholder="Your name"></div>
-        <div class="field"><label for="exSel">Your space</label><input id="exSel" list="exSelList" maxlength="160" autocomplete="off" placeholder="e.g. 60×40 empty plot on a main road">
-          <datalist id="exSelList"><option value="Empty plot on a main road"><option value="Terrace of a commercial building"><option value="Godown"><option value="Closed factory shed"><option value="Petrol bunk with spare land"><option value="Farm land on the outskirts"><option value="Wedding hall"><option value="Shop or showroom"><option value="Spare office seats"><option value="Vacant house"><option value="School or trust campus"><option value="Parking area"></datalist></div>
+        <div class="field"><label for="exSel">Your space</label><input id="exSel" maxlength="160" autocomplete="off" placeholder="e.g. 60×40 empty plot on a main road"></div>
         <div class="field pick-loc"><label for="exLoc">Location</label>
           <input id="exLoc" autocomplete="off" maxlength="200" placeholder="Start typing an area or city" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="exLocList">
           <ul class="loc-list" id="exLocList" role="listbox" hidden></ul></div>
       </div>
       <div class="loc-tools"><a href="https://www.google.com/maps" target="_blank" rel="noopener">Find my pin on Google Maps</a><span>or type the area and city</span></div>
-      <a class="btn sun finder-go" href="#examples" id="finderGo">Show my revenue streams</a>
+      <a class="btn sun finder-go" href="#examples" id="finderGo">Show my ideas, one slide at a time</a>
       <div class="ex-chips" aria-label="Try an example"><button type="button" data-ex="Empty plot">Empty plot</button><button type="button" data-ex="Terrace">Terrace</button><button type="button" data-ex="Godown">Godown</button><button type="button" data-ex="Petrol bunk">Petrol bunk</button><button type="button" data-ex="Farm land">Farm land</button><button type="button" data-ex="Wedding hall">Wedding hall</button></div>
       <p class="fine">Free. Describe your space in your own words: what it is, the size and the road.</p>
     </div>
@@ -313,37 +359,17 @@ footer .brand{color:#fff}
   </div>
 </section>
 
-<section id="simple" class="band">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="kicker">Explained simply</span>
-      <h2>If it sits idle, it can probably earn.</h2>
-      <p>Like Airbnb, but for any dormant space: spare office seats, terraces, godowns, vacant sites, shops, and even the hours your place is closed.</p>
-    </div>
-    <div class="grid">
-      <div class="card"><span class="tag">Spare seats</span><h3>10 empty seats in your office</h3><p>50 seats, 40 people. A small company nearby uses the other 10 and pays you every month.</p></div>
-      <div class="card"><span class="tag">Quiet hours</span><h3>An office that sleeps at night</h3><p>You work 9 am to 9 pm. A night-shift team uses the same desks, where your building and lease allow it.</p></div>
-      <div class="card"><span class="tag">Terrace</span><h3>A terrace nobody visits</h3><p>Weekend events, a pop-up café, photo shoots or yoga classes.</p></div>
-      <div class="card"><span class="tag">Godown</span><h3>A half-empty godown</h3><p>An online seller stores festival stock in the free half for three months.</p></div>
-      <div class="card"><span class="tag">Vacant site</span><h3>A vacant site by the road</h3><p>Paid parking, EV charging, a food-truck spot, courts or a weekend market.</p></div>
-      <div class="card"><span class="tag">Closed shed</span><h3>A factory or trust campus standing still</h3><p>A market hall, delivery hub, storage bays or parking, with your board's approval.</p></div>
-    </div>
-  </div>
-</section>
-
 <section id="examples">
   <div class="wrap">
     <div class="sec-head">
-      <span class="kicker">See your revenue streams</span>
-      <h2>What your dormant space can earn from</h2>
+      <span class="kicker">Your revenue streams</span>
+      <h2>Ideas for your space, one slide at a time</h2>
       <div class="ex-head-row">
         <p>A dormant space is a vacant site, a roof, a godown or a room nobody uses. We are not a listing site like MagicBricks or 99acres: instead of one tenant, your space earns from several streams at the same time.</p>
       </div>
     </div>
-    <div class="pick">
-      
-      <div class="pick-card" id="exCard" aria-live="polite"></div>
-    </div>
+    <div class="idea" id="exCard" tabindex="0" role="region" aria-roledescription="slides" aria-label="Revenue ideas for your space"></div>
+    <div id="ideaAll"></div>
     <aside class="hero-card compare-band" aria-label="Revenue share versus nothing">
       <div class="cb-text"><h3>The real comparison, 20,000 sq ft main-road dormant space, Bengaluru</h3>
         <p>About ₹6.5 lakh a month of site revenue, ₹3.6 lakh profit after costs, about ₹1.8 lakh a month to the owner who funds the build (50% share). Illustrative only, not an offer. Every site gets a written estimate after a survey.</p></div>
@@ -532,9 +558,10 @@ footer .brand{color:#fff}
 
     <h3 class="sub">Formats</h3>
     <div class="table-wrap"><table class="uses stack">
-      <thead><tr><th scope="col">Format</th><th scope="col">Space</th><th scope="col">Who builds</th><th scope="col">Typical term</th><th scope="col">Best for</th></tr></thead>
+      <thead><tr><th scope="col">Format</th><th scope="col">Space</th><th scope="col">Site revenue a month</th><th scope="col">Best for</th></tr></thead>
       <tbody id="formatRows"></tbody>
     </table></div>
+    <p class="fine">Indicative site revenue on a Bengaluru main-road site, before running costs. Not a guarantee.</p>
     <div class="oneline"><strong>Terms in one line:</strong> 70:30 revenue share, no rent, a deposit of a few weeks' expected sales, minimum term set per format. Sales are reported per site on your dashboard and invoiced monthly.</div>
 
     <h3 class="sub">Where the sites are</h3>
@@ -597,7 +624,7 @@ footer .brand{color:#fff}
       <div class="field"><label for="fEmail">Email</label><input id="fEmail" name="email" type="email" autocomplete="email" required></div>
       <div class="two">
         <div class="field" data-owner><label for="fType">Type of space</label>
-          <input id="fType" name="spaceType" list="fTypeList" maxlength="80" placeholder="e.g. empty plot, terrace, godown"><datalist id="fTypeList"></datalist></div>
+          <input id="fType" name="spaceType" maxlength="80" placeholder="e.g. empty plot, terrace, godown"></div>
         <div class="field" data-brand hidden><label for="fFormat">What do you need?</label>
           <select id="fFormat" name="format"><option>Kiosk or food court slot</option><option>Drive-through pad</option><option>Weekend market slot</option><option>Dark store or delivery hub</option><option>Parking or EV charging</option><option>Storage or godown</option><option>Event or sports venue</option><option>Office seats</option><option>Other</option></select></div>
         <div class="field"><label for="fSize" data-size-label>Size (sq ft)</label><input id="fSize" name="size" type="number" min="0" inputmode="numeric" placeholder="e.g. 20000"></div>
@@ -651,18 +678,20 @@ footer .brand{color:#fff}
   function rows(id, heads, data){
     $(id).innerHTML = data.map(function(r){ return "<tr>" + r.map(function(c, i){ return "<td" + (i ? ' data-label="' + heads[i] + '"' : "") + (c && c.cls ? ' class="' + c.cls + '"' : "") + ">" + (c && c.html ? c.html : esc(c)) + "</td>"; }).join("") + "</tr>"; }).join("");
   }
-  var FUND = {"We do": "You or an investing partner", "We do, or you do": "You or an investing partner", "You do, or we do": "You or an investing partner"};
+  var FUNDER = "RentMySite, you or an investing partner";
   rows("useRows", ["Use", "Who funds the build", "₹ / sq ft / month", "Build-out"],
-    USES.map(function(u){ return [u[0], FUND[u[4]] || u[4], {cls: "rate", html: "₹" + u[1] + "–" + u[2]}, u[5]]; }));
+    USES.map(function(u){ return [u[0], FUNDER, {cls: "rate", html: "₹" + u[1] + "–" + u[2]}, u[5]]; }));
 
   /* For brands: formats and cities ("For brands and operators" PDF) */
-  rows("formatRows", ["Format", "Space", "Who builds", "Typical term", "Best for"], [
-    ["Kiosks and food courts", "100–400 sq ft per brand, shared seating", "The brand", "12 months", "Food, beverages, quick retail"],
-    ["Drive-through and pad sites", "8,000 sq ft sites, highway or main road", "The brand", "5 years", "QSR, coffee, auto services"],
-    ["Courts and play", "Court space on 8,000 sq ft and up", "We do, or you do", "3 years", "Pickleball, padel, cricket nets"],
-    ["Event and market slots", "One-week rotations on a 20,000 sq ft site", "We do", "Per slot", "D2C launches, seasonal sales"],
-    ["Dark store and delivery hub", "4,000 sq ft paved or built", "The brand", "3 years", "Quick commerce, logistics"],
-    ["Ship-only presence", "A staffed counter on our sites", "We do", "Per season", "Brands with no local team"]
+  /* Site revenue = space x the indicative ₹/sq ft/month in USES (Bengaluru main road) */
+  var rev = function(t){ return {cls: "rate", html: t}; };
+  rows("formatRows", ["Format", "Space", "Site revenue a month", "Best for"], [
+    ["Kiosks and food courts", "100–400 sq ft per brand, shared seating", rev("₹80,000–1.4L<small>on a 4,000 sq ft court</small>"), "Food, beverages, quick retail"],
+    ["Drive-through and pad sites", "8,000 sq ft sites, highway or main road", rev("₹2–3.2L"), "QSR, coffee, auto services"],
+    ["Courts and play", "Court space on 8,000 sq ft and up", rev("₹2.4–4L"), "Pickleball, padel, cricket nets"],
+    ["Event and market slots", "One-week rotations on a 20,000 sq ft site", rev("₹4–9L"), "D2C launches, seasonal sales"],
+    ["Dark store and delivery hub", "4,000 sq ft paved or built", rev("₹60,000–1L"), "Quick commerce, logistics"],
+    ["Ship-only presence", "A staffed counter on our sites", rev("A share of sales<small>per counter</small>"), "Brands with no local team"]
   ]);
   var pill = function(t, live){ return {html: '<span class="pill' + (live ? " live" : "") + '">' + t + "</span>"}; };
   rows("cityRows", ["City", "Status", "Lead formats"], [
@@ -789,8 +818,6 @@ footer .brand{color:#fff}
   openDeck("owners");
 
   /* Enquiry: owners and brands get a dashboard and a sign-in code by email; partners reach the team */
-  var TYPES = ["Vacant site or open space", "Terrace or rooftop", "Godown or warehouse", "Closed shed or factory", "Institutional or society campus", "Shop or showroom", "Spare office seats", "Hall or event space", "Parking area", "Vacant house", "Other"];
-  $("fTypeList").innerHTML = TYPES.map(function(t){ return '<option value="' + t + '">'; }).join("");
   var form = $("enqForm");
   function syncRole(){
     var r = form.role.value;
@@ -834,39 +861,112 @@ footer .brand{color:#fff}
   function esc(t){ return String(t).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
   function exampleFor(type){ var all = EX.space.concat(EX.time); for (var n = 0; n < all.length; n++) if (all[n][3] === type) return all[n]; return EX.space[0]; }
   function setupText(x){ return x === "None" ? "The partner pays the setup" : x + " setup"; }
-  function render(){
+  var ICON = ["🚗", "📣", "🏓", "🍔", "🎉", "📦", "⚡", "💼", "🛠️", "🌳"];
+  var TINT = ["#E1F1EA", "#FFF4DC", "#E3EEFB", "#FDE8E1", "#F3E6FA", "#ECEFE6", "#FFF8D6", "#E6F0F3", "#EEE9E2", "#E2F3E4"];
+  var PLACE = {site: "an open plot", road: "main-road frontage", terrace: "a terrace", godown: "a godown", shed: "a shed", shop: "a shop front", office: "office space", hall: "a hall", parking: "a parking area", house: "a house", petrol: "a fuel station", farm: "land on the outskirts", campus: "a campus", wall: "a wall facing the road"};
+  var at = 0, slides = [], ctx = {};
+  /* Why this idea fits this space, and what the size allows */
+  function why(x){ var m = x.kinds.filter(function(k){ return ctx.kinds.indexOf(k) > -1 && PLACE[k]; }).map(function(k){ return PLACE[k]; }); return m.length ? "Fits " + m.slice(0, 2).join(" and ") : ""; }
+  function room(x){
+    if (!ctx.size) return "";
+    if (/car|valet|cab/i.test(x.name) && x.c === 0) { var c = S.cars(ctx.size); return c && c[1] ? "Your " + ctx.size.toLocaleString("en-IN") + " sq ft holds about " + c[0] + "–" + c[1] + " cars" : ""; }
+    if (/pickleball|padel|court/i.test(x.name)) { var n = Math.floor(ctx.size / 2000); return n ? "Room for about " + n + " court" + (n > 1 ? "s" : "") + " (about 2,000 sq ft each)" : "A court needs about 2,000 sq ft"; }
+    return "";
+  }
+  function setupLine(x){ return x.setup === "None" ? "No setup cost to you: the operator or brand pays for it" : x.setup + " setup, funded by RentMySite, you or an investing partner"; }
+  function slideHtml(n){
+    var sl = slides[n];
+    if (sl.kind === "intro") {
+      var top = ctx.list.slice(0, 4).map(function(x){ return "<span>" + esc(x.name) + "</span>"; }).join("<i>→</i>");
+      return '<div class="idea-slide"><div class="idea-art" style="background:var(--green-soft)"><b>' + ctx.list.length + '</b><small>ways your space can earn</small></div><div class="idea-body">' +
+        '<span class="tag">' + (ctx.text ? "Your space" : "For example") + " · " + esc(ctx.type) + '</span><h3>' + esc(ctx.title) + '</h3>' +
+        (ctx.line ? '<p class="pick-for">' + esc(ctx.line) + '</p>' : (ctx.text ? '' : '<p>' + esc(ctx.ex[2]) + '</p>')) +
+        '<ul class="idea-facts">' + (ctx.size ? '<li>About ' + ctx.size.toLocaleString("en-IN") + ' sq ft' + (ctx.cars && ctx.cars[1] ? ', parking for about ' + ctx.cars[0] + '–' + ctx.cars[1] + ' cars from day one' : '') + '</li>' : '') +
+        '<li>Not one tenant: several streams at the same time, so one leaving never empties it</li><li>You keep the title and earn every month</li></ul>' +
+        '<p><b>A simple way to grow it:</b></p><div class="idea-ladder">' + top + '</div>' +
+        '<p class="fine">Tap › to see the ' + (slides.length - 2) + ' best ideas for this space, one by one.</p></div></div>';
+    }
+    if (sl.kind === "end") {
+      return '<div class="idea-slide"><div class="idea-art" style="background:var(--sun-soft)">🤝<small>Start with one stream</small></div><div class="idea-body">' +
+        '<span class="tag">Next step</span><h3>Start small. Add streams as it earns.</h3><ol class="idea-steps">' +
+        '<li><b>Free feasibility report</b>: share your location pin and we list what fits and what each earns.</li>' +
+        '<li><b>Site readiness</b>: washroom, power, cleaning and a gate, about ₹2 lakh. Parking can start right away.</li>' +
+        '<li><b>You earn every month</b>: 50% of the site profit if you fund the setup, 25% if an investing partner does.</li></ol>' +
+        '<div class="idea-actions"><a class="btn sun" href="#list" data-list-type="' + esc(ctx.type) + '">List this space free</a><a class="btn line" href="/investment.html">How the investment works</a>' +
+        '<button type="button" class="btn ghost" data-more>' + (showAll ? "Hide the full list" : "See all " + ctx.list.length + " ideas") + '</button></div></div></div>';
+    }
+    var x = sl.x, facts = [why(x), room(x), setupLine(x)].filter(Boolean);
+    return '<div class="idea-slide"><div class="idea-art" style="background:' + TINT[x.c] + '">' + ICON[x.c] + '<small>Idea ' + n + ' of ' + (slides.length - 2) + '</small></div><div class="idea-body">' +
+      '<span class="tag">' + esc(x.cat) + '</span><h3>' + esc(x.name) + '</h3><p class="idea-how">' + esc(x.how) + '</p>' +
+      '<ul class="idea-facts">' + facts.map(function(f){ return "<li>" + esc(f) + "</li>"; }).join("") + '</ul>' +
+      '<div class="idea-actions"><a class="btn sm" href="#list" data-list-type="' + esc(ctx.type) + '">I want this on my space</a></div></div></div>';
+  }
+  function show(n){
+    at = (n + slides.length) % slides.length;
+    card.innerHTML = slideHtml(at) + '<div class="idea-nav"><button type="button" class="idea-arrow" data-go="-1" aria-label="Previous idea">‹</button><div class="dots">' +
+      slides.map(function(_, k){ return '<button type="button" data-at="' + k + '" aria-label="Slide ' + (k + 1) + '" aria-current="' + (k === at) + '"></button>'; }).join("") +
+      '</div><span class="idea-count">' + (at + 1) + " / " + slides.length + '</span><button type="button" class="idea-arrow next" data-go="1" aria-label="Next idea">›</button></div>';
+  }
+  function render(keep){
     var text = sel.value.trim(), who = nameIn.value.trim().split(/\s+/)[0], where = loc.value.trim().split(",")[0];
-    var type = S.typeFor(text || "Vacant site by the road"), ex = exampleFor(type), list = S.forText(text || ex[1]);
-    var size = S.sizeFrom(text), c = S.cars(size);
-    var line = who && where ? who + ", here is what your space in " + where + " can earn from."
+    var type = S.typeFor(text || "Vacant site by the road"), ex = exampleFor(type), basis = text || ex[1];
+    ctx = {text: text, type: type, ex: ex, list: S.forText(basis), kinds: S.kindsFor(basis), size: S.sizeFrom(text)};
+    ctx.cars = S.cars(ctx.size);
+    ctx.title = text ? text.charAt(0).toUpperCase() + text.slice(1) : ex[1];
+    ctx.line = who && where ? who + ", here is what your space in " + where + " can earn from."
       : who ? who + ", here is what your space can earn from."
       : where ? "What a space like this in " + where + " can earn from." : "";
-    var title = text ? text.charAt(0).toUpperCase() + text.slice(1) : ex[1];
-    card.innerHTML = '<div class="pick-side"><span class="tag">' + (text ? "Your space" : "For example") + ' · ' + esc(type) + '</span>' +
-      '<h3>' + esc(title) + '</h3>' + (text ? '' : '<p>' + esc(ex[2]) + '</p>') +
-      (size ? '<p class="pick-size">About ' + size.toLocaleString("en-IN") + ' sq ft' + (c && c[1] ? ' · car parking for about ' + c[0] + '–' + c[1] + ' cars' : '') + '</p>' : '') +
-      (line ? '<p class="pick-for">' + esc(line) + '</p>' : '') +
-      '<p class="pick-count">' + list.length + ' revenue streams fit a space like this</p>' +
-      '<div class="pick-nav"><a class="btn sm" href="#list" data-list-type="' + esc(type) + '">List this space free</a> <a class="btn sm ghost" href="/investment.html">How the investment works</a></div></div>' +
-      '<div><ol class="pick-streams">' + list.slice(0, showAll ? list.length : 8).map(function(x){ return '<li><b>' + esc(x.name) + '</b><span>' + esc(x.how) + '</span><small class="setup">' + esc(x.cat) + ' · ' + esc(setupText(x.setup)) + '</small></li>'; }).join("") + '</ol>' +
-      (list.length > 8 ? '<button type="button" class="btn ghost sm pick-more" data-more>' + (showAll ? "Show fewer" : "See all " + list.length + " streams") + '</button>' : '') + '</div>';
+    slides = [{kind: "intro"}].concat(ctx.list.slice(0, 8).map(function(x){ return {x: x}; }), [{kind: "end"}]);
+    show(keep ? Math.min(at, slides.length - 1) : 0);
+    $e("ideaAll").innerHTML = showAll ? '<div class="lib-grid">' + ctx.list.map(function(x){ return '<div><b>' + ICON[x.c] + " " + esc(x.name) + '</b><span>' + esc(x.how) + '</span><small>' + esc(setupText(x.setup)) + '</small></div>'; }).join("") + '</div>' : "";
   }
   var t0;
-  sel.addEventListener("input", function(){ showAll = false; clearTimeout(t0); t0 = setTimeout(render, 150); });
-  nameIn.addEventListener("input", render);
+  sel.addEventListener("input", function(){ showAll = false; clearTimeout(t0); t0 = setTimeout(function(){ render(); }, 200); });
+  nameIn.addEventListener("input", function(){ render(true); });
+  $e("finderGo").addEventListener("click", function(){ render(); });
   document.querySelectorAll("[data-ex]").forEach(function(b){ b.addEventListener("click", function(){ sel.value = b.dataset.ex; showAll = false; render(); }); });
+  card.addEventListener("keydown", function(e){ if (e.key === "ArrowLeft") show(at - 1); if (e.key === "ArrowRight") show(at + 1); });
+  var x0 = null;
+  card.addEventListener("pointerdown", function(e){ x0 = e.clientX; });
+  card.addEventListener("pointerup", function(e){ if (x0 === null) return; var dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 50 && !e.target.closest("a,button")) show(at + (dx < 0 ? 1 : -1)); });
   card.addEventListener("click", function(ev){
-    if (ev.target.closest("[data-more]")) { showAll = !showAll; render(); return; }
+    var g = ev.target.closest("[data-go]"); if (g) { show(at + Number(g.dataset.go)); return; }
+    var d = ev.target.closest("[data-at]"); if (d) { show(Number(d.dataset.at)); return; }
+    if (ev.target.closest("[data-more]")) { showAll = !showAll; render(true); if (showAll) $e("ideaAll").scrollIntoView({behavior: "smooth", block: "start"}); return; }
     var l = ev.target.closest("[data-list-type]");
     if (l) {
       var form = $e("enqForm"), r = form.querySelector('input[name="role"][value="owner"]');
       if (r) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
       $e("fType").value = sel.value.trim() || l.dataset.listType;
-      var sz = S.sizeFrom(sel.value); if (sz) $e("fSize").value = sz;
+      if (ctx.size) $e("fSize").value = ctx.size;
       if (nameIn.value.trim()) $e("fName").value = nameIn.value.trim();
       if (loc.value.trim()) $e("fLoc").value = loc.value.trim();
+      var sl = slides[at]; if (sl && sl.x) $e("fMsg").value = "Interested in: " + sl.x.name;
     }
   });
+
+  /* Explained simply: six everyday examples, one at a time, in the hero */
+  var SIMPLE = [
+    ["Spare seats", "10 empty seats in your office", "50 seats, 40 people. A small company nearby uses the other 10 and pays you every month."],
+    ["Vacant site", "A vacant site by the road", "Paid parking, EV charging, a food-truck spot, courts or a weekend market."],
+    ["Terrace", "A terrace nobody visits", "Weekend events, a pop-up café, photo shoots or yoga classes."],
+    ["Godown", "A half-empty godown", "An online seller stores festival stock in the free half for three months."],
+    ["Quiet hours", "An office that sleeps at night", "You work 9 am to 9 pm. A night-shift team uses the same desks, where your building and lease allow it."],
+    ["Closed shed", "A factory or trust campus standing still", "A market hall, delivery hub, storage bays or parking, with your board's approval."]
+  ];
+  var sAt = 0, sTimer, calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function simple(n){
+    sAt = (n + SIMPLE.length) % SIMPLE.length; var c = SIMPLE[sAt];
+    $e("simpleStage").innerHTML = '<div class="simple-card"><span class="tag">' + c[0] + '</span><h3>' + c[1] + '</h3><p>' + c[2] + '</p></div>';
+    $e("simpleDots").innerHTML = SIMPLE.map(function(_, k){ return '<button type="button" data-sd="' + k + '" aria-label="Example ' + (k + 1) + '" aria-current="' + (k === sAt) + '"></button>'; }).join("");
+  }
+  function auto(){ clearInterval(sTimer); if (!calm) sTimer = setInterval(function(){ simple(sAt + 1); }, 5000); }
+  $e("simple").addEventListener("click", function(ev){
+    var b = ev.target.closest("[data-s]"), d = ev.target.closest("[data-sd]");
+    if (b) simple(sAt + Number(b.dataset.s)); else if (d) simple(Number(d.dataset.sd)); else return;
+    auto();
+  });
+  simple(0); auto();
 
   /* The whole library, by category */
   var cat = -1;
@@ -889,9 +989,9 @@ footer .brand{color:#fff}
     list.hidden = false; loc.setAttribute("aria-expanded", "true");
     loc.setAttribute("aria-activedescendant", active >= 0 ? "exLoc" + active : "");
   }
-  function pick(n){ loc.value = items[n]; close(); render(); }
+  function pick(n){ loc.value = items[n]; close(); render(true); }
   loc.addEventListener("input", function(){
-    clearTimeout(timer); render();
+    clearTimeout(timer); render(true);
     var q = loc.value.trim(); if (q.length < 3) { items = []; close(); return; }
     timer = setTimeout(function(){
       var mine = ++seq;
