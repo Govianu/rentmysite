@@ -295,7 +295,7 @@ footer .brand{color:#fff}
 .idea-bar{flex:1;height:6px;border-radius:6px;background:var(--line);overflow:hidden}
 .idea-bar i{display:block;height:100%;background:var(--green);border-radius:6px;transition:width .2s}
 @media (max-width:759px){.idea-slide{min-height:0}.idea-art{min-height:0;grid-auto-flow:column;justify-content:start;gap:.8rem;font-size:2.6rem;padding:.7rem 1rem}.idea-art b{font-size:2.2rem}}
-#invest{padding:0 0 2.5rem}
+#invest{padding:0 0 3.5rem}
 .inv-ask{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem 2rem;align-items:center;background:var(--green-soft);border:1px solid color-mix(in srgb,var(--green) 22%,transparent);border-radius:18px;padding:1.4rem 1.6rem}
 .inv-ask .kicker{background:var(--card)}
 .inv-ask h2{font-size:clamp(1.25rem,2.2vw,1.6rem);line-height:1.25;margin:.6rem 0 .8rem;letter-spacing:-.01em}
@@ -375,35 +375,6 @@ footer .brand{color:#fff}
   </div>
 </section>
 
-<section id="invest" aria-labelledby="invest-h">
-  <div class="wrap">
-    <div class="inv-ask">
-      <div>
-        <span class="kicker">How the investment works</span>
-        <h2 id="invest-h">Is your site ready, and can you invest in the setup?</h2>
-        <div class="inv-toggle" role="group" aria-label="Your answer"><button type="button" data-inv="yes" aria-pressed="true">Yes</button><button type="button" data-inv="no" aria-pressed="false">Not right now</button></div>
-        <p class="fine">Site readiness is the owner's part, done their way: a washroom, power, a clean site, basic concreting and a gate.</p>
-      </div>
-      <div>
-        <div class="inv-res yes" id="invRes" aria-live="polite"></div>
-        <a class="inv-more" href="/investment.html">How the investment works →</a>
-      </div>
-    </div>
-  </div>
-  <script>
-  (function () {
-    var res = document.getElementById('invRes'), box = document.querySelector('.inv-toggle');
-    var OUT = {
-      yes: '<b>50% of the site profit, every month</b><p>You get the site ready and invest in the setup, for example about ₹20 lakh for a pickleball court: about ₹50,000 a month to you, money back in about 3½ years. The assets are yours.</p>',
-      no: '<b>25% of the site profit, every month</b><p>We do the site readiness and our investing partner funds the setup, for example about ₹25,000 a month from one court. A 5-year agreement, until their investment is recovered.</p>'
-    };
-    function show(v) { res.innerHTML = OUT[v]; res.className = 'inv-res' + (v === 'yes' ? ' yes' : ''); box.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.inv === v)); }); }
-    box.addEventListener('click', function (e) { var b = e.target.closest('button[data-inv]'); if (b) show(b.dataset.inv); });
-    show('yes');
-  })();
-  </script>
-</section>
-
 <section id="examples">
   <div class="wrap">
     <div class="sec-head">
@@ -471,7 +442,7 @@ footer .brand{color:#fff}
     </div>
     <div class="est">
       <form class="form" id="estForm" onsubmit="return false">
-        <div class="field"><label for="eSize">Size of the dormant space (sq ft)</label><input id="eSize" type="number" min="500" step="500" value="20000" inputmode="numeric"></div>
+        <div class="field"><label for="eSize">Size of the dormant space (sq ft)</label><input id="eSize" type="number" min="500" step="100" value="2400" inputmode="numeric"></div>
         <div class="field"><label for="eRoad">Where is it?</label>
           <select id="eRoad"><option value="1">On a main road</option><option value="0.75">On an inner road</option><option value="0.55">Outskirts or industrial area</option></select></div>
         <div class="field"><span class="label">Uses you'd like</span><div class="checks" id="eUses"></div></div>
@@ -490,6 +461,42 @@ footer .brand{color:#fff}
       </div>
     </div>
   </div>
+</section>
+
+<section id="invest" aria-labelledby="invest-h">
+  <div class="wrap">
+    <div class="inv-ask">
+      <div>
+        <span class="kicker">How the investment works</span>
+        <h2 id="invest-h">Is your site ready, and can you invest in the setup?</h2>
+        <div class="inv-toggle" role="group" aria-label="Your answer"><button type="button" data-inv="yes" aria-pressed="true">Yes</button><button type="button" data-inv="no" aria-pressed="false">Not right now</button></div>
+        <p class="fine">Site readiness is the owner's part, done their way: a washroom, power, a clean site, basic concreting and a gate.</p>
+      </div>
+      <div>
+        <div class="inv-res yes" id="invRes" aria-live="polite"></div>
+        <a class="inv-more" href="/investment.html">How the investment works →</a>
+      </div>
+    </div>
+  </div>
+  <script>
+  /* Figures follow the plot in the 60-second estimate above (it sends "rms-estimate" with the size and site profit) */
+  (function () {
+    var res = document.getElementById('invRes'), box = document.querySelector('.inv-toggle'), pick = 'yes', est = null;
+    function inr(n) { n = Math.round(n / 100) * 100; return n >= 100000 ? '₹' + (n / 100000).toFixed(n >= 1000000 ? 1 : 2).replace(/.?0+$/, '') + ' lakh' : '₹' + n.toLocaleString('en-IN'); }
+    function show() {
+      var plot = est && est.size ? 'your ' + est.size.toLocaleString('en-IN') + ' sq ft plot' : 'your plot';
+      var share = function (p) { return est && est.profit ? ', about ' + inr(est.profit * p) + ' a month from ' + plot : ''; };
+      res.innerHTML = pick === 'yes'
+        ? '<b>50% of the site profit' + share(0.5) + '</b><p>You get the site ready and invest in the setup for the uses that fit. The assets are yours. Your free report gives the setup cost for your plot.</p>'
+        : '<b>25% of the site profit' + share(0.25) + '</b><p>We do the site readiness and our investing partner funds the setup. A 5-year agreement, until their investment is recovered.</p>';
+      res.className = 'inv-res' + (pick === 'yes' ? ' yes' : '');
+      box.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.inv === pick)); });
+    }
+    box.addEventListener('click', function (e) { var b = e.target.closest('button[data-inv]'); if (b) { pick = b.dataset.inv; show(); } });
+    document.addEventListener('rms-estimate', function (e) { est = e.detail; show(); });
+    show();
+  })();
+  </script>
 </section>
 
 <section id="money" class="band">
@@ -776,12 +783,13 @@ footer .brand{color:#fff}
   function estimate(){
     var size = Math.max(0, Number($("eSize").value) || 0), road = Number($("eRoad").value);
     var chosen = Array.prototype.filter.call($("eUses").querySelectorAll("input"), function(c){ return c.checked; }).map(function(c){ return USES[c.value]; });
-    if (!size || !chosen.length){ ["oRev","oCost","oProfit","t25","t50"].forEach(function(id){ $(id).textContent = "–"; }); return; }
+    if (!size || !chosen.length){ ["oRev","oCost","oProfit","t25","t50"].forEach(function(id){ $(id).textContent = "–"; }); document.dispatchEvent(new CustomEvent("rms-estimate", {detail: {size: size, profit: 0}})); return; }
     var avg = chosen.reduce(function(s, u){ return s + (u[1] + u[2]) / 2; }, 0) / chosen.length;
     var rev = size * avg * road;
     var cost = rev * 0.45, profit = rev - cost;
     $("oRev").textContent = inr(rev); $("oCost").textContent = inr(cost); $("oProfit").textContent = inr(profit);
     $("t50").textContent = inr(profit * .5); $("t25").textContent = inr(profit * .25);
+    document.dispatchEvent(new CustomEvent("rms-estimate", {detail: {size: size, profit: profit}}));
   }
   $("estForm").addEventListener("input", estimate); estimate();
 

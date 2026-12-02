@@ -56,6 +56,9 @@
   .path.b li::before { background: #4D5F57; }
   .path .pct { font-size: 2rem; font-weight: 800; color: #0E6B4A; line-height: 1.1; margin-top: .8rem; }
   .path.b .pct { color: #4D5F57; }
+  .plot-in { display: flex; flex-wrap: wrap; gap: .8rem; margin: .8rem 0 0; }
+  .plot-in label { display: grid; gap: .3rem; font-weight: 600; font-size: .92rem; flex: 1 1 200px; }
+  .plot-in input, .plot-in select { font: inherit; font-size: 16px; padding: .6rem .7rem; border: 1.5px solid #D6E2DC; border-radius: 10px; background: #fff; min-height: 44px; }
   @media (max-width: 640px) { .two, .paths { grid-template-columns: 1fr; } table.ex td:last-child { white-space: normal; text-align: right; } }
 </style>
 </head>
@@ -66,7 +69,7 @@
   <p class="lead">RentMySite is not a listing site where you wait for one tenant. We turn your dormant space into several revenue streams at once, such as parking, courts, hoardings, EV charging and events. We plan, build and run it. You keep the title and earn every month.</p>
 
   <h2>Two ways to start</h2>
-  <div class="paths-q">Is your site ready, and can you invest in the setup?<small>Site readiness is your part, done your way. The setup depends on the streams, e.g. about ₹20 lakh for a pickleball court.</small></div>
+  <div class="paths-q">Is your site ready, and can you invest in the setup?<small>Site readiness is your part, done your way. The setup depends on the uses that fit your plot.</small></div>
   <div class="paths">
     <div class="path a">
       <span class="ans">Yes</span>
@@ -74,11 +77,11 @@
       <p class="more">More returns</p>
       <ol>
         <li>Get the site ready, your way</li>
-        <li>Invest in the setup, e.g. about ₹20 lakh for a court</li>
+        <li>Invest in the setup for the uses that fit your plot</li>
         <li>We build it, bring brands and operators, and run it</li>
         <li>You earn every month, and the assets are yours</li>
       </ol>
-      <div class="pct">50%</div><b>of the site profit, about ₹50,000 a month from one court</b>
+      <div class="pct">50%</div><b>of the site profit, every month</b>
     </div>
     <div class="path b">
       <span class="ans">No, I can't invest</span>
@@ -90,7 +93,7 @@
         <li>We build it, bring brands and operators, and run it</li>
         <li>You sign a 5-year agreement, until the investment is recovered</li>
       </ol>
-      <div class="pct">25%</div><b>of the site profit, about ₹25,000 a month from one court</b>
+      <div class="pct">25%</div><b>of the site profit, every month</b>
     </div>
   </div>
   <p class="fine">Site profit is what the site earns after running costs: staff, power, security and maintenance. Your site and any readiness already there are your part in both plans.</p>
@@ -116,18 +119,36 @@
   <p>With the site ready, car parking can start right away. Each car needs about 300–500 sq ft, so a 60×40 ft site holds about 6 cars. Then add streams step by step:</p>
   <div class="ladder"><span>Car parking</span><i>→</i><span>Hoarding</span><i>→</i><span>Sports courts</span><i>→</i><span>EV, kiosks, events</span></div>
 
-  <h2>Example: one pickleball court</h2>
-  <table class="ex">
-    <tr><td>Your investment, with the site ready</td><td>about ₹20 lakh</td></tr>
-    <tr><td>Income from the court each month</td><td>about ₹1.5 lakh</td></tr>
-    <tr><td>Running costs each month</td><td>about ₹50,000</td></tr>
-    <tr><td>Site profit each month</td><td>about ₹1 lakh</td></tr>
-    <tr class="total"><td>Your 50% share each month</td><td>about ₹50,000</td></tr>
-    <tr><td>A year</td><td>about ₹6 lakh, roughly 25–30% on your investment</td></tr>
-    <tr><td>Money back in</td><td>about 3 to 3½ years, then it keeps earning</td></tr>
-    <tr><td>The same money in plain rent</td><td>2–3% a year</td></tr>
+  <h2>Example: your plot</h2>
+  <p>Enter the size of your plot. The figures use the same indicative rates as the estimate on our front page: a Bengaluru plot with a mix of parking, kiosks, storage and a delivery hub.</p>
+  <div class="plot-in">
+    <label for="pSize">Plot size (sq ft)<input id="pSize" type="number" min="500" step="100" value="2400" inputmode="numeric"></label>
+    <label for="pRoad">Where is it?<select id="pRoad"><option value="1">On a main road</option><option value="0.75">On an inner road</option><option value="0.55">Outskirts or industrial area</option></select></label>
+  </div>
+  <p class="fine" style="margin-top:.3rem">A 60×40 ft plot is 2,400 sq ft. Half an acre is about 21,800 sq ft.</p>
+  <table class="ex" aria-live="polite">
+    <tr><td>Income from the site each month</td><td id="xRev">–</td></tr>
+    <tr><td>Running costs, about 45% (staff, power, security, upkeep)</td><td id="xCost">–</td></tr>
+    <tr><td>Site profit each month</td><td id="xProfit">–</td></tr>
+    <tr class="total"><td>Your 50% share each month, when you invest</td><td id="x50">–</td></tr>
+    <tr><td>Your 25% share each month, when our partner invests</td><td id="x25">–</td></tr>
+    <tr><td>The same space in plain rent</td><td>2–3% a year on its value</td></tr>
   </table>
-  <p>Courts can also be used for parking at night, and one site usually combines two or three streams, so one brand leaving never empties it.</p>
+  <p>Your free feasibility report gives the uses that fit your plot, the setup cost of each and your share, with your site's own numbers. One site usually combines two or three uses, so one brand leaving never empties it.</p>
+  <script>
+  (function () {
+    var RATE = 18.75; // ₹ / sq ft / month: the average of the front page's default uses (kiosk court, dark store, EV and fleet parking, storage)
+    function inr(n) { n = Math.round(n / 100) * 100; return n >= 100000 ? '₹' + (n / 100000).toFixed(2).replace(/.?0+$/, '') + ' lakh' : '₹' + n.toLocaleString('en-IN'); }
+    function calc() {
+      var size = Math.max(0, Number(document.getElementById('pSize').value) || 0), rev = size * RATE * Number(document.getElementById('pRoad').value);
+      var profit = rev * 0.55, set = function (id, v) { document.getElementById(id).textContent = size ? 'about ' + inr(v) : '–'; };
+      set('xRev', rev); set('xCost', rev * 0.45); set('xProfit', profit); set('x50', profit * 0.5); set('x25', profit * 0.25);
+    }
+    document.getElementById('pSize').addEventListener('input', calc);
+    document.getElementById('pRoad').addEventListener('change', calc);
+    calc();
+  })();
+  </script>
 
   <h2>What stays the same</h2>
   <ul>
