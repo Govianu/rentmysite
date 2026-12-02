@@ -72,6 +72,49 @@ th{font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .cal .p{background:var(--ok-soft)}.cal .l{background:var(--warn-soft)}.cal .a{background:var(--bad-soft)}
 .empty{color:var(--muted);padding:1rem;text-align:center}
 .hidden{display:none!important}
+/* HR overview */
+.hrtop{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.hrh{margin:0;font-size:1.45rem}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.7rem;margin-bottom:1rem}
+.kpi{display:flex;flex-direction:column;gap:.1rem;text-align:left;background:var(--card);border:1px solid var(--line);border-top:4px solid var(--brand);border-radius:14px;padding:.8rem .9rem;cursor:pointer}
+.kpi:hover,.kpi:focus-visible{border-color:var(--brand);outline:none}
+.kpi b{font-size:1.7rem;line-height:1.2}.kpi b small{font-size:1rem;color:var(--muted);font-weight:600}
+.kpi.ok{border-top-color:var(--ok)}.kpi.bad{border-top-color:var(--bad)}.kpi.bad b{color:var(--bad)}.kpi.warn{border-top-color:var(--warn)}.kpi.warn b{color:var(--warn)}
+.hrgrid{display:grid;gap:1rem;align-items:start}
+@media(min-width:960px){.hrgrid{grid-template-columns:1fr 1.15fr}}
+.att{display:flex;gap:.7rem;align-items:flex-start;width:100%;text-align:left;background:var(--bg);border:1px solid transparent;border-radius:12px;padding:.6rem .7rem;margin-bottom:.45rem;cursor:pointer;font-size:.9rem}
+.att:hover{border-color:var(--brand)}.att.plain{cursor:default}.att.plain:hover{border-color:transparent}
+.att.bad{background:var(--bad-soft)}.att.warn{background:var(--warn-soft)}
+.att .meta{display:block}.ai{font-size:1.1rem;line-height:1.3}
+.allgood{background:var(--ok-soft);color:var(--ok);font-weight:700;padding:.8rem;border-radius:12px;margin:0}
+.drow{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:.7rem 0;cursor:pointer}
+.drow:last-child{border-bottom:0}.drow:hover b{color:var(--brand)}
+.dr1{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;align-items:baseline}
+.sbar{display:flex;height:9px;border-radius:99px;overflow:hidden;margin:.45rem 0 .3rem;background:var(--line);gap:2px}
+.s-ongoing{background:var(--ok)}.s-finishing{background:var(--warn)}.s-onboarding,.s-upcoming{background:var(--brand)}.s-handover{background:#C77D2E}.s-other{background:#8FA39A}.s-completed{background:#B9C6C0}
+.legend{display:flex;flex-wrap:wrap;gap:.25rem .8rem;font-size:.78rem;color:var(--muted)}
+.lg i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:.3rem}
+.dlast{margin:.35rem 0 0;font-size:.84rem;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.sechead{display:flex;justify-content:space-between;align-items:center;gap:.7rem;flex-wrap:wrap;margin-bottom:.5rem}.sechead h2{margin:0}
+.sechead input{max-width:240px}
+.ffilters{display:flex;gap:.4rem;flex-wrap:wrap}.ffilters select{width:auto;padding:.4rem .6rem;font-size:.88rem}
+.ptable tr[data-person]{cursor:pointer}.ptable tr[data-person]:hover td{background:var(--brand-soft)}
+.ptable td{white-space:nowrap}.ptable td:first-child .meta{padding-left:2.3rem;margin-top:-.2rem}
+.av{display:inline-grid;place-items:center;width:1.9rem;height:1.9rem;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-weight:800;font-size:.75rem;margin-right:.45rem;vertical-align:middle}
+.av.big{width:2.8rem;height:2.8rem;font-size:1rem;margin:0}
+.fi{display:flex;gap:.6rem;padding:.5rem 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.fi:last-child{border-bottom:0}.fh a{color:inherit;text-decoration:none}.fh a:hover{color:var(--brand)}
+.ft{color:var(--ink);margin-top:.1rem;overflow-wrap:anywhere}
+.d14{display:grid;grid-template-columns:repeat(14,1fr);gap:3px}
+.dd{border-radius:6px;padding:.25rem 0;text-align:center;font-size:.72rem;background:var(--bad-soft);position:relative}
+.dd.p{background:var(--ok-soft)}.dd.l{background:var(--warn-soft)}.dd.w{background:var(--bg)}
+.dd i{display:block;font-style:normal;font-size:.65rem;color:var(--ok);font-weight:800}
+.key{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 .2rem 0 .5rem;vertical-align:middle}.key.p{background:var(--ok-soft)}.key.l{background:var(--warn-soft)}.key.a{background:var(--bad-soft)}
+.fg summary{list-style:none;cursor:pointer}.fg summary::-webkit-details-marker{display:none}
+.fg[open] summary{border-bottom:0}.fgi{padding:.3rem 0 .3rem 2rem;font-size:.86rem;border-bottom:1px dashed var(--line)}
+.badge{display:inline-block;min-width:1.3rem;padding:0 .35rem;border-radius:99px;background:var(--bad);color:#fff;font-size:.75rem;line-height:1.3rem;text-align:center;margin-left:.2rem}
+nav.tabs button[aria-selected=true] .badge{background:#fff;color:var(--brand)}
+.plist{display:grid;gap:.45rem}.plist>div{background:var(--bg);border-radius:10px;padding:.5rem .7rem;font-size:.9rem}
 .lh{font-size:1.15rem;margin:.6rem 0 .2rem}
 .alt{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-top:.9rem}
 .linkbtn{background:none;border:0;padding:.2rem 0;color:var(--brand);font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
@@ -212,10 +255,10 @@ function login(mode){
     };
   });
 }
-function start(){ api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "team" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
+function start(){ api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
 function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["leave", "Leave & comp-off"], ["attendance", "My attendance"]];
-  if (S.me.manager) t = [["team", "Team today"], ["approvals", "Approvals"], ["register", "Attendance register"], ["reports", "DPR & tasks"], ["dept", "Departments"], ["people", "Employees"]].concat(S.me.dept === "all" ? [] : [["today", "My day"]]);
+  if (S.me.manager) t = [["hr", "Overview"], ["approvals", "Approvals"], ["register", "Attendance register"], ["reports", "DPR & tasks"], ["dept", "Projects"], ["people", "Employees"]].concat(S.me.dept === "all" ? [] : [["today", "My day"]]);
   return t;
 }
 function render(){
@@ -227,7 +270,7 @@ function render(){
   document.getElementById("lo").onclick = function(){ api("/logout", {method: "POST"}).then(function(){ S.me = null; login(); }); };
   document.getElementById("pw").onclick = changePw;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: team, approvals: approvals, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 var V = function(){ return document.getElementById("view"); };
 function changePw(){
@@ -452,6 +495,112 @@ function team(){
       (d.rows.map(function(r){ return "<tr><td><b>" + esc(r.name) + '</b><div class="meta">' + esc(r.role) + "</div></td><td>" + esc(r.departments.join(", ")) + "</td><td>" + (r.onLeave ? '<span class="pill warn">On leave</span>' : r.in ? time(r.in) + " – " + time(r.out) : '<span class="pill bad">Not in</span>') + "</td><td>" + (r.dprToday ? '<span class="pill ok">Sent</span>' : '<span class="pill warn">Not yet</span>') + "</td><td>" + r.open + "</td><td>" + (r.overdue ? '<span class="pill bad">' + r.overdue + "</span>" : "0") + "</td><td>" + r.doneMonth + "</td><td>" + (r.rating ? r.rating + " " + stars(Math.round(r.rating)) : "—") + "</td><td>" + r.daysPresent + "</td><td>" + r.compoff + "</td></tr>"; }).join("") || '<tr><td colspan=10 class="empty">No employees in this department yet. Add them under Employees.</td></tr>') + "</tbody></table></div></div>";
   }).catch(fail);
 }
+/* ───────── HR overview: what is happening across Govianu ───────── */
+var ST_LABEL = {ongoing: "Ongoing", finishing: "Finishing", onboarding: "Onboarding", upcoming: "Upcoming", handover: "Handover", completed: "Completed", other: "Other"};
+var ST_ORDER = ["ongoing", "finishing", "onboarding", "upcoming", "handover", "other", "completed"];
+function initials(n){ return String(n || "?").replace(/\(.*?\)/g, "").trim().split(/\s+/).slice(0, 2).map(function(w){ return w.charAt(0).toUpperCase(); }).join(""); }
+function ago(ms){ var h = (Date.now() - ms) / 36e5; return h < 24 ? Math.max(1, Math.round(h)) + " h" : Math.round(h / 24) + " d"; }
+function dayLabel(d){ var t = S.hr && S.hr.date; if (d === t) return "Today"; var y = new Date(t + "T00:00:00"); y.setDate(y.getDate() - 1); if (d === y.toISOString().slice(0, 10) || d === y.toLocaleDateString("en-CA")) return "Yesterday"; return new Date(d + "T00:00:00").toLocaleDateString("en-IN", {weekday: "short", day: "2-digit", month: "short"}); }
+function todayPill(p){ return p.today === "leave" ? '<span class="pill warn">On leave</span>' : p.today === "in" ? '<span class="pill ok">In since ' + time(p.in) + "</span>" : p.today === "out" ? '<span class="pill">' + time(p.in) + " – " + time(p.out) + "</span>" : '<span class="pill bad">Not in</span>'; }
+
+function hrHome(){
+  var days = S.hrDays || 7;
+  api("/hr?days=" + days).then(function(d){
+    S.hr = d;
+    var k = d.kpi, hour = new Date().getHours(), hi = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+    var tile = function(label, val, sub, cls, go){ return '<button class="kpi' + (cls ? " " + cls : "") + '"' + (go ? ' data-go="' + go + '"' : "") + '><span class="meta">' + label + "</span><b>" + val + "</b>" + (sub ? '<span class="meta">' + sub + "</span>" : "") + "</button>"; };
+    V().innerHTML =
+      '<div class="hrtop"><div><h1 class="hrh">' + hi + ", " + esc(S.me.me.name.replace(/\s*\(.*\)$/, "").split(" ")[0]) + '</h1><p class="meta">' + new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + " · what is happening across Govianu</p></div>" +
+        '<div class="chips" role="tablist" aria-label="Period">' + [[1, "Today"], [7, "7 days"], [30, "30 days"]].map(function(x){ return '<button data-days="' + x[0] + '" aria-selected="' + (days === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div></div>" +
+      '<div class="kpis">' +
+        tile("Present today", k.present + '<small> / ' + k.staff + "</small>", k.onLeave ? k.onLeave + " on leave" : "", "", "people") +
+        tile("DPRs today", k.dprToday + '<small> / ' + k.staff + "</small>", k.staff - k.dprToday ? (k.staff - k.dprToday) + " not sent yet" : "all sent", "", "people") +
+        tile("Tasks completed", k.done, days === 1 ? "today" : "last " + days + " days", "ok", "feed") +
+        tile("Project updates", k.updates, days === 1 ? "today" : "last " + days + " days", "", "feed") +
+        tile("Overdue tasks", k.overdue, k.overdue ? "need follow-up" : "none", k.overdue ? "bad" : "", "attention") +
+        tile("Waiting for you", k.waiting, k.codes ? k.codes + " sign-up code" + (k.codes > 1 ? "s" : "") : "leave & comp-off", k.waiting ? "warn" : "", "approvals") +
+      "</div>" +
+      '<div class="hrgrid"><section class="card" id="attention"><h2>Needs your attention</h2>' + attentionHtml(d) + "</section>" +
+        '<section class="card"><h2>Departments</h2>' + d.depts.map(deptRow).join("") + "</section></div>" +
+      '<section class="card" id="people" style="margin-top:1rem"><div class="sechead"><h2>People</h2><input id="pq" type="search" placeholder="Find a person…" aria-label="Find a person"></div><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Today</th><th>DPR</th><th>Tasks</th><th>Done (' + (days === 1 ? "today" : days + " d") + ')</th><th>Rating</th><th>Days in</th><th>Projects</th></tr></thead><tbody id="pbody">' + peopleRows(d.people, "") + "</tbody></table></div></section>" +
+      '<section class="card" id="feed" style="margin-top:1rem"><div class="sechead"><h2>Work done' + (days === 1 ? " today" : " · last " + days + " days") + '</h2><div class="ffilters"><select id="fd" aria-label="Department"><option value="">All departments</option>' + d.depts.map(function(x){ return '<option value="' + x.key + '">' + esc(x.name) + "</option>"; }).join("") + '</select><select id="fp" aria-label="Person"><option value="">Everyone</option>' + d.people.map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + "</option>"; }).join("") + '</select><select id="ft" aria-label="Type"><option value="">Everything</option><option value="task">Tasks completed</option><option value="update">Project updates (DPR)</option><option value="sheet">From the task sheet</option><option value="dpr">DPR summaries</option></select></div></div><div id="fbody"></div></section>' +
+      '<dialog id="hd" class="pd" aria-label="Person"></dialog>';
+    feedRender();
+    var at = document.querySelector('[data-tab="approvals"]'); if (at) at.innerHTML = "Approvals" + (k.waiting ? ' <span class="badge">' + k.waiting + "</span>" : "");
+    V().querySelectorAll("[data-days]").forEach(function(b){ b.onclick = function(){ S.hrDays = +b.dataset.days; hrHome(); }; });
+    V().querySelectorAll("[data-go]").forEach(function(b){ b.onclick = function(){ var g = b.dataset.go; if (g === "approvals"){ S.tab = "approvals"; render(); return; } document.getElementById(g).scrollIntoView({behavior: "smooth", block: "start"}); }; });
+    ["fd", "fp", "ft"].forEach(function(id){ document.getElementById(id).onchange = feedRender; });
+    var pq = document.getElementById("pq"); pq.oninput = function(){ document.getElementById("pbody").innerHTML = peopleRows(d.people, pq.value); };
+    V().onclick = function(e){
+      var p = e.target.closest("[data-person]"); if (p){ personOpen(p.dataset.person); return; }
+      var dk = e.target.closest("[data-dept]"); if (dk){ S.deptKey = dk.dataset.dept; S.deptF = "all"; S.deptWho = ""; S.tab = "dept"; render(); }
+    };
+  }).catch(fail);
+}
+function attentionHtml(d){
+  var waiting = d.kpi.waiting ? '<button class="att warn" data-goapp="1"><span class="ai">⏳</span><span><b>' + d.kpi.waiting + " request" + (d.kpi.waiting > 1 ? "s" : "") + " waiting for approval</b><span class=\"meta\">Leave, comp-off" + (d.kpi.codes ? " and sign-up codes" : "") + " – open Approvals</span></span></button>" : "";
+  var notIn = d.people.filter(function(p){ return p.today === "absent"; });
+  var items = d.attention.map(function(a){
+    var ic = a.kind === "overdue" ? "⏰" : a.kind === "nodpr" ? "📝" : "🚪";
+    return '<button class="att ' + (a.kind === "overdue" ? "bad" : "") + '" data-person="' + a.uid + '"><span class="ai">' + ic + "</span><span><b>" + esc(a.who) + "</b> " + (a.kind === "overdue" ? "· task overdue by " + ago(a.since) : "") + '<span class="meta">' + esc(a.text) + (a.project ? " · " + esc(a.project) : "") + "</span></span></button>";
+  });
+  var html = waiting + items.join("") + (notIn.length ? '<div class="att plain"><span class="ai">👤</span><span><b>Not checked in today</b><span class="meta">' + notIn.map(function(p){ return '<a href="#" data-person="' + p.id + '">' + esc(p.name) + "</a>"; }).join(", ") + "</span></span></div>" : "");
+  setTimeout(function(){ var b = V().querySelector("[data-goapp]"); if (b) b.onclick = function(e){ e.stopPropagation(); S.tab = "approvals"; render(); }; });
+  return html || '<p class="allgood">✅ All clear – nothing needs you right now.</p>';
+}
+function deptRow(x){
+  var total = x.projects || 0;
+  var bar = total ? '<div class="sbar" aria-hidden="true">' + ST_ORDER.filter(function(s){ return x.status[s]; }).map(function(s){ return '<span class="s-' + s + '" style="flex:' + x.status[s] + '"></span>'; }).join("") + "</div>" : "";
+  var legend = ST_ORDER.filter(function(s){ return x.status[s]; }).map(function(s){ return '<span class="lg"><i class="s-' + s + '"></i>' + x.status[s] + " " + ST_LABEL[s].toLowerCase() + "</span>"; }).join("");
+  return '<button class="drow" data-dept="' + x.key + '"><div class="dr1"><b>' + esc(x.name) + '</b><span class="meta">' + x.staff + " people · " + x.present + " in today · " + x.dprToday + " DPRs" + (x.overdue ? ' · <span style="color:var(--bad);font-weight:700">' + x.overdue + " overdue</span>" : "") + "</span></div>" +
+    (total ? bar + '<div class="legend">' + legend + "</div>" : '<p class="meta" style="margin:.3rem 0 0">No projects imported yet</p>') +
+    (x.last ? '<p class="dlast"><span class="meta">Latest · ' + shortDate(x.last.date) + " · " + esc(tidy(x.last.project)) + ":</span> " + esc(x.last.text) + "</p>" : "") + "</button>";
+}
+function peopleRows(list, q){
+  q = (q || "").toLowerCase();
+  var rows = list.filter(function(p){ return !q || (p.name + " " + p.departments.join(" ")).toLowerCase().indexOf(q) > -1; });
+  return rows.map(function(p){
+    return '<tr data-person="' + p.id + '"><td><span class="av">' + initials(p.name) + "</span><b>" + esc(p.name) + '</b><div class="meta">' + esc(p.departments.join(", ") || "—") + (p.role === "hr" ? " · HR" : "") + "</div></td><td>" + todayPill(p) + "</td><td>" + (p.dprToday ? '<span class="pill ok">Sent</span>' : '<span class="meta">' + (p.lastDpr ? "last " + shortDate(p.lastDpr) : "never") + "</span>") + "</td><td>" + p.open + " open" + (p.overdue ? ' <span class="pill bad">' + p.overdue + " late</span>" : "") + "</td><td>" + p.done + (p.done ? ' <span class="meta">(' + p.onTime + " on time)</span>" : "") + "</td><td>" + (p.rating ? stars(Math.round(p.rating)) + ' <span class="meta">' + p.rating + "</span>" : '<span class="meta">—</span>') + "</td><td>" + p.daysPresent + "</td><td>" + (p.handled || "—") + "</td></tr>";
+  }).join("") || '<tr><td colspan=8 class="empty">' + (q ? "No one matches." : "No employees yet – they can create their account on the login page.") + "</td></tr>";
+}
+function feedRender(){
+  var d = S.hr, fd = document.getElementById("fd").value, fp = document.getElementById("fp").value, ft = document.getElementById("ft").value;
+  var list = d.feed.filter(function(f){ return (!fd || f.dept === fd) && (!fp || f.uid === fp) && (!ft || f.type === ft); });
+  var byDay = {}, order = [];
+  // sheet imports: one line per department per day instead of one per project
+  var groups = {};
+  list = list.filter(function(f){ if (f.type !== "sheet") return true; var k = f.date + "|" + f.dept; if (!groups[k]) groups[k] = {type: "sheetgroup", date: f.date, dept: f.dept, items: []}; groups[k].items.push(f); return false; });
+  Object.keys(groups).forEach(function(k){ list.push(groups[k]); });
+  list.sort(function(a, b){ return b.date.localeCompare(a.date) || (a.type === "sheetgroup") - (b.type === "sheetgroup"); });
+  list.forEach(function(f){ if (!byDay[f.date]){ byDay[f.date] = []; order.push(f.date); } byDay[f.date].push(f); });
+  var dn = {}; d.depts.forEach(function(x){ dn[x.key] = x.name; });
+  var ic = {task: "✅", update: "🏗️", sheet: "📊", dpr: "📝"};
+  document.getElementById("fbody").innerHTML = order.slice(0, 31).map(function(day){
+    return '<p class="month">' + dayLabel(day) + "</p>" + byDay[day].slice(0, 60).map(function(f){
+      if (f.type === "sheetgroup") return '<details class="fg"><summary class="fi"><span class="ai">📊</span><div><div class="fh"><b>' + esc(dn[f.dept] || "") + ' task sheet</b> <span class="meta">' + f.items.length + " project update" + (f.items.length > 1 ? "s" : "") + ' · tap to see</span></div><div class="ft meta">' + f.items.slice(0, 3).map(function(i){ return esc(tidy(i.project)); }).join(", ") + (f.items.length > 3 ? " +" + (f.items.length - 3) + " more" : "") + "</div></div></summary>" + f.items.map(function(i){ return '<div class="fgi"><b>' + esc(tidy(i.project)) + "</b> – " + esc(i.text) + "</div>"; }).join("") + "</details>";
+      return '<div class="fi"><span class="ai">' + ic[f.type] + '</span><div><div class="fh">' + (f.uid ? '<a href="#" data-person="' + f.uid + '"><b>' + esc(f.who) + "</b></a>" : "<b>" + esc(f.who || "Sheet") + "</b>") +
+        ' <span class="meta">' + (f.type === "task" ? "completed a task" : f.type === "dpr" ? "sent the DPR" : f.type === "sheet" ? "sheet update" : "updated a project") + (f.project ? " · " + esc(tidy(f.project)) : "") + (dn[f.dept] ? " · " + esc(dn[f.dept]) : "") + "</span>" + (f.rating ? " " + stars(f.rating) : "") + (f.late ? ' <span class="pill warn">late</span>' : "") + "</div>" +
+        '<div class="ft">' + esc(f.text) + "</div></div></div>";
+    }).join("");
+  }).join("") || '<p class="empty">Nothing in this period' + (fd || fp || ft ? " for this filter" : "") + ".</p>";
+}
+// one person: everything HR needs to know
+function personOpen(id){
+  api("/hr/person/" + id).then(function(p){
+    var u = p.user, s = p.stats, dlg = document.getElementById("hd");
+    var cal = p.days.map(function(x){ var cls = x.leave ? "l" : x.in ? "p" : new Date(x.date + "T00:00:00").getDay() === 0 ? "w" : "a"; return '<div class="dd ' + cls + '" title="' + dmy(x.date) + (x.in ? " · " + time(x.in) + "–" + time(x.out) : x.leave ? " · leave" : "") + (x.dpr ? " · DPR" : "") + '"><span>' + new Date(x.date + "T00:00:00").getDate() + "</span>" + (x.dpr ? "<i>✓</i>" : "") + "</div>"; }).join("");
+    dlg.innerHTML = '<div class="pd-head"><div style="display:flex;gap:.7rem;align-items:center"><span class="av big">' + initials(u.name) + "</span><div><h2 style=\"margin:0\">" + esc(u.name) + '</h2><span class="meta">' + esc(p.departments.join(", ") || "—") + " · " + esc(u.role) + " · " + esc(u.email) + (u.phone ? " · " + esc(u.phone) : "") + '</span></div></div><button class="btn ghost sm" id="hdx" aria-label="Close">✕</button></div>' +
+      '<div class="mystats"><div><span class="meta">Days in (30 d)</span><b>' + s.daysPresent + '</b></div><div><span class="meta">DPRs (30 d)</span><b>' + s.dprs + '</b></div><div><span class="meta">Tasks done</span><b>' + s.done + '</b></div><div><span class="meta">On time</span><b>' + s.onTime + '</b></div><div><span class="meta">Rating</span><b>' + (s.rating || "—") + '</b></div><div><span class="meta">Comp-off</span><b>' + p.compoff + "</b></div></div>" +
+      '<h3>Last 14 days</h3><div class="d14">' + cal + '</div><p class="meta" style="margin:.3rem 0 0"><i class="key p"></i>present <i class="key l"></i>leave <i class="key a"></i>absent · ✓ DPR sent</p>' +
+      "<h3>Projects</h3>" + (p.projects.length ? '<div class="plist">' + p.projects.map(function(x){ return '<div><b>' + esc(tidy(x.name)) + '</b> <span class="pill ' + (x.status === "ongoing" ? "ok" : x.status === "completed" ? "done" : "") + '">' + esc(ST_LABEL[x.status] || x.status) + '</span><div class="meta">' + esc(x.dept) + (x.handled ? " · handles it" : "") + (x.updates ? " · " + x.updates + " update" + (x.updates > 1 ? "s" : "") : "") + (x.last ? " · last " + shortDate(x.last.date) + ": " + esc(x.last.text) : "") + "</div></div>"; }).join("") + "</div>" : '<p class="meta">No projects linked yet. Sales projects come from “Employee: Handled” in the sheet; others appear when they add project updates in their DPR.</p>') +
+      "<h3>Tasks</h3>" + (p.tasks.length ? p.tasks.slice(0, 12).map(function(t){ return '<div class="fi"><span class="ai">' + (t.doneAt ? "✅" : t.overdue ? "⏰" : "⬜") + '</span><div><div class="fh"><b>' + esc(t.title) + "</b> " + (t.doneAt ? stars(t.rating) : t.overdue ? '<span class="pill bad">overdue</span>' : '<span class="pill">open</span>') + '</div><div class="meta">' + (t.project ? esc(t.project) + " · " : "") + (t.doneAt ? "done " + when(t.doneAt) : "due " + when(t.dueAt)) + " · by " + esc(t.by || "") + "</div></div></div>"; }).join("") : '<p class="meta">No tasks yet.</p>') +
+      "<h3>Recent DPRs</h3>" + (p.dprs.length ? p.dprs.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + "</span><br>" + esc(r.summary) + (r.items.length ? '<ul style="margin:.3rem 0">' + r.items.map(function(i){ return "<li>" + esc(i.text) + "</li>"; }).join("") + "</ul>" : "") + "</div>"; }).join("") : '<p class="meta">No DPRs yet.</p>');
+    document.getElementById("hdx").onclick = function(){ dlg.close(); };
+    dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
+    if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
+  }).catch(fail);
+}
+
 function approvals(){
   Promise.all([api("/leaves?all=1"), api("/codes")]).then(function(r){ var d = r[0], codes = r[1].codes;
     var pend = d.leaves.filter(function(l){ return l.status === "pending"; }), pc = d.compoffs.filter(function(c){ return c.status === "pending"; });

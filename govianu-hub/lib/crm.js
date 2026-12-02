@@ -525,6 +525,100 @@ router.get('/api/overview', mgr, h((req) => {
   return { date: d, rows, pendingLeaves: db.leaves.filter((l) => l.status === 'pending').length, pendingCompoffs: db.compoffs.filter((c) => c.status === 'pending').length };
 }));
 
+// ───────── HR overview: everything in one place ─────────
+// Project status from the sheet section ("ONGOING PROJECTS", "uc", "Finishing stage", "COMPLETED PROJECTS", …)
+const STATUS_RE = [['people', /task log/i], ['ongoing', /ongoing|under\s*constr|^uc$|progress|running|active/i], ['finishing', /finish/i], ['onboarding', /on\s*board|pipeline|potential/i], ['upcoming', /upcoming/i], ['handover', /handover/i], ['completed', /complete|done|closed|handed/i]];
+const statusKey = (p) => (STATUS_RE.find(([, re]) => re.test(p.section || '')) || ['other'])[0];
+const dayBefore = (d, n = 1) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - n); return x.toISOString().slice(0, 10); };
+const avg = (xs) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 10) / 10 : null);
+const deptsOf = (u) => (u.departments || []).filter((k) => DEPT[k]);
+
+router.get('/api/hr', mgr, h((req) => {
+  const d = today(), yest = dayBefore(d), range = Math.min(90, Math.max(1, Number(req.query.days) || 7));
+  const from = dayBefore(d, range - 1), fromMs = new Date(from + 'T00:00:00+05:30').getTime();
+  const staff = db.users.filter((u) => u.active !== false && u.role !== 'admin');
+  const att = (u, day) => db.attendance.find((x) => x.uid === u.id && x.date === day);
+  const name = (id) => userById(id)?.name || '';
+  // what was done in the period: tasks completed, project updates from DPRs and from the sheet, DPR summaries
+  const feed = [];
+  for (const t of db.tasks) if (t.doneAt && t.doneAt >= fromMs) feed.push({ type: 'task', at: t.doneAt, date: new Date(t.doneAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), uid: t.uid, who: name(t.uid), dept: t.dept, project: t.project || '', text: t.title, rating: ratingFor(t), late: t.doneAt > t.dueAt });
+  for (const [key, dp] of Object.entries(db.depts)) {
+    if (!DEPT[key]) continue;
+    for (const p of dp.projects || []) for (const u of p.updates || []) if ((u.date || '') >= from && u.date <= d) feed.push({ type: u.source === 'dpr' ? 'update' : 'sheet', at: u.at || 0, date: u.date, uid: db.users.find((x) => x.name === u.by)?.id || '', who: u.by, dept: key, project: p.name.trim(), projectId: p.id, text: u.text });
+  }
+  for (const r of db.dprs) if (r.date >= from && r.summary) feed.push({ type: 'dpr', at: r.at, date: r.date, uid: r.uid, who: name(r.uid), dept: r.dept, text: r.summary });
+  feed.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
+
+  const people = staff.map((u) => {
+    const a = att(u, d), ts = db.tasks.filter((t) => t.uid === u.id), done = ts.filter((t) => t.doneAt && t.doneAt >= fromMs);
+    const lastDpr = db.dprs.filter((x) => x.uid === u.id).sort((x, y) => y.date.localeCompare(x.date))[0];
+    const handled = deptsOf(u).reduce((n, k) => n + (DEPT[k].own ? (db.depts[k]?.projects || []).filter((p) => handledBy(p, DEPT[k].own, u)).length : 0), 0);
+    return {
+      id: u.id, name: u.name, role: u.role, departments: deptsOf(u).map((k) => DEPT[k].name), deptKeys: deptsOf(u),
+      today: onLeave(u.id, d) ? 'leave' : a?.in ? (a.out ? 'out' : 'in') : 'absent', in: a?.in || null, out: a?.out || null,
+      dprToday: db.dprs.some((x) => x.uid === u.id && x.date === d), lastDpr: lastDpr?.date || null,
+      open: ts.filter((t) => !t.doneAt).length, overdue: ts.filter((t) => !t.doneAt && now() > t.dueAt).length,
+      done: done.length, onTime: done.filter((t) => t.doneAt <= t.dueAt).length, rating: avg(done.map(ratingFor)),
+      updates: feed.filter((f) => f.uid === u.id && (f.type === 'update' || f.type === 'task')).length,
+      daysPresent: db.attendance.filter((x) => x.uid === u.id && x.date >= from && x.in).length, handled, compoff: compoffBalance(u.id),
+    };
+  });
+  // what HR should look at now
+  const attention = [];
+  for (const t of db.tasks) if (!t.doneAt && now() > t.dueAt) attention.push({ kind: 'overdue', uid: t.uid, who: name(t.uid), text: t.title, project: t.project || '', since: t.dueAt });
+  for (const u of staff) {
+    const y = att(u, yest);
+    if (y?.in && !y.out) attention.push({ kind: 'nocheckout', uid: u.id, who: u.name, text: 'Did not check out yesterday', since: y.in });
+    if (y?.in && !db.dprs.some((x) => x.uid === u.id && x.date === yest)) attention.push({ kind: 'nodpr', uid: u.id, who: u.name, text: 'Worked yesterday but sent no DPR' });
+  }
+  attention.sort((a, b) => ['overdue', 'nodpr', 'nocheckout'].indexOf(a.kind) - ['overdue', 'nodpr', 'nocheckout'].indexOf(b.kind) || (a.since || 0) - (b.since || 0));
+  const depts = DEPARTMENTS.map((x) => {
+    const ps = (db.depts[x.key]?.projects || []).filter((p) => statusKey(p) !== 'people'), mem = people.filter((p) => p.deptKeys.includes(x.key));
+    const status = {}; for (const p of ps) { const k = statusKey(p); status[k] = (status[k] || 0) + 1; }
+    const last = feed.find((f) => f.dept === x.key && f.project);
+    return {
+      key: x.key, name: x.name, staff: mem.length, present: mem.filter((p) => p.today === 'in' || p.today === 'out').length, dprToday: mem.filter((p) => p.dprToday).length,
+      open: mem.reduce((n, p) => n + p.open, 0), overdue: mem.reduce((n, p) => n + p.overdue, 0), done: feed.filter((f) => f.dept === x.key && f.type === 'task').length,
+      updates: feed.filter((f) => f.dept === x.key && (f.type === 'update' || f.type === 'sheet')).length,
+      projects: ps.length, status, last: last ? { date: last.date, project: last.project, text: last.text, who: last.who } : null,
+    };
+  });
+  const codes = (db.codes || []).filter((c) => c.exp > now()).length;
+  return {
+    date: d, days: range, from, people, attention: attention.slice(0, 40), depts, feed: feed.slice(0, 300),
+    kpi: {
+      staff: people.length, present: people.filter((p) => p.today === 'in' || p.today === 'out').length, onLeave: people.filter((p) => p.today === 'leave').length,
+      dprToday: people.filter((p) => p.dprToday).length, overdue: people.reduce((n, p) => n + p.overdue, 0), done: feed.filter((f) => f.type === 'task').length,
+      updates: feed.filter((f) => f.type === 'update' || f.type === 'sheet').length,
+      waiting: db.leaves.filter((l) => l.status === 'pending').length + db.compoffs.filter((c) => c.status === 'pending').length + codes, codes,
+    },
+  };
+}));
+// One person: attendance, tasks, DPRs and projects
+router.get('/api/hr/person/:id', mgr, h((req) => {
+  const u = userById(req.params.id);
+  if (!u) throw err(404, 'Not found');
+  const d = today(), from = dayBefore(d, 29);
+  const ts = db.tasks.filter((t) => t.uid === u.id).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || (b.doneAt || b.dueAt) - (a.doneAt || a.dueAt)).slice(0, 40).map(taskOut);
+  const done = ts.filter((t) => t.doneAt);
+  const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day); days.push({ date: day, in: a?.in || null, out: a?.out || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day) }); }
+  const projects = [];
+  for (const k of Object.keys(db.depts)) {
+    if (!DEPT[k]) continue;
+    for (const p of db.depts[k].projects || []) {
+      const mine = (DEPT[k].own && handledBy(p, DEPT[k].own, u)), ups = (p.updates || []).filter((x) => x.by === u.name);
+      if (mine || ups.length) projects.push({ id: p.id, dept: DEPT[k].name, name: p.name.trim(), status: statusKey(p), handled: Boolean(mine), updates: ups.length, last: ups.sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0] || null });
+    }
+  }
+  return {
+    user: pub(u), departments: deptsOf(u).map((k) => DEPT[k].name), compoff: compoffBalance(u.id),
+    stats: { daysPresent: db.attendance.filter((x) => x.uid === u.id && x.date >= from && x.in).length, dprs: db.dprs.filter((x) => x.uid === u.id && x.date >= from).length, done: done.length, onTime: done.filter((t) => t.rating === 5).length, rating: avg(done.map((t) => t.rating)), open: ts.filter((t) => !t.doneAt).length, overdue: ts.filter((t) => t.overdue).length },
+    days, tasks: ts, projects,
+    dprs: db.dprs.filter((x) => x.uid === u.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((x) => ({ date: x.date, dept: DEPT[x.dept]?.name || '', summary: x.summary, items: x.items })),
+    leaves: db.leaves.filter((l) => l.uid === u.id).sort((a, b) => b.at - a.at).slice(0, 5),
+  };
+}));
+
 // HR / admin: sign-up and reset codes waiting to be passed on
 router.get('/api/codes', mgr, h(() => ({ codes: (db.codes || []).filter((c) => c.exp > now()).map((c) => ({ id: c.id, kind: c.kind, name: c.name, email: c.email, phone: c.phone || '', dept: DEPT[c.dept]?.name || '', code: c.code, at: c.at, exp: c.exp })) })));
 router.delete('/api/codes/:id', mgr, h((req) => { db.codes = (db.codes || []).filter((c) => c.id !== req.params.id); save(); }));
