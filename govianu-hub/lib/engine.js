@@ -649,12 +649,9 @@ async function scanPotential({ offset = 0, limit = 15 } = {}) {
   return { total: withChats.length, scanned: batch.length, next: offset + limit < withChats.length ? offset + limit : null, found };
 }
 
-async function aiReply(phone) {
-  const pend = db.pending[phone];
-  const lead = db.leads[phone];
-  if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || lead.aiPaused) return;
+async function aiTimeline(phone) {
   const bodies = await templateBodies();
-  const timeline = [
+  return [
     ...db.messages.filter((m) => m.phone === phone && !m.internal).slice(-60).map((m) => {
       let text = m.text || '';
       const tpl = text.match(/^\[template\]\s*(\S+)/);
@@ -668,6 +665,36 @@ async function aiReply(phone) {
       text: `${c.direction === 'outgoing' ? 'We called them' : 'They called us'} – ${c.status === 'bridged' ? `talked ${c.talk || c.duration || 0}s with ${employee(c.employeeId)?.name || c.agentName || 'our team'}` : 'not answered'}`,
     })),
   ].sort((a, b) => a.at - b.at);
+}
+
+// The team asks the AI to move one conversation forward now (e.g. "ask about the washroom"). Inside the 24-hour
+// window it can send the draft; outside it, WhatsApp needs a template first, so it only shows the draft.
+async function aiNudge(phone, { send = false, instruction = '' } = {}) {
+  const lead = db.leads[phone];
+  if (!lead) throw new Error('lead not found');
+  const timeline = await aiTimeline(phone);
+  const notes = [...(lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text })),
+    { at: now(), by: 'team (instruction for this message)', text: instruction || 'Move this conversation forward now, following the site readiness flow, towards choosing a plan and signing the agreement. Write as a natural follow-up to the last messages.' }];
+  const feasibility = lead.brand === 'pmb' ? '' : await feasibilityText(lead, timeline).catch(() => '');
+  const out = await draftReply({ timeline, lead, notes, feasibility });
+  if (!out) throw new Error('the AI did not answer – check ANTHROPIC_API_KEY');
+  const open = Boolean(windowOpen(lead));
+  const res = { phone, name: lead.name || '', window: open, lastMessages: timeline.slice(-8), draft: out.reply.trim(), summary: out.summary, sent: false };
+  if (send && open && res.draft) {
+    await hubSend(null, phone, { text: res.draft, by: 'ai' });
+    logActivity(null, 'ai_reply', lead, 'AI follow-up sent on the team\'s request');
+    res.sent = true;
+  }
+  lead.aiSummary = out.summary || lead.aiSummary;
+  save();
+  return res;
+}
+
+async function aiReply(phone) {
+  const pend = db.pending[phone];
+  const lead = db.leads[phone];
+  if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || lead.aiPaused) return;
+  const timeline = await aiTimeline(phone);
   const notes = (lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text }));
   const feasibility = lead.brand === 'pmb' ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
   const out = await draftReply({ timeline, lead, notes, feasibility });
@@ -945,4 +972,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

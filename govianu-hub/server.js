@@ -419,6 +419,12 @@ r.post('/api/campaign/autopilot', admin, h(async (req) => {
 }));
 // Potential leads: ask about site readiness and to sign the CTA (send=false lists who would get it)
 r.post('/api/ai/opportunities', admin, h(async (req) => ({ rows: await require('./lib/site').opportunityTick({ send: Boolean(req.body.send) }) })));
+// Find leads by name or phone (for the nudge script)
+r.get('/api/ai/find', admin, h((req) => {
+  const q = String(req.query.q || '').toLowerCase().trim(), digits = q.replace(/\D/g, '');
+  return { rows: Object.values(db.leads).filter((l) => (digits.length >= 6 && String(l.phone).includes(digits)) || (q.length >= 3 && String(l.name || '').toLowerCase().includes(q))).slice(0, 20).map((l) => ({ phone: l.phone, name: l.name || '', brand: l.brand, lastInboundAt: l.lastInboundAt || null })) };
+}));
+r.post('/api/ai/nudge', admin, h((req) => engine.aiNudge(String(req.body.phone || ''), { send: Boolean(req.body.send), instruction: String(req.body.instruction || '').slice(0, 1000) })));
 r.post('/api/ai/ask-readiness', admin, h(async (req) => ({ rows: await require('./lib/site').askReadiness({ send: Boolean(req.body.send) }) })));
 // One-time: read every existing chat and move people ready to invest / looking for a partner to Potential (in batches)
 r.post('/api/ai/scan-potential', admin, h((req) => engine.scanPotential({ offset: Number(req.body.offset) || 0, limit: Math.min(Number(req.body.limit) || 15, 40) })));
