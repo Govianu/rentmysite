@@ -72,7 +72,10 @@ h1{font-size:clamp(2.2rem,5.4vw,3.8rem);line-height:1.05;letter-spacing:-.03em;m
 .finder .loc-tools a{color:var(--green);font-weight:600}
 .finder-go{width:100%;justify-content:center;text-align:center}
 .finder .fine{margin:.6rem 0 0}
-.ex-head-row .hero-card{max-width:440px;flex-shrink:0}
+.compare-band{display:grid;gap:1rem 1.5rem;align-items:center;margin:1.5rem 0 1rem}
+@media (min-width:860px){.compare-band{grid-template-columns:1.1fr 1fr}}
+.compare-band .compare{margin:0}
+.compare-band .cb-text h3{margin-bottom:.5rem}
 .hero-card{background:var(--night);color:#fff;border-radius:22px;padding:1.6rem;box-shadow:0 20px 50px rgba(11,42,31,.25)}
 .hero-card h3{margin:0 0 .3rem;font-size:1.05rem;color:#BFE6D4;font-weight:600}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:1rem 0}
@@ -94,7 +97,8 @@ section{padding:3.5rem 0}
 #examples{padding-top:.5rem}
 #examples .sec-head{max-width:none;margin-bottom:1rem}
 #examples .sec-head p{max-width:640px}
-.ex-head-row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:.9rem 2rem}
+.ex-head-row{display:block}
+.ex-head-row p{max-width:70ch}
 .ex-head-row .tabs{margin:0;flex-shrink:0}
 .pick-fields{display:grid;gap:.75rem;margin-bottom:1rem}
 @media (min-width:760px){.pick-fields{grid-template-columns:1fr 1.2fr 1.4fr}}
@@ -263,8 +267,7 @@ footer .brand{color:#fff}
 <section class="hero">
   <div class="wrap">
     <div>
-      <span class="kicker">Dormant space into multiple revenue streams</span>
-      <h1>Don't sell your dormant space. Monetise it.</h1>
+      <h1>Dormant space into multiple revenue streams.</h1>
       <p class="lead">List your dormant space for free: a vacant site, a terrace, godown, shed, spare seats, or the hours your place stands empty. We plan it, build it and run it as a multi-use site. You keep the title and earn every month.</p>
       <div class="hero-cta">
         <a class="btn sun" href="#estimate">Get my 60-second estimate</a>
@@ -298,24 +301,23 @@ footer .brand{color:#fff}
   <div class="wrap">
     <div class="sec-head">
       <span class="kicker">See your revenue streams</span>
-      <h2>One dormant space. Multiple revenue streams.</h2>
+      <h2>What your dormant space can earn from</h2>
       <div class="ex-head-row">
         <p>A dormant space is a vacant site, a roof, a godown or a room nobody uses. We are not a listing site like MagicBricks or 99acres: instead of one tenant, your space earns from several streams at the same time.</p>
-        <aside class="hero-card" aria-label="Revenue share versus nothing">
-      <h3>The real comparison, 20,000 sq ft main-road dormant space, Bengaluru</h3>
-      <div class="compare">
-        <div><small>Dormant space, waiting</small><b>₹0</b><small>No taker, no rent</small></div>
-        <div class="on"><small>Operated multi-use site</small><b>~₹1.8L</b><small>to you every month</small></div>
-      </div>
-      <p>About ₹6.5 lakh a month of site revenue, ₹3.6 lakh profit after costs, split 50:50 at the standard tier. Illustrative only, not an offer. Every site gets a written estimate after a survey.</p>
-    </aside>
-        
       </div>
     </div>
     <div class="pick">
       
       <div class="pick-card" id="exCard" aria-live="polite"></div>
     </div>
+    <aside class="hero-card compare-band" aria-label="Revenue share versus nothing">
+      <div class="cb-text"><h3>The real comparison, 20,000 sq ft main-road dormant space, Bengaluru</h3>
+        <p>About ₹6.5 lakh a month of site revenue, ₹3.6 lakh profit after costs, split 50:50 at the standard tier. Illustrative only, not an offer. Every site gets a written estimate after a survey.</p></div>
+      <div class="compare">
+        <div><small>Dormant space, waiting</small><b>₹0</b><small>No taker, no rent</small></div>
+        <div class="on"><small>Operated multi-use site</small><b>~₹1.8L</b><small>to you every month</small></div>
+      </div>
+    </aside>
     <p class="fine">Examples only. Which streams fit, and what they earn, depends on the size, the road, the hours it is free and local rules. Your free report lists the streams for your dormant space.</p>
   </div>
 </section>
