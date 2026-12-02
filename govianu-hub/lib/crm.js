@@ -18,19 +18,23 @@ const COOKIE = 'crm_session';
 const SHEET_ID = process.env.CRM_SHEET_ID || '1OAmtvZhfx1B_FNAb1u8jDA2JMke9oy9kYp7bzZRgT6o';
 const MAX_TASKS = 5;
 
-// The departments and the sheet tab each one is imported from
+// The departments, the sheet tab each one is imported from, and its folders in the Govianu Drive
+// ("2027 ALL DEPT" folder). The first folder is the department's main folder; its files are listed on the Department page.
+const F = (name, id) => ({ name, id, url: 'https://drive.google.com/drive/folders/' + id });
 const DEPARTMENTS = [
-  { key: 'sales', name: 'Sales', tab: 'SALES.2027' },
-  { key: 'legal', name: 'Legal', tab: 'LEGAL.2027' },
-  { key: 'cases', name: 'Cases', tab: 'CASE.2027' },
-  { key: 'govtworks', name: 'Govt works', tab: 'GOVTWRKS.2027' },
+  { key: 'sales', name: 'Sales', tab: 'SALES.2027', drive: [F('Govianu.sales', '1zTfQjnjisu5ZCwNNRcEsBTh9LhTU94lD'), F('2026.Sales', '1OtVDONJzdXLscuFT9vVqO1_A4Vq_S5wd')] },
+  { key: 'legal', name: 'Legal', tab: 'LEGAL.2027', drive: [F('Govianu.legal', '1UqFYS8PY81ciBH2h_5Hg-ljTfQPsljPW'), F('2027 legal projects', '1GioXGe8liAZcn74Vn5yF9zo6UA121scg'), F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P'), F('2026 Legal team', '1Mxb_UG_Fn61OS2-sBBiGkZwM9RkSS5uM'), F('Empanelled associates', '1Fd8c8M--MXO5DwLnKxV8JFBWNBKNoIA3')] },
+  { key: 'cases', name: 'Cases', tab: 'CASE.2027', drive: [F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P')] },
+  { key: 'govtworks', name: 'Govt works', tab: 'GOVTWRKS.2027', drive: [F('2027 Govt works', '1SrWSXsjeNpunUyYHp_UKpS0IHHBOgvvq')] },
   { key: 'docproject', name: 'Documents & projects', tab: 'DOCPROJECT.2027' },
-  { key: 'digital', name: 'Digital marketing', tab: 'DIGITAL.2027' },
+  { key: 'digital', name: 'Digital marketing', tab: 'DIGITAL.2027', drive: [F('2027 digital govianu', '16uI9-FfGHHeiEjwLXYcPHOfFjhk4gm_c'), F('Govianu.Digitalmarketing', '1AEnSPaZJCK67YcV6JjDvkx1uGz_14H77'), F('2026 Digital marketing', '1c1tk1d71GQzg-r8fARYvEbZXsHDryXOu')] },
+  { key: 'architecture', name: 'Architecture', tab: 'ARCHITECTS', drive: [F('2027 Govianu.Architect', '1CzKnjxcR3Lp-jVhKkIiPMokbntW-_PAq'), F('2027 projects', '1PGU5I6nw6qirOLkYYdpvWKxc-5_hy8YG'), F('Onboarded', '1bGwPFshDaJCb_ooKKldiymt2YoQxeXSC'), F('2027 Architect', '1svb3CdH42-9IYwn4HOX_tAhSK8jqd7MI')] },
   { key: 'funds', name: 'Funds', tab: 'FUNDS.2027' },
   { key: 'execution', name: 'Execution', tab: 'EXECUTION.2027' },
-  { key: 'hrop', name: 'HR & operations', tab: 'HR.OP2027' },
-  { key: 'accounts', name: 'Accounts', tab: 'ACCOUNTS' },
+  { key: 'hrop', name: 'HR & operations', tab: 'HR.OP2027', drive: [F('2027 HR operations', '1-zUInTEeAXAcNHwVNiJCDG-uhS3pq1i9'), F('2026 HR', '1NIqVxYRWbKUubGs1tS2HfpOp2oBpty5L')] },
+  { key: 'accounts', name: 'Accounts', tab: 'ACCOUNTS', drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
 ];
+const ALL_DEPT_FOLDER = F('2027 ALL DEPT (all departments)', process.env.CRM_DRIVE_FOLDER || '1PEx6rPZ4Zb48G53EaTN9SdxsYD9XttKh');
 const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
 
 // ───────── store ─────────
@@ -106,9 +110,57 @@ function dateFromLabel(label) {
   const y = mo > cur + 1 ? t.getFullYear() - 1 : t.getFullYear();
   return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
+// "06-07-2026", "18.11.2025", "14.09.25", "25/08/25", "19/7/2025" -> "2026-07-06"
+function anyDate(v) {
+  const m = String(v || '').trim().match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{2,4})$/);
+  if (!m) return null;
+  let y = +m[3]; if (y < 100) y += 2000; if (y < 2000) y = new Date().getFullYear();
+  if (+m[2] < 1 || +m[2] > 12 || +m[1] < 1 || +m[1] > 31) return null;
+  return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+// Task-log tabs (ARCHITECTS): one row per dated task. Site rows (a stage like "uc", "Finishing stage", "On boarding"
+// and a site name) become one project per site; task rows (a task id like "SAKSHI:NOV:03") are grouped per person.
+function parseTaskLog(rows) {
+  const head = (rows[0] || []).map((h) => String(h || '').trim());
+  const col = (re, d) => { const i = head.findIndex((h) => re.test(h)); return i < 0 ? d : i; };
+  const c = { by: col(/ASSIGN\s*BY/i, 1), to: col(/ASSIGNED\s*TO/i, 2), done: col(/RATING/i, 3), proj: col(/PROJECT/i, 4), id: col(/TASK\s*ID/i, 5), sum: col(/SUMMARY/i, 6), status: col(/STATUS/i, 7), next: col(/NEXT/i, 8), chall: col(/CHALLENGE/i, 9) };
+  const byKey = new Map();
+  const get = (r, i) => String(r[i] ?? '').replace(/\s+/g, ' ').trim();
+  const title = (x) => x.toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase());
+  for (const r of rows.slice(1)) {
+    const date = anyDate(r[0]);
+    if (!date) continue;
+    const taskId = /^[A-Z]+\s*:\s*[A-Z]{3,4}\s*:/i.test(get(r, c.proj)) ? get(r, c.proj) : '';
+    let name, section, text, fields = {};
+    if (taskId) {
+      // task row: the TASK ID sits in the project column, the summary in the next one
+      name = 'Tasks – ' + title(get(r, c.to) || 'Unassigned');
+      section = 'Task log (who did what)';
+      const summary = get(r, c.id) || get(r, c.sum);
+      if (!summary) continue;
+      const status = get(r, c.status), finished = anyDate(r[c.done]);
+      text = [taskId + ': ' + summary, status && '– ' + status, finished && finished !== date && '(done ' + finished.split('-').reverse().join('.') + ')', get(r, c.by) && '· assigned by ' + title(get(r, c.by))].filter(Boolean).join(' ');
+    } else {
+      name = get(r, c.id);
+      if (!name) continue;
+      const stage = get(r, c.proj);
+      section = /^uc$|under\s*constr/i.test(stage) ? 'Under construction' : /finish/i.test(stage) ? 'Finishing stage' : /on\s*board/i.test(stage) ? 'Onboarding' : stage || 'Projects';
+      text = [get(r, c.sum), get(r, c.next) && 'Next: ' + get(r, c.next)].filter(Boolean).join(' · ');
+      if (!text) continue;
+      fields = Object.fromEntries([['Team', get(r, c.to)], ['Assigned by', get(r, c.by)], ['Status', get(r, c.status)], ['Next step', get(r, c.next)], ['Challenges', get(r, c.chall)]].filter((x) => x[1]));
+    }
+    const key = keyOf(name);
+    let p = byKey.get(key);
+    if (!p) { p = { key, name, section, pin: '', revenue: '', rating: '', details: '', fields: {}, updates: [] }; byKey.set(key, p); }
+    if (!taskId) { p.section = section; p.details = p.details || get(r, c.sum); Object.assign(p.fields, fields); }
+    if (!p.updates.some((u) => u.date === date && u.text === text)) p.updates.push({ date, text, by: 'Sheet', source: 'sheet' });
+  }
+  return [...byKey.values()];
+}
 const keyOf = (name) => String(name).toUpperCase().replace(/^\d{4}\s*/, '').replace(/[^A-Z0-9]/g, '');
 function parseTab(rows) {
   const head = (rows[0] || []).map((h) => String(h || '').trim());
+  if (/^date$/i.test(head[0] || '')) return parseTaskLog(rows);
   const col = (re) => head.findIndex((h, i) => i > 0 && re.test(h));
   const ci = { pin: col(/GMAP|PIN/i), revenue: col(/REVENUE/i), rating: col(/RATING/i), details: col(/DETAILS/i) };
   const dateCols = head.map((h, i) => ({ i, date: dateFromLabel(h) })).filter((x) => x.date);
@@ -144,6 +196,27 @@ function importTab(deptKey, rows) {
   dept.importedAt = now();
   save();
   return { projects: dept.projects.length, updatesAdded: added };
+}
+// Files in the department's main Drive folder (newest first). Needs GOOGLE_SERVICE_ACCOUNT_FILE and the folder shared
+// with the service account's email; without it the Department page still shows the folder links.
+const driveCache = {};
+let driveLister = async (folderId) => {
+  const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
+  if (!f || !fs.existsSync(f)) return null;
+  const { GoogleAuth } = require('google-auth-library');
+  const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/drive.readonly'] }).getClient();
+  const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+  const r = await c.request({ url: `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=50&fields=files(id,name,mimeType,modifiedTime,webViewLink)&supportsAllDrives=true&includeItemsFromAllDrives=true` });
+  return (r.data.files || []).map((x) => ({ name: x.name, folder: x.mimeType === 'application/vnd.google-apps.folder', modified: x.modifiedTime, url: x.webViewLink }));
+};
+async function driveFiles(key) {
+  const main = DEPT[key]?.drive?.[0];
+  if (!main) return null;
+  const hit = driveCache[key];
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.files;
+  const files = await driveLister(main.id).catch((e) => { console.error('[crm] drive', key, e.message); return null; });
+  if (files) driveCache[key] = { at: Date.now(), files };
+  return files;
 }
 async function importFromSheet() {
   const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
@@ -309,13 +382,14 @@ router.post('/api/dpr', h((req) => {
 }));
 
 // Department knowledge: projects and every update, newest first
-router.get('/api/dept/:key', h((req) => {
+router.get('/api/dept/:key', h(async (req) => {
   const key = req.params.key;
   if (!DEPT[key]) throw err(404, 'Unknown department');
   if (!req.mgr && req.dept !== key && !(req.u.departments || []).includes(key)) throw err(403, 'Not your department');
   const d = db.depts[key] || { projects: [] };
   const members = db.users.filter((u) => (u.departments || []).includes(key) && u.active !== false).map((u) => ({ name: u.name, role: u.role }));
-  return { key, name: DEPT[key].name, importedAt: d.importedAt || null, members, projects: d.projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
+  const drive = { folders: DEPT[key].drive || [], all: ALL_DEPT_FOLDER, sheet: `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`, tab: DEPT[key].tab, files: await driveFiles(key) };
+  return { key, name: DEPT[key].name, importedAt: d.importedAt || null, members, drive, projects: d.projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
 }));
 
 // Leave and comp-off
@@ -393,4 +467,4 @@ router.patch('/api/users/:id', mgr, h((req) => {
 }));
 router.post('/api/import', mgr, h(() => importFromSheet()));
 
-module.exports = { router, addUser, importTab, importFromSheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };
+module.exports = { router, setDriveLister: (fn) => { driveLister = fn; }, addUser, importTab, importFromSheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };

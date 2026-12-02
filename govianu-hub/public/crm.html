@@ -23,6 +23,10 @@ label{display:block;font-weight:600;font-size:.88rem;margin:.6rem 0 .25rem}
 .btn.ok{background:var(--ok);border-color:var(--ok)}
 .btn.bad{background:transparent;border-color:var(--bad);color:var(--bad)}
 .btn:disabled{opacity:.5;cursor:default}
+.links{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+.links .btn{text-decoration:none;font-size:.9rem;padding:.45rem .8rem}
+ul.files{list-style:none;margin:.4rem 0 0;padding:0;columns:2 280px;column-gap:1.5rem}
+ul.files li{padding:.3rem 0;border-bottom:1px solid var(--line);break-inside:avoid;overflow-wrap:anywhere}
 .wrap{max-width:1180px;margin:0 auto;padding:0 16px}
 header.top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 header.top .wrap{display:flex;align-items:center;gap:.8rem;min-height:60px;flex-wrap:wrap}
@@ -193,10 +197,21 @@ function dept(){
       '<div class="grid g2" style="margin-bottom:1rem"><div class="card"><h2>' + esc(d.name) + ': what has happened</h2><p class="meta">' + d.projects.length + " projects · team: " + (d.members.map(function(x){ return esc(x.name); }).join(", ") || "—") + (d.importedAt ? " · sheet imported " + when(d.importedAt) : " · not imported from the sheet yet") + "</p>" +
         (recent.map(function(x){ return '<div class="upd' + (x.u.source === "dpr" ? " dpr" : "") + '"><b>' + esc(x.p) + '</b> <span class="meta">' + dmy(x.u.date) + " · " + esc(x.u.by) + "</span><br>" + esc(x.u.text) + "</div>"; }).join("") || '<p class="empty">No updates yet.</p>') + "</div>" +
       '<div class="card"><h2>New here?</h2><p>Open any project below to read its details and every update, newest first. Updates in purple came from team DPRs; grey ones were imported from the department sheet.</p><p class="meta">Add your own updates through the DPR on "My day" – they appear here for everyone in the department.</p></div></div>' +
+      driveHtml(d) +
       Object.keys(sections).map(function(s){ return "<h3>" + esc(s) + "</h3>" + sections[s].map(projHtml).join(""); }).join("") + (list.length ? "" : '<p class="empty">No projects match.</p>');
     var dk = document.getElementById("dk"); if (dk) dk.onchange = function(){ S.deptKey = dk.value; dept(); };
     var dq = document.getElementById("dq"), t; dq.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ S.q = dq.value; dept(); setTimeout(function(){ var e = document.getElementById("dq"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); }); }, 300); };
   }).catch(fail);
+}
+/* the department's Drive folders, its latest files and its tab in the ALL DEPT TASKS sheet */
+function driveHtml(d){
+  var v = d.drive || {}, ic = function(f){ return f.folder ? "📁" : "📄"; };
+  var files = v.files ? (v.files.length ? '<ul class="files">' + v.files.slice(0, 30).map(function(f){ return "<li>" + ic(f) + ' <a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a> <span class="meta">' + (f.modified ? dmy(f.modified.slice(0, 10)) : "") + "</span></li>"; }).join("") + "</ul>" : '<p class="meta">The folder is empty.</p>') : "";
+  return '<div class="card" style="margin-bottom:1rem"><h2>Department files</h2><p class="meta">Opens in Google Drive – sign in with the department Google account.</p><div class="links">' +
+    (v.folders || []).map(function(f, i){ return '<a class="btn' + (i ? " ghost" : "") + '" href="' + esc(f.url) + '" target="_blank" rel="noopener">📁 ' + esc(f.name) + "</a>"; }).join("") +
+    (v.sheet ? '<a class="btn ghost" href="' + esc(v.sheet) + '" target="_blank" rel="noopener">📊 Task sheet' + (v.tab ? " · " + esc(v.tab) : "") + "</a>" : "") +
+    (v.all ? '<a class="btn ghost" href="' + esc(v.all.url) + '" target="_blank" rel="noopener">🗂 All departments</a>' : "") + "</div>" +
+    (files ? '<h3 style="margin-top:1rem">Latest in ' + esc(v.folders[0].name) + "</h3>" + files : "") + "</div>";
 }
 function projHtml(p){
   var link = function(v){ return /^https?:\/\//.test(v) ? '<a href="' + esc(v.trim()) + '" target="_blank" rel="noopener">open</a>' : esc(v); };
