@@ -2,7 +2,7 @@
    requests, the mandate, statements and Profile & KYC. Data: /api/owner, /api/business, /api/market, /api/growth */
 (function () {
   const STEPS = [
-    ['Mandate, not a lease', 'You sign a mandate. We assess the dormant space and agree the terms and revenue model with you. No upfront cost.'],
+    ['Mandate, not a lease', 'You sign a mandate. We assess the dormant space and agree the terms and revenue model with you. Free to list, no upfront fee. Cost.'],
     ['Survey and plan', 'We survey frontage, access, power and drainage and draw a plan you approve. Nothing is built before that.'],
     ['Build and activate', 'We arrange approvals and basic infrastructure, and bring in brands and operators you approved.'],
     ['Operate and share', 'Brands run their business; we run the site. Revenue is collected, costs accounted for, and your share paid monthly.'],
@@ -49,7 +49,7 @@
             <div class="est-row"><span>Running costs</span><b>${inr(est.costs)}</b></div>
             <div class="est-row"><span>Site profit a month</span><b>${inr(est.profit)}</b></div>
             <h3>Your share each month</h3>
-            <div class="tier-grid">${est.tiers.map(t => `<div class="${t.key === 'brand' ? 'std' : ''}"><small>${esc(t.name)}</small><b>${inr(t.amount)}</b><small>${Math.round(t.share * 100)}%</small></div>`).join('')}</div>`
+            <div class="tier-grid">${est.tiers.map(t => `<div class="${t.key === 'you' ? 'std' : ''}"><small>${esc(t.name)}</small><b>${inr(t.amount)}</b><small>${Math.round(t.share * 100)}%</small></div>`).join('')}</div>`
           : `<p class="meta">Add the size of your dormant space to see an estimate.</p><a class="btn small" href="#space">Add my space details</a>`}
           <p class="fine">Illustrative only, not an offer. Earnings depend on location and demand and are not guaranteed. A survey sets the real figure, and your share is set in the signed mandate.</p>
         </div>
@@ -97,13 +97,14 @@
         : f.aiPending ? '<p class="meta feas-ai-wait">AI is looking at your site for more revenue streams. This takes about a minute…</p>' : ''}
       ${f.totals.investHigh ? `<h3>3. Investment and your returns</h3>
       <div class="feas-totals">
-        <div class="std"><small>Investment for all core streams</small><b>${range(f.totals.investLow, f.totals.investHigh)}</b><small>you keep the profit after running costs (about half the revenue)</small></div>
+        <div class="std"><small>Investment for all core streams</small><b>${range(f.totals.investLow, f.totals.investHigh)}</b><small>you get 50% of the site profit when you invest (about a third of the revenue)</small></div>
+        <div><small>If you can't invest</small><b>25% share</b><small>an investing partner funds it, 5-year lock-in</small></div>
         <div><small>Compared with plain rent</small><b>2–3% a year</b><small>what renting out a space usually returns</small></div>
       </div>
-      <div class="feas-table-wrap"><table class="feas-table"><thead><tr><th>If you invest yourself</th><th>Investment</th><th>Your profit a month</th><th>Money back in</th></tr></thead><tbody>
-        ${f.core.filter((c) => c.invest && c.options).map((c) => `<tr><td><strong>${esc(c.name)}</strong><small>${esc(c.invest.basis)}</small></td><td data-label="Investment">${range(c.invest.low, c.invest.high)}</td><td data-label="Profit a month">${inr(c.options.selfFunded.profitMonthly)}</td><td data-label="Money back in">about ${c.options.selfFunded.paybackMonths} months</td></tr>`).join('')}
+      <div class="feas-table-wrap"><table class="feas-table"><thead><tr><th>If you invest yourself</th><th>Investment</th><th>Your 50% a month</th><th>Return a year</th><th>Money back in</th></tr></thead><tbody>
+        ${f.core.filter((c) => c.invest && c.options).map((c) => `<tr><td><strong>${esc(c.name)}</strong><small>${esc(c.invest.basis)}</small></td><td data-label="Investment">${range(c.invest.low, c.invest.high)}</td><td data-label="Your 50% a month">${inr(c.options.selfFunded.profitMonthly)}</td><td data-label="Return a year">${c.options.selfFunded.returnPct > 50 ? "over 50%" : "about " + c.options.selfFunded.returnPct + "%"}</td><td data-label="Money back in">about ${c.options.selfFunded.paybackMonths} months</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="meta">Questions about the investment? Talk to our team. Site readiness (clean site, water, washrooms, power) is the owner's part and not included above.</p>` : ''}
+      <p class="meta"><a href="/investment.html" target="_blank" rel="noopener">How the investment works</a>. Questions? Talk to our team. Site readiness (clean site, water, washrooms, power) is the owner's part and not included above.</p>` : ''}
       <p class="fine">Illustrative only, not an offer. Figures are site revenue before running costs (about 45%) and before your share; your share depends on the funding tier in your mandate. Earnings depend on location, approvals and demand and are not guaranteed. A survey sets the real figures.</p>
       <div class="feas-cta"><a class="btn" href="#cta">Sign my mandate (CTA)</a><a class="btn ghost" href="#space">Update my space details</a></div>
     </div>`;

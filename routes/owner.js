@@ -15,7 +15,7 @@ const ROADS = { main: 1, inner: 0.75, outskirts: 0.55 };
 const JOURNEY = [
   ['Talk to us', 'We call you within one working day.'],
   ['Survey and estimate', 'Frontage, access, power and drainage checked; a written estimate follows.'],
-  ['Sign the mandate', 'Terms and funding tier agreed. No upfront cost.'],
+  ['Sign the mandate', 'Terms and who funds the build agreed: you (50% share) or an investing partner (25%).'],
   ['Approve the plan', 'You approve the site plan and operator mix.'],
   ['Build and activate', 'Weeks for parking or a market; a few months for courts or pads.'],
   ['Earn monthly', 'Profit share and a statement every month.']

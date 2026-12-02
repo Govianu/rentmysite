@@ -205,7 +205,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--green);outline-o
 .out .row{display:flex;justify-content:space-between;gap:1rem;padding:.55rem 0;border-bottom:1px solid rgba(255,255,255,.12)}
 .out .row b{font-size:1.15rem}
 .out .big{font-size:2rem;color:var(--sun);font-weight:800}
-.tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-top:1rem}
+.tiers{display:grid;grid-template-columns:repeat(2,1fr);gap:.5rem;margin-top:1rem}
 .tiers div{background:rgba(255,255,255,.08);border-radius:12px;padding:.7rem;text-align:center}
 .tiers div.std{outline:2px solid var(--sun)}
 .tiers small{display:block;color:#BFE6D4;font-size:.78rem}
@@ -312,7 +312,7 @@ footer .brand{color:#fff}
     </div>
     <aside class="hero-card compare-band" aria-label="Revenue share versus nothing">
       <div class="cb-text"><h3>The real comparison, 20,000 sq ft main-road dormant space, Bengaluru</h3>
-        <p>About ₹6.5 lakh a month of site revenue, ₹3.6 lakh profit after costs, split 50:50 at the standard tier. Illustrative only, not an offer. Every site gets a written estimate after a survey.</p></div>
+        <p>About ₹6.5 lakh a month of site revenue, ₹3.6 lakh profit after costs, about ₹1.8 lakh a month to the owner who funds the build (50% share). Illustrative only, not an offer. Every site gets a written estimate after a survey.</p></div>
       <div class="compare">
         <div><small>Dormant space, waiting</small><b>₹0</b><small>No taker, no rent</small></div>
         <div class="on"><small>Operated multi-use site</small><b>~₹1.8L</b><small>to you every month</small></div>
@@ -381,7 +381,7 @@ footer .brand{color:#fff}
     <div class="sec-head">
       <span class="kicker">60-second estimate</span>
       <h2>What could your dormant space earn?</h2>
-      <p>Enter the size and pick the uses you'd like. We show the site revenue, costs and your monthly share at each tier.</p>
+      <p>Enter the size and pick the uses you'd like. We show the site revenue, costs and your monthly share: 50% if you fund the build, 25% if an investing partner does.</p>
     </div>
     <div class="est">
       <form class="form" id="estForm" onsubmit="return false">
@@ -396,9 +396,8 @@ footer .brand{color:#fff}
         <div class="row"><span>Site profit a month</span><b id="oProfit">–</b></div>
         <p style="margin:1rem 0 .2rem;color:#BFE6D4">Your monthly share, by who funds the build</p>
         <div class="tiers">
-          <div><small>We fund the build</small><b id="t35">–</b><small>35%</small></div>
-          <div class="std"><small>Brand funds (standard)</small><b id="t50">–</b><small>50%</small></div>
-          <div><small>You fund the build</small><b id="t65">–</b><small>65%</small></div>
+          <div class="std"><small>You fund the build</small><b id="t50">–</b><small>50%</small></div>
+          <div><small>An investing partner funds it</small><b id="t25">–</b><small>25% · 5-year lock-in</small></div>
         </div>
         <p style="margin:1rem 0 0;font-size:.82rem;color:#BFE6D4">Illustrative only, not an offer. Earnings depend on location and demand and are not guaranteed. Tier shares are set in the signed mandate.</p>
         <a class="btn sun" href="#list" style="margin-top:1rem" data-from-estimate>Get my written estimate</a>
@@ -418,7 +417,7 @@ footer .brand{color:#fff}
       <div class="flow">
         <div><span>Site revenue<small>Parking fees, event and slot fees, and the 30% share of kiosk sales</small></span><b>₹6.5L</b></div>
         <div><span>Operating costs, about 45%<small>Staff, power, water, cleaning, security, insurance, permits, recovery of build-out capital</small></span><b>– ₹2.9L</b></div>
-        <div><span>Site profit<small>Split 50:50 at the standard tier</small></span><b>₹3.6L</b></div>
+        <div><span>Site profit<small>50% to you when you fund the build</small></span><b>₹3.6L</b></div>
         <div class="owner"><span><strong>To you, every month</strong><small>With a statement, and a yearly audit of the site accounts</small></span><b>₹1.8L</b></div>
       </div>
       <div class="chart">
@@ -441,7 +440,7 @@ footer .brand{color:#fff}
     <div class="steps">
       <div class="step"><h3>Talk to us</h3><p>Call, WhatsApp or list online. We call back within one working day.</p></div>
       <div class="step"><h3>Survey and estimate</h3><p>Frontage, access, power and drainage checked. A written estimate follows.</p></div>
-      <div class="step"><h3>Sign the mandate</h3><p>Terms, revenue model and funding tier agreed. A mandate, not a lease. No upfront cost.</p></div>
+      <div class="step"><h3>Sign the mandate</h3><p>Terms, revenue model and who funds the build agreed. A mandate, not a lease.</p></div>
       <div class="step"><h3>Approve the plan</h3><p>You approve the site plan and operator mix before anything is built.</p></div>
       <div class="step"><h3>Build and activate</h3><p>Weeks for parking or a market; a few months for courts or pads.</p></div>
       <div class="step"><h3>Earn monthly</h3><p>Profit share and a statement every month, with a yearly audit.</p></div>
@@ -472,8 +471,8 @@ footer .brand{color:#fff}
     </div>
     <div class="mandate">
       <div class="card"><h3>What you grant</h3><p>The exclusive right, for the term, to find, contract and place brands and operators on your dormant space, and to sub-license space to them. No lease is created and no ownership passes.</p></div>
-      <div class="card"><h3>What you receive</h3><p>No rent. A share of site profit, 50% in the standard tier, paid monthly within ten days of month end. One audit of the site accounts each year, at your request.</p></div>
-      <div class="card"><h3>Your share, by who funds the build</h3><p>You fund it: 65%, and the assets are yours. The brand funds it: 50% (standard). We fund it: 35%, recovered from revenue over the term, nothing out of your pocket.</p></div>
+      <div class="card"><h3>What you receive</h3><p>No rent. A share of site profit, 50% when you fund the build, paid monthly within ten days of month end. One audit of the site accounts each year, at your request.</p></div>
+      <div class="card"><h3>Your share, by who funds the build</h3><p>You fund it: 50%, and the assets are yours. An investing partner funds it: 25%, with a lock-in period of 5 years until the investment is recovered. <a href="/investment.html">How the investment works</a></p></div>
       <div class="card"><h3>Build-out and assets</h3><p>Assets belong to whoever paid for them, and are removed or handed over at the end of the term.</p></div>
       <div class="card"><h3>Approvals</h3><p>You approve the site plan and operator mix before anything is built. We obtain and pay for operating permits and licences.</p></div>
       <div class="card"><h3>Insurance</h3><p>We hold public liability cover for the site, and every operator insures its own activity.</p></div>
@@ -657,9 +656,8 @@ footer .brand{color:#fff}
      Dashed: the asking rent (₹10 / sq ft / month) as if a tenant had signed on day one. */
   (function(){
     var lines = [
-      {name: "You fund the build (65%)", monthly: 234000, color: "#0E6B4A"},
-      {name: "Standard, brand funds (50%)", monthly: 180000, color: "#F2A91D"},
-      {name: "We fund the build (35%)", monthly: 126000, color: "#7A8C84"},
+      {name: "You fund the build (50%)", monthly: 180000, color: "#0E6B4A"},
+      {name: "An investing partner funds it (25%)", monthly: 90000, color: "#7A8C84"},
       {name: "Asking rent, if a tenant had signed", monthly: 200000, color: "#4D5F57", rent: true}
     ];
     lines.forEach(function(l){
@@ -688,12 +686,12 @@ footer .brand{color:#fff}
   function estimate(){
     var size = Math.max(0, Number($("eSize").value) || 0), road = Number($("eRoad").value);
     var chosen = Array.prototype.filter.call($("eUses").querySelectorAll("input"), function(c){ return c.checked; }).map(function(c){ return USES[c.value]; });
-    if (!size || !chosen.length){ ["oRev","oCost","oProfit","t35","t50","t65"].forEach(function(id){ $(id).textContent = "–"; }); return; }
+    if (!size || !chosen.length){ ["oRev","oCost","oProfit","t25","t50"].forEach(function(id){ $(id).textContent = "–"; }); return; }
     var avg = chosen.reduce(function(s, u){ return s + (u[1] + u[2]) / 2; }, 0) / chosen.length;
     var rev = size * avg * road;
     var cost = rev * 0.45, profit = rev - cost;
     $("oRev").textContent = inr(rev); $("oCost").textContent = inr(cost); $("oProfit").textContent = inr(profit);
-    $("t35").textContent = inr(profit * .35); $("t50").textContent = inr(profit * .5); $("t65").textContent = inr(profit * .65);
+    $("t50").textContent = inr(profit * .5); $("t25").textContent = inr(profit * .25);
   }
   $("estForm").addEventListener("input", estimate); estimate();
 
@@ -701,12 +699,12 @@ footer .brand{color:#fff}
   var DATA_ROOM = {href: "mailto:info@rentmysite.ai?subject=Data%20room%20request&body=Name%3A%0AFund%3A", label: "Request the data room"};
   var DECKS = {
     owners: [
-      {k: "For owners", t: "Keep the title. Activate the dormant space.", b: "We plan it, build it and run it. You earn every month, and you keep the title.", f: ["No upfront cost", "A mandate, not a lease", "Profit shared monthly with a statement"]},
+      {k: "For owners", t: "Keep the title. Activate the dormant space.", b: "We plan it, build it and run it. You earn every month, and you keep the title.", f: ["Free to list", "A mandate, not a lease", "Profit shared monthly with a statement"]},
       {k: "The problem", t: "Your dormant space has been waiting for years.", b: "Property tax every year, no tenant, no rent, and a dormant space still needs fencing, clearing and watching.", f: []},
       {k: "The real comparison", t: "Revenue share versus nothing.", b: "A dormant space may ask about ₹10 per sq ft a month and often finds no taker. The same dormant space run as a multi-brand site produces about three times that, from several uses at once.", f: ["Illustrative, based on indicative Bengaluru figures"]},
       {k: "How it works", t: "From dormant space to operating site.", b: "1. Mandate: we assess the dormant space and agree terms. 2. Build and activate: survey, plan you approve, approvals, brands. 3. Operate and share: we run the site and pay your share monthly.", f: []},
-      {k: "Pick your tier", t: "Your share, by who funds the build.", b: "We fund the build: 35%. The brand funds (standard): 50%. You fund the build: 65%.", f: ["On ₹3.6 lakh monthly site profit: ₹1.26L, ₹1.80L or ₹2.34L a month", "Tier percentages are illustrative until the mandate is signed"]},
-      {k: "Over five years", t: "About ₹1.2 crore to you.", b: "At the standard tier on a 20,000 sq ft main-road dormant space, versus nothing while the space waits.", f: ["Illustrative example only, not an offer"]}
+      {k: "Pick your tier", t: "Your share, by who funds the build.", b: "You fund the build: 50% of site profit. An investing partner funds it: 25%, with a 5-year lock-in.", f: ["On ₹3.6 lakh monthly site profit: ₹1.80L or ₹90,000 a month", "Tier percentages are illustrative until the mandate is signed"]},
+      {k: "Over five years", t: "About ₹1.2 crore to you.", b: "When you fund the build (50% share) on a 20,000 sq ft main-road dormant space, versus nothing while the space waits.", f: ["Illustrative example only, not an offer"]}
     ],
     nri: [
       {k: "For NRI owners", t: "Your dormant space back home, earning every month.", b: "We plan, build and run a multi-use site on your dormant space. You keep the title, wherever you live.", f: []},

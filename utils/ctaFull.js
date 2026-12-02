@@ -17,7 +17,7 @@ function dealSheet(user) {
     ['Size', s.size ? `${Number(s.size).toLocaleString('en-IN')} sq ft` : 'To be confirmed after the survey'],
     ['Location', s.location || words(user.location || 'Bengaluru')],
     ['What this is', 'A mandate, not a lease. RentMySite.ai may place operators and license space on the site. No tenancy is created.'],
-    ['Your share of site profit', 'We fund the build: 35%. The brand funds (standard): 50%. You fund the build: 65%. The tier is confirmed in writing after the survey.'],
+    ['Your share of site profit', 'You fund the build: 50% of the site profit, and the assets are yours. An investing partner funds the build: 25%, with a lock-in period of 5 years until the investment is recovered. The tier is confirmed in writing after the survey.'],
     ['When you are paid', 'Every month, within ten days of month end, with a statement of revenue, costs and your share.'],
     ['Checks', 'Monthly statement, and one audit of the site accounts each year at your request.'],
     ['Upfront fee', 'None.'],
@@ -37,7 +37,7 @@ const SECTIONS = [
     'Every estimate is indicative. Earnings are not promised or guaranteed.'] },
   { title: '3. Build and activate', points: [
     'We arrange approvals, basic infrastructure and the operators and brands you approved.',
-    'Who funds the build sets your share: we fund it (35%), a brand funds it (50%, standard) or you fund it (65%).',
+    'Who funds the build sets your share: you fund it (50%) or an investing partner funds it (25%, 5-year lock-in).',
     'Build costs and any recovery are shown openly in your statements.',
     'Assets belong to whoever paid for them, and are removed or handed over at the end of the term.'] },
   { title: '4. Running the site', points: [

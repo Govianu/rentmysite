@@ -52,7 +52,7 @@ function defaults() {
       },
       staffAlert: { templateName: '', variable: 'details' },
       // WhatsApp sent automatically to anyone whose call was missed (template outside the 24-hour window)
-      missedCall: { enabled: true, template: 'govianu_missed_call', text: 'Hi {{name}}, thank you for calling Govianu (RentMySite.ai and PartnerMyBusiness.ai). We could not take your call right now as our team is busy with other clients. We will call you back as soon as possible.\n\nMeanwhile, you can reply here with your question or the details of your space or business.', repeatAfterHours: 6 },
+      missedCall: { enabled: true, template: 'govianu_missed_call_project', text: 'Hi {{name}}, thank you for calling Govianu. We could not take your call right now as our team is busy with other clients, and we will call you back as soon as possible.\n\nSo we call you back with the right details, which project did you call about?\n1. RentMySite.ai – earn from your dormant space\n2. PartnerMyBusiness.ai – new income for your business\n\nYou can also reply here with your question.', repeatAfterHours: 6 },
     },
     employees: [], // {id,email,name,role,phone,myopUserId,brands,active,createdAt}
     leads: {}, // phone(91XXXXXXXXXX) -> lead
@@ -85,7 +85,8 @@ function load() {
       reminders: { ...base.settings.reminders, ...(s.reminders || {}) },
       ai: { ...base.settings.ai, ...(s.ai || {}) },
       staffAlert: { ...base.settings.staffAlert, ...(s.staffAlert || {}) },
-      missedCall: { ...base.settings.missedCall, ...(s.missedCall || {}) },
+      // saved settings from before the "which project?" message get the new template and text
+      missedCall: { ...base.settings.missedCall, ...(s.missedCall || {}), ...(!s.missedCall || s.missedCall.template === 'govianu_missed_call' ? { template: base.settings.missedCall.template, text: base.settings.missedCall.text } : {}) },
     },
   };
 }

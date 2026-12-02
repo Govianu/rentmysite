@@ -92,6 +92,30 @@ async function markHot(lead) {
   }
   save();
 }
+// They agreed to invest / do site readiness: the CRM team creates a WhatsApp group (client, relationship manager,
+// the CRM number) and shares the investment plan there. WhatsApp's API cannot create groups from our number, so the
+// team gets everything ready to copy and marks "Group created" on the lead.
+const TYPE_NAMES = { rent_only: 'Rent only, as it is', share_no_infra: 'Revenue share, no infrastructure', ready_readiness: 'Ready for site readiness', no_readiness: 'Won\'t do site readiness', no_money: 'No money – lease / joint development' };
+async function requestGroup(lead, by = 'ai') {
+  if (lead.groupStatus) return;
+  lead.groupStatus = 'requested';
+  lead.groupRequestedAt = now();
+  if (!lead.funding || lead.funding === 'undecided') lead.funding = lead.customerType === 'no_money' ? 'investor' : 'self';
+  const brand = lead.brand === 'pmb' ? 'PartnerMyBusiness' : 'RentMySite';
+  const place = lead.chatSpace?.place || lead.area || '';
+  const crm = process.env.CRM_WHATSAPP || db.settings.crmNumber || '';
+  lead.notes = [...(lead.notes || []), { at: now(), by, text: '👥 Agreed to go ahead – create the WhatsApp group and share the investment plan' }];
+  logActivity(null, 'note', lead, '👥 Agreed to go ahead – WhatsApp group requested');
+  await markHot(lead);
+  await alertLeadTeam(lead, `👥 CREATE WHATSAPP GROUP: ${lead.name || fmtPhone(lead.phone)} agreed to go ahead (${TYPE_NAMES[lead.customerType] || 'ready to invest'}).
+Group name: ${brand} · ${lead.name || fmtPhone(lead.phone)}${place && !/^https?:/.test(place) ? ' · ' + place : ''}
+Add: the client ${fmtPhone(lead.phone)}${crm ? ', the CRM number ' + crm : ''} and the relationship manager.
+Post first: the investment plan – https://rentmysite.ai/investment.html – and their feasibility report.
+${lead.mapPin ? 'Pin: ' + lead.mapPin + '\n' : ''}${lead.aiSummary || ''}
+Then mark "Group created" on the lead.`);
+  save();
+}
+
 async function alertEmployee(emp, text, phone, { email = false } = {}) {
   if (!emp) return;
   notify(emp.id, text, phone);
@@ -444,14 +468,16 @@ async function missedCallReply(lead) {
     await hubSend(null, lead.phone, { text, by: 'ai' });
   } else if (m.template) {
     const { approvedNames } = require('./followup');
-    if (!(await approvedNames().catch(() => new Set())).has(m.template)) {
+    const ok = await approvedNames().catch(() => new Set());
+    const tpl = ok.has(m.template) ? m.template : ok.has('govianu_missed_call') ? 'govianu_missed_call' : '';
+    if (!tpl) {
       console.warn(`[missed-call reply] template ${m.template} not approved yet – skipped ${lead.phone}`);
       return;
     }
-    await hubSend(null, lead.phone, { template: m.template, templateBody: { name }, shownText: text || `[template] ${m.template}`, by: 'ai' });
+    await hubSend(null, lead.phone, { template: tpl, templateBody: { name }, shownText: tpl === m.template ? text : `[template] ${tpl}`, by: 'ai' });
   } else return;
   lead.missedReplyAt = now();
-  logActivity(null, 'ai_reply', lead, 'Missed call – sent "busy, will call back" WhatsApp');
+  logActivity(null, 'ai_reply', lead, 'Missed call – sent "busy, will call back – which project?" WhatsApp');
   save();
 }
 
@@ -641,6 +667,9 @@ async function aiReply(phone) {
   if (!out || db.pending[phone]?.status !== 'open' || lead.aiPaused) return;
   if (out.brand !== 'unknown' && !lead.brandLocked && lead.stage === 'replied' && !lead.campaign?.sentAt) lead.brand = out.brand;
   lead.aiSummary = out.summary;
+  if (out.customerType && out.customerType !== 'unknown') lead.customerType = out.customerType;
+  if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
+  if (out.agreed && !lead.groupStatus) await requestGroup(lead).catch((e) => console.error('[group]', e.message));
   // They want our investing partner to fund the setup: the team prepares the investment + infrastructure plan
   if (out.funding && out.funding !== 'undecided' && lead.funding !== out.funding) {
     lead.funding = out.funding;
@@ -857,6 +886,7 @@ function startEngine() {
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);
   setInterval(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 15 * 60_000);
+  setInterval(() => require('./site').opportunityTick({ send: true }).catch((e) => console.error('[opportunity]', e.message)), 30 * 60_000);
   setTimeout(() => autopilotTick().catch(() => {}), 15_000);
 }
 
@@ -899,4 +929,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { requestGroup, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

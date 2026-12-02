@@ -170,6 +170,8 @@ r.get('/api/leads', h((req) => {
   for (const [k, f] of Object.entries(VIEWS)) counts[k] = list.filter(f).length;
   if (VIEWS[req.query.view]) list = list.filter(VIEWS[req.query.view]);
   list.sort((a, b) => Math.max(b.lastInboundAt || 0, b.lastOutboundAt || 0, b.createdAt) - Math.max(a.lastInboundAt || 0, a.lastOutboundAt || 0, a.createdAt));
+  // Potential leads: the highest rating first (5 = ready to invest in infrastructure)
+  if (req.query.view === 'hot') list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const page = list.slice(offset, offset + Math.min(Number(req.query.limit) || 300, 5000));
   // latest activity per lead on this page (one pass over the log)
@@ -190,6 +192,7 @@ r.get('/api/leads', h((req) => {
       lastContactBy: l.lastContactBy || null, lastContactByName: employee(l.lastContactBy)?.name || '', lastContactAt: l.lastContactAt || null, lastContactHow: l.lastContactHow || '',
       createdAt: l.createdAt, remarks: l.remarks || '',
       hot: engine.isHot(l), potential: l.potential ?? null, mapPin: l.mapPin || '', funding: l.funding || '', siteStatus: l.siteStatus || '', siteNote: l.siteNote || '',
+      customerType: l.customerType || '', typeName: engine.TYPE_NAMES[l.customerType] || '', rating: l.rating || null, groupStatus: l.groupStatus || '', ctaSigned: Boolean(l.ctaSignedAt), investAsked: Boolean(l.investAskedAt), opportunitiesSent: l.opportunitiesSent || 0,
       waitingSince: db.pending[l.phone]?.status === 'open' ? db.pending[l.phone].firstAt : null, waitingKind: db.pending[l.phone]?.status === 'open' ? db.pending[l.phone].kind : null,
       lastNote: l.notes?.length ? { text: l.notes[l.notes.length - 1].text, by: nameOf(l.notes[l.notes.length - 1].by), at: l.notes[l.notes.length - 1].at } : null,
       lastActivity: lastAct[l.phone] ? { text: lastAct[l.phone].text, by: nameOf(lastAct[l.phone].employeeId) || 'System', at: lastAct[l.phone].at } : null,
@@ -236,6 +239,13 @@ r.patch('/api/leads/:phone', h((req) => {
     logActivity(req.user.id, 'note', lead, b.potential ? 'Marked as a potential lead' : 'Moved back to re-approaching leads');
     if (b.potential) engine.markHot(lead).catch((e) => console.error('[potential]', e.message));
   }
+  if (b.groupStatus === 'requested' && !lead.groupStatus) engine.requestGroup(lead, req.user.id).catch((e) => console.error('[group]', e.message));
+  else if (['created', ''].includes(b.groupStatus)) {
+    lead.groupStatus = b.groupStatus;
+    if (b.groupStatus === 'created') lead.groupCreatedAt = now();
+    logActivity(req.user.id, 'note', lead, b.groupStatus === 'created' ? '👥 WhatsApp group created' : 'WhatsApp group status cleared');
+  }
+  if (Number(b.rating) >= 1 && Number(b.rating) <= 5) lead.rating = Math.round(Number(b.rating));
   if (typeof b.mapPin === 'string' && /^https?:\/\//.test(b.mapPin.trim())) lead.mapPin = b.mapPin.trim().slice(0, 500);
   if (['approved', 'rejected', ''].includes(b.siteStatus)) {
     lead.siteStatus = b.siteStatus;
@@ -408,6 +418,7 @@ r.post('/api/campaign/autopilot', admin, h(async (req) => {
   return { templates: templatesResult, perDay, gapSec: c.gapSec, status: db.autopilotStatus, running: db.campaignRunning };
 }));
 // Potential leads: ask about site readiness and to sign the CTA (send=false lists who would get it)
+r.post('/api/ai/opportunities', admin, h(async (req) => ({ rows: await require('./lib/site').opportunityTick({ send: Boolean(req.body.send) }) })));
 r.post('/api/ai/ask-readiness', admin, h(async (req) => ({ rows: await require('./lib/site').askReadiness({ send: Boolean(req.body.send) }) })));
 // One-time: read every existing chat and move people ready to invest / looking for a partner to Potential (in batches)
 r.post('/api/ai/scan-potential', admin, h((req) => engine.scanPotential({ offset: Number(req.body.offset) || 0, limit: Math.min(Number(req.body.limit) || 15, 40) })));

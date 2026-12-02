@@ -197,6 +197,51 @@ const TEMPLATES = [
     type: 'template',
     components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for your interest in adding new income with PartnerMyBusiness.ai.\n\nBefore our team plans it, please tell us about the basic readiness of your place:\n1. Is the space or counter free and presentable for a partner?\n2. Power and water available?\n3. A washroom customers can use?\n4. Licences in place (trade licence, FSSAI if food)?\n\nPlease also sign in to your free dashboard at partnermybusiness.ai/login and sign your CTA – it is the first tab. Once it is signed, our team takes it forward with you.' }],
   },
+  {
+    // missed call: busy, will call back, which project? (engine.missedCallReply)
+    name: 'govianu_missed_call_project',
+    language: 'en',
+    category: 'utility',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for calling Govianu. We could not take your call right now as our team is busy with other clients, and we will call you back as soon as possible.\n\nSo we call you back with the right details, which project did you call about?\n1. RentMySite.ai – earn from your dormant space\n2. PartnerMyBusiness.ai – new income for your business\n\nYou can also reply here with your question.' }],
+  },
+  // RMS potential leads: site readiness + the investment, reply YES to go ahead (lib/site.js askReadiness)
+  {
+    name: 'rms_readiness_invest',
+    language: 'en',
+    category: 'marketing',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for your interest in RentMySite.ai. To start earning from your site, two things come first.\n\n1. Site readiness (your part, about ₹2 lakh): a washroom, a power connection, a clean site, basic concreting and a gate. Please tell us what is already there.\n\n2. The investment: you invest in the setup and get 50% of the site profit every month. For example, a pickleball court of about ₹20 lakh can bring about ₹1.5 lakh a month, about ₹50,000 a month to you. How it works: rentmysite.ai/investment.html\n\nReply YES to go ahead and we will create a WhatsApp group with your relationship manager to share your investment plan.' }],
+  },
+  // four "missed opportunity" messages for potential leads who go quiet (lib/site.js opportunityTick)
+  {
+    name: 'rms_opportunity_courts',
+    language: 'en',
+    category: 'marketing',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, an opportunity for your site: a pickleball court investment of about ₹20 lakh, with the site ready, can bring about ₹1.5 lakh a month in income. Your net profit share is about ₹50,000 a month, almost 25% return a year, against 2–3% from plain rent.\n\nCourts near you are filling up fast. You snooze, you lose.\n\nReply YES and we will share the plan for your site.' }],
+  },
+  {
+    name: 'rms_opportunity_parking',
+    language: 'en',
+    category: 'marketing',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, did you know your site can start earning with car parking? Each car needs about 300–500 sq ft, so a 60×40 ft site holds about 6 cars, and parking needs only site readiness: basic concreting, a gate and lighting.\n\n9 out of 10 owners start with parking and add more streams later. Every month the site stays empty is income lost.\n\nReply YES and we will share the plan for your site.' }],
+  },
+  {
+    name: 'rms_opportunity_hoarding',
+    language: 'en',
+    category: 'marketing',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, a site on a busy road can earn from advertising: a 20 ft hoarding costs about ₹2 lakh to put up, and brands pay every month to be seen there, on top of parking or other uses on the same site.\n\nThe best road spots go first. You snooze, you lose.\n\nReply YES and we will check your site for a hoarding.' }],
+  },
+  {
+    name: 'rms_opportunity_ev',
+    language: 'en',
+    category: 'marketing',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, EV charging is growing fast in Bengaluru. Charging companies install 2–4 charging points on a site like yours and pay every month, and it fits next to parking, courts or a café.\n\nThe first sites in each area get the charging partners. Don\'t miss yours.\n\nReply YES and we will share the plan for your site.' }],
+  },
 ];
 
 async function createTemplates() {

@@ -92,14 +92,19 @@ function investFor(key, { area, typeKey }) {
       return { low: 0, high: 0, basis: '' };
   }
 }
-// What the owner keeps if they invest: site revenue minus running costs (about half), and how long until the money is back
+// What the owner earns. Site profit = revenue minus running costs (about a third). The owner who funds the build gets
+// 50% of the profit (about a third of revenue); if an investing partner funds it, 25% and a 5-year lock-in.
+// Mahesh's example: pickleball, ₹20L with site readiness -> about ₹1.5L a month revenue -> about ₹50k a month to the
+// owner -> about 25–30% a year on the investment.
+const COSTS = 1 / 3, SELF = 0.5, PARTNER = 0.25;
 function investOptions(monthly, inv) {
   if (!inv || !inv.high) return null;
-  const profit = round100(monthly * 0.5);
+  const profit = monthly * (1 - COSTS);
+  const own = round100(profit * SELF);
   const mid = (inv.low + inv.high) / 2;
   return {
-    selfFunded: { profitMonthly: profit, paybackMonths: profit ? Math.ceil(mid / profit) : null },
-    partnerFunded: { lockInYears: 5, note: 'Our investing partner funds the build; a 5-year lock-in until the investment is recovered, so your profit share is lower until then.' }
+    selfFunded: { share: SELF, profitMonthly: own, paybackMonths: own ? Math.ceil(mid / own) : null, returnPct: mid ? Math.round(own * 12 / mid * 100) : null },
+    partnerFunded: { share: PARTNER, profitMonthly: round100(profit * PARTNER), lockInYears: 5, note: 'An investing partner funds the build; you get 25% of the profit, with a 5-year lock-in until the investment is recovered.' }
   };
 }
 const ROAD_FACTOR = { main: 1, inner: 0.75, outskirts: 0.55 };
@@ -132,9 +137,9 @@ function rankedUses(type, ctx) {
   const fits = top.filter(x => x.r > RANK.Low);
   return (fits.length ? fits : top.slice(0, 2)).map(x => x.u);
 }
-// "We do" -> "RentMySite funds the build", in the owner's words
-const fundedBy = f => ({ 'We do': 'RentMySite funds the build', 'Brand does': 'The brand funds the build', 'Brands do': 'Brands fund their kiosks',
-  'Operator does': 'The operator funds the build', 'We do, or you do': 'RentMySite or you fund the build', 'You do, or we do': 'You or RentMySite fund the build' }[f] || f || '');
+// Who pays for the build, in the owner's words. RentMySite never funds it: the owner or an investing partner does.
+const fundedBy = f => ({ 'You do, or an investing partner': 'You, or an investing partner', 'We do': 'You, or an investing partner', 'Brand does': 'The brand funds the build', 'Brands do': 'Brands fund their kiosks',
+  'Operator does': 'The operator funds the build', 'We do, or you do': 'You, or an investing partner', 'You do, or we do': 'You, or an investing partner' }[f] || f || '');
 
 const round100 = n => Math.round(n / 100) * 100;
 // "2–4 weeks" -> 2, "1–2 months" -> 4: the quicker start, in weeks
@@ -204,7 +209,7 @@ function feasibilityFor(user) {
     ['When it is free', fullTime ? 'All the time: long-term uses are possible' : `${s.hours}: suits events, markets and parking more than fixed builds`],
     ['Uses that fit well', pending ? 'Shown once you add the type and size' : `${high.length} high, ${medium.length} medium, ${core.length - high.length - medium.length} low`],
     ['Revenue streams', `${core.length} core + ${addOns.length} add-on${user?.feasibilityAi?.streams?.length ? ` + ${user.feasibilityAi.streams.length} suggested by AI` : ''}`],
-    ['Investment', investTotal.high ? `₹${lakh(investTotal.low)}–${lakh(investTotal.high)} for all core streams. You invest in the setup and keep the profit after running costs.` : 'Shown once you add the type and size'],
+    ['Investment', investTotal.high ? `₹${lakh(investTotal.low)}–${lakh(investTotal.high)} for all core streams. You invest in the setup and get 50% of the site profit (25% if an investing partner funds it).` : 'Shown once you add the type and size'],
     ['Time to first revenue', startWith.length ? `${core.concat(addOns).find(x => x.name === startWith[0]).time}, starting with ${startWith[0].toLowerCase()}` : 'After the survey']
   ];
 

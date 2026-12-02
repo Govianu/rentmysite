@@ -120,6 +120,11 @@ async function retryPendingWelcomes() {
 function readinessMessage(lead) {
   const name = firstName(lead.name);
   if (lead.brand === 'pmb') return { template: 'pmb_site_readiness', body: { name }, text: `Hi ${name}, thank you for your interest in adding new income with PartnerMyBusiness.ai.\n\nBefore our team plans it, please tell us about the basic readiness of your place:\n1. Is the space or counter free and presentable for a partner?\n2. Power and water available?\n3. A washroom customers can use?\n4. Licences in place (trade licence, FSSAI if food)?\n\nPlease also sign in to your free dashboard at partnermybusiness.ai/login and sign your CTA – it is the first tab. Once it is signed, our team takes it forward with you.` };
+  return { template: 'rms_readiness_invest', key: 'investAskedAt', body: { name }, text: `Hi ${name}, thank you for your interest in RentMySite.ai. To start earning from your site, two things come first.\n\n1. Site readiness (your part, about ₹2 lakh): a washroom, a power connection, a clean site, basic concreting and a gate. Please tell us what is already there.\n\n2. The investment: you invest in the setup and get 50% of the site profit every month. For example, a pickleball court of about ₹20 lakh can bring about ₹1.5 lakh a month, about ₹50,000 a month to you. How it works: rentmysite.ai/investment.html\n\nReply YES to go ahead and we will create a WhatsApp group with your relationship manager to share your investment plan.` };
+}
+// (the earlier RentMySite readiness-only message, kept for reference)
+function readinessOnly(lead) {
+  const name = firstName(lead.name);
   return { template: 'rms_site_readiness', body: { name }, text: `Hi ${name}, thank you for your interest in earning from your space with RentMySite.ai.\n\nBefore our team plans the setup, please tell us about the basic readiness of the site:\n1. Is there a power connection?\n2. Water connection or borewell?\n3. A washroom on or near the site?\n4. Road access for vehicles, and is the site clean and presentable?\n\nPlease also sign in to your free dashboard at rentmysite.ai/login and sign the mandate (CTA) – it is the first tab. Once it is signed, our team takes it forward with you.` };
 }
 async function askReadiness({ send = false } = {}) {
@@ -128,15 +133,17 @@ async function askReadiness({ send = false } = {}) {
   const rows = [];
   for (const lead of Object.values(db.leads).filter((l) => engine.isHot(l) && !l.ctaSignedAt)) {
     const m = readinessMessage(lead);
-    const row = { phone: lead.phone, name: lead.name || '', brand: lead.brand, done: Boolean(lead.readinessAskedAt), how: '', sent: false, error: '' };
+    const key = m.key || 'readinessAskedAt';
+    const row = { phone: lead.phone, name: lead.name || '', brand: lead.brand, done: Boolean(lead[key]), how: '', sent: false, error: '' };
     if (!row.done) {
       row.how = engine.windowOpen(lead) ? 'text' : approved.has(m.template) ? 'template' : 'waiting for Meta to approve ' + m.template;
       if (send && row.how !== '' && !row.how.startsWith('waiting')) {
         try {
           if (row.how === 'text') await engine.hubSend(null, lead.phone, { text: m.text, by: 'ai' });
           else await engine.hubSend(null, lead.phone, { template: m.template, templateBody: m.body, shownText: m.text, by: 'ai' });
-          lead.readinessAskedAt = now();
-          logActivity(null, 'ai_reply', lead, 'Asked about site readiness and to sign the CTA');
+          lead[key] = now();
+          if (key !== 'readinessAskedAt') lead.readinessAskedAt = lead.readinessAskedAt || now();
+          logActivity(null, 'ai_reply', lead, key === 'investAskedAt' ? 'Sent site readiness + how the investment works (reply YES for a WhatsApp group)' : 'Asked about site readiness and to sign the CTA');
           row.sent = true;
         } catch (e) { row.error = e.message; }
       }
@@ -147,4 +154,38 @@ async function askReadiness({ send = false } = {}) {
   return rows;
 }
 
-module.exports = { handleSiteEvent, retryPendingWelcomes, welcome, askReadiness };
+// "You snooze, you lose": four opportunity messages, one every 3 days, to RentMySite potential leads who went
+// quiet (no reply for 2 days) after the readiness + investment message, until they sign the CTA or agree.
+const OPPORTUNITIES = ['rms_opportunity_courts', 'rms_opportunity_parking', 'rms_opportunity_hoarding', 'rms_opportunity_ev'];
+async function opportunityTick({ send = false } = {}) {
+  const engine = require('./engine');
+  const { TEMPLATES, approvedNames } = require('./followup');
+  const approved = await approvedNames().catch(() => new Set());
+  const DAY = 24 * 3600_000, t = now();
+  const rows = [];
+  for (const lead of Object.values(db.leads)) {
+    if (lead.brand === 'pmb' || !engine.isHot(lead) || lead.ctaSignedAt || lead.groupStatus || lead.aiPaused || lead.stage === 'lost') continue;
+    const n = lead.opportunitiesSent || 0;
+    if (!lead.investAskedAt || n >= OPPORTUNITIES.length) continue;
+    const last = Math.max(lead.investAskedAt, lead.opportunityAt || 0);
+    if (t - last < (n ? 3 : 2) * DAY || t - (lead.lastInboundAt || 0) < 2 * DAY) continue;
+    const name = OPPORTUNITIES[n];
+    const text = (TEMPLATES.find((x) => x.name === name)?.components[0].text || '').replace(/\{\{name\}\}/g, firstName(lead.name));
+    const row = { phone: lead.phone, name: lead.name || '', template: name, how: engine.windowOpen(lead) ? 'text' : approved.has(name) ? 'template' : 'waiting for Meta to approve ' + name, sent: false, error: '' };
+    if (send && !row.how.startsWith('waiting')) {
+      try {
+        if (row.how === 'text') await engine.hubSend(null, lead.phone, { text, by: 'ai' });
+        else await engine.hubSend(null, lead.phone, { template: name, templateBody: { name: firstName(lead.name) }, shownText: text, by: 'ai' });
+        lead.opportunitiesSent = n + 1;
+        lead.opportunityAt = t;
+        logActivity(null, 'ai_reply', lead, `Missed-opportunity message ${n + 1} of 4 (${name.replace('rms_opportunity_', '')})`);
+        row.sent = true;
+      } catch (e) { row.error = e.message; }
+    }
+    rows.push(row);
+  }
+  if (send) save();
+  return rows;
+}
+
+module.exports = { handleSiteEvent, retryPendingWelcomes, welcome, askReadiness, opportunityTick, readinessOnly };
