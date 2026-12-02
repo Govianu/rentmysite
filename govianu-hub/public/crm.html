@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Govianu CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F4F6F5;--ink:#12201A;--muted:#56655E;--card:#fff;--line:#DCE4E0;--brand:#7A3E9D;--brand-soft:#F1E8F7;--ok:#0E6B4A;--ok-soft:#E1F1EA;--warn:#9A5B00;--warn-soft:#FFF2D9;--bad:#B42318;--bad-soft:#FDE8E6;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0F1412;--ink:#E7EFEB;--muted:#9DB0A7;--card:#161E1A;--line:#27342E;--brand:#C79BE6;--brand-soft:#2A1F33;--ok:#5CCB9C;--ok-soft:#173528;--warn:#F2B755;--warn-soft:#3A2C12;--bad:#F08A80;--bad-soft:#3A1A17;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 "Plus Jakarta Sans","Segoe UI",system-ui,sans-serif}
+a{color:var(--brand)}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{width:100%;padding:.6rem .7rem;border:1.5px solid var(--line);border-radius:10px;background:var(--card)}
+textarea{min-height:80px;resize:vertical}
+label{display:block;font-weight:600;font-size:.88rem;margin:.6rem 0 .25rem}
+.btn{display:inline-flex;align-items:center;gap:.35rem;border:1.5px solid var(--brand);background:var(--brand);color:#fff;border-radius:10px;padding:.55rem 1rem;font-weight:700;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--brand)}
+.btn.sm{padding:.3rem .65rem;font-size:.85rem}
+.btn.ok{background:var(--ok);border-color:var(--ok)}
+.btn.bad{background:transparent;border-color:var(--bad);color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:default}
+.wrap{max-width:1180px;margin:0 auto;padding:0 16px}
+header.top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header.top .wrap{display:flex;align-items:center;gap:.8rem;min-height:60px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:1.1rem}.logo span{color:var(--brand)}
+.who{margin-left:auto;display:flex;gap:.6rem;align-items:center;font-size:.9rem;color:var(--muted);flex-wrap:wrap}
+.pill{display:inline-block;padding:.12rem .55rem;border-radius:999px;font-size:.78rem;font-weight:700;background:var(--brand-soft);color:var(--brand)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+nav.tabs{display:flex;gap:.3rem;overflow-x:auto;padding:.6rem 0}
+nav.tabs button{border:0;background:transparent;padding:.5rem .9rem;border-radius:999px;font-weight:700;color:var(--muted);cursor:pointer;white-space:nowrap}
+nav.tabs button[aria-selected=true]{background:var(--brand);color:#fff}
+main{padding:1rem 0 3rem}
+.grid{display:grid;gap:1rem}
+@media(min-width:900px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1.4fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1.1rem}
+.card h2{margin:0 0 .6rem;font-size:1.1rem}
+.card h3{margin:1rem 0 .4rem;font-size:.98rem}
+.meta{color:var(--muted);font-size:.86rem}
+.big{font-size:1.6rem;font-weight:800}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem;margin-bottom:1rem}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.8rem}
+.stats b{display:block;font-size:1.5rem}
+.task{display:grid;grid-template-columns:auto 1fr auto;gap:.6rem;align-items:center;padding:.6rem;border:1px solid var(--line);border-radius:12px;margin-bottom:.5rem}
+.task.done{opacity:.7}.task.done .tt{text-decoration:line-through}
+.task.over{border-color:var(--bad)}
+.task input[type=checkbox]{width:20px;height:20px}
+.stars{color:#E0A100;letter-spacing:1px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.55rem .5rem;border-bottom:1px solid var(--line);vertical-align:top;font-size:.9rem}
+th{font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.tw{overflow-x:auto}
+.row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end}
+.row>*{flex:1;min-width:140px}
+.proj{border:1px solid var(--line);border-radius:12px;margin-bottom:.6rem;background:var(--card)}
+.proj summary{cursor:pointer;padding:.7rem .9rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;font-weight:700}
+.proj .body{padding:0 .9rem .9rem}
+.upd{border-left:3px solid var(--line);padding:.3rem .7rem;margin:.4rem 0}
+.upd.dpr{border-color:var(--brand)}
+.login{max-width:420px;margin:8vh auto;padding:0 16px}
+.err{color:var(--bad);min-height:1.3em;font-size:.9rem;margin:.5rem 0}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:10px;font-weight:600;z-index:9;display:none}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal div{border:1px solid var(--line);border-radius:8px;padding:.3rem;min-height:52px;font-size:.78rem}
+.cal .p{background:var(--ok-soft)}.cal .l{background:var(--warn-soft)}.cal .a{background:var(--bad-soft)}
+.empty{color:var(--muted);padding:1rem;text-align:center}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script>
+(function(){
+var API = location.pathname.replace(/\/$/, "") + "/api";
+var app = document.getElementById("app"), S = {tab: "today"};
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function api(path, opts){
+  opts = opts || {};
+  return fetch(API + path, {method: opts.method || "GET", headers: {"content-type": "application/json"}, credentials: "same-origin", body: opts.body ? JSON.stringify(opts.body) : undefined})
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (r.status === 401 && path !== "/login") { S.me = null; render(); } if (!r.ok) throw new Error(j.error || r.statusText); return j; }); });
+}
+function toast(t){ var e = document.getElementById("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(function(){ e.style.display = "none"; }, 2600); }
+function fail(e){ toast(e.message || String(e)); }
+function time(ms){ return ms ? new Date(ms).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"}) : "—"; }
+function when(ms){ return ms ? new Date(ms).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) : "—"; }
+function dmy(d){ return d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", {day: "2-digit", month: "short", year: "numeric"}) : ""; }
+function stars(n){ return n ? '<span class="stars" title="Rating ' + n + ' of 5">' + "★★★★★".slice(0, n) + '<span style="opacity:.25">' + "★★★★★".slice(n) + "</span></span>" : ""; }
+function hrs(a){ return a && a.in && a.out ? ((a.out - a.in) / 3600000).toFixed(1) + " h" : ""; }
+
+/* ───────── login ───────── */
+function login(){
+  api("/departments").then(function(d){
+    app.innerHTML = '<div class="login"><div class="card"><div class="logo" style="font-size:1.4rem">Govianu <span>CRM</span></div><p class="meta">Employee login. Choose the department you are working in today.</p>' +
+      '<form id="lf"><label for="le">Email</label><input id="le" type="email" autocomplete="username" required>' +
+      '<label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>' +
+      '<label for="ld">Department</label><select id="ld">' + d.departments.map(function(x){ return '<option value="' + x.key + '">' + esc(x.name) + "</option>"; }).join("") + '<option value="all">All departments (HR / admin)</option></select>' +
+      '<p class="err" id="lerr">' + (d.setup ? "No employees yet: create the first admin with scripts/crm-user.js on the server." : "") + '</p><button class="btn" style="width:100%;justify-content:center">Log in</button></form>' +
+      '<p class="meta" style="margin-top:.8rem">Forgot your password? Ask HR to reset it.</p></div></div>';
+    try { var last = localStorage.getItem("crm_dept"); if (last) document.getElementById("ld").value = last; } catch (e) {}
+    document.getElementById("lf").onsubmit = function(ev){
+      ev.preventDefault();
+      var dept = document.getElementById("ld").value;
+      api("/login", {method: "POST", body: {email: document.getElementById("le").value, password: document.getElementById("lp").value, dept: dept}})
+        .then(function(){ try { localStorage.setItem("crm_dept", dept); } catch (e) {} start(); })
+        .catch(function(e){ document.getElementById("lerr").textContent = e.message; });
+    };
+  });
+}
+
+/* ───────── shell ───────── */
+function start(){ api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "team" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
+function tabsFor(){
+  var t = [["today", "My day"], ["dept", "Department"], ["leave", "Leave & comp-off"], ["attendance", "My attendance"]];
+  if (S.me.manager) t = [["team", "Team today"], ["approvals", "Approvals"], ["register", "Attendance register"], ["reports", "DPR & tasks"], ["dept", "Departments"], ["people", "Employees"]].concat(S.me.dept === "all" ? [] : [["today", "My day"]]);
+  return t;
+}
+function render(){
+  if (!S.me) return login();
+  var m = S.me;
+  app.innerHTML = '<header class="top"><div class="wrap"><div class="logo">Govianu <span>CRM</span></div><span class="pill">' + esc(m.deptName) + '</span>' +
+    '<div class="who"><span>' + esc(m.me.name) + " · " + esc(m.me.role) + '</span><button class="btn ghost sm" id="pw">Password</button><button class="btn ghost sm" id="lo">Log out</button></div></div>' +
+    '<div class="wrap"><nav class="tabs" role="tablist">' + tabsFor().map(function(t){ return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + '</nav></div></header><main class="wrap" id="view"></main>';
+  document.getElementById("lo").onclick = function(){ api("/logout", {method: "POST"}).then(function(){ S.me = null; login(); }); };
+  document.getElementById("pw").onclick = changePw;
+  app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: team, approvals: approvals, register: register, reports: reports, people: people}[S.tab] || today)();
+}
+var V = function(){ return document.getElementById("view"); };
+function changePw(){
+  var o = prompt("Current password"); if (!o) return;
+  var n = prompt("New password (at least 6 characters)"); if (!n) return;
+  api("/password", {method: "POST", body: {old: o, new: n}}).then(function(){ toast("Password changed"); }).catch(fail);
+}
+
+/* ───────── employee: my day ───────── */
+function today(){
+  var m = S.me;
+  Promise.all([api("/attendance"), api("/tasks"), api("/dpr?date=" + m.today), m.dept !== "all" ? api("/dept/" + m.dept) : Promise.resolve({projects: []})]).then(function(r){
+    var att = r[0].rows.find(function(a){ return a.date === m.today; }), tasks = r[1].tasks, dpr = r[2].dprs[0], projects = r[3].projects;
+    var open = tasks.filter(function(t){ return !t.doneAt; }), done = tasks.filter(function(t){ return t.doneAt; }).slice(0, 10);
+    V().innerHTML = '<div class="grid g3"><div class="grid">' +
+      '<div class="card"><h2>Attendance · ' + dmy(m.today) + '</h2>' +
+        (att && att.in ? '<p>Checked in at <b>' + time(att.in) + "</b>" + (att.out ? " · out at <b>" + time(att.out) + "</b> · " + hrs(att) : "") + "</p>" : '<p class="meta">Not checked in yet.</p>') +
+        (!att || !att.in ? '<button class="btn ok" id="cin">Check in</button>' : !att.out ? '<button class="btn" id="cout">Check out</button>' : '<span class="pill ok">Day complete</span>') + "</div>" +
+      '<div class="card"><h2>Daily progress report (DPR)</h2><p class="meta">What you did today. Lines about a project are added to that project\'s history for the whole department.</p>' +
+        '<label for="ds">Summary of the day</label><textarea id="ds" placeholder="Calls made, visits, documents, follow-ups…">' + esc(dpr ? dpr.summary : "") + "</textarea>" +
+        '<div id="items"></div><button class="btn ghost sm" id="addi" type="button">+ Add a project update</button>' +
+        '<div style="margin-top:.8rem"><button class="btn" id="sdpr">' + (dpr ? "Update today's DPR" : "Submit DPR") + "</button> " + (dpr ? '<span class="pill ok">Submitted ' + time(dpr.at) + "</span>" : "") + "</div></div></div>" +
+      '<div class="card"><h2>My 5 priority tasks</h2><p class="meta">Done by the completion time = ★★★★★. Late lowers the rating. ' + open.length + " of " + m.maxTasks + ' open.</p>' +
+        (open.map(taskRow).join("") || '<p class="empty">No open tasks. Add your priorities for today.</p>') +
+        (open.length < m.maxTasks ? '<form id="tf" class="row" style="margin-top:.6rem"><div style="flex:2"><label for="tt">Task</label><input id="tt" required placeholder="e.g. Submit Khata papers for Parkview"></div><div><label for="tp">Project</label><select id="tp"><option value="">—</option>' + projects.map(function(p){ return "<option>" + esc(p.name) + "</option>"; }).join("") + '</select></div><div><label for="td">Complete by</label><input id="td" type="datetime-local" required></div><div style="flex:0"><button class="btn">Add</button></div></form>' : "") +
+        (done.length ? "<h3>Recently done</h3>" + done.map(taskRow).join("") : "") + "</div></div>";
+    var items = (dpr && dpr.items) || [];
+    function itemsHtml(){ document.getElementById("items").innerHTML = items.map(function(it, i){ return '<div class="row" style="margin-top:.4rem"><div><select data-ip="' + i + '"><option value="">Project…</option>' + projects.map(function(p){ return '<option value="' + p.id + '"' + (p.id === it.projectId ? " selected" : "") + ">" + esc(p.name) + "</option>"; }).join("") + '</select></div><div style="flex:2"><input data-it="' + i + '" value="' + esc(it.text) + '" placeholder="Update for this project"></div></div>'; }).join(""); }
+    itemsHtml();
+    document.getElementById("addi").onclick = function(){ items.push({projectId: "", text: ""}); itemsHtml(); };
+    document.getElementById("items").oninput = document.getElementById("items").onchange = function(e){ var i = e.target.dataset.ip || e.target.dataset.it; if (i == null) return; items[i][e.target.dataset.ip != null ? "projectId" : "text"] = e.target.value; };
+    document.getElementById("sdpr").onclick = function(){ api("/dpr", {method: "POST", body: {summary: document.getElementById("ds").value, items: items}}).then(function(){ toast("DPR saved"); today(); }).catch(fail); };
+    var ci = document.getElementById("cin"), co = document.getElementById("cout");
+    if (ci) ci.onclick = function(){ api("/attendance/in", {method: "POST"}).then(function(){ toast("Checked in"); today(); }).catch(fail); };
+    if (co) co.onclick = function(){ api("/attendance/out", {method: "POST"}).then(function(){ toast("Checked out"); today(); }).catch(fail); };
+    var tf = document.getElementById("tf");
+    if (tf) { var d = new Date(); d.setHours(18, 0, 0, 0); document.getElementById("td").value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      tf.onsubmit = function(e){ e.preventDefault(); api("/tasks", {method: "POST", body: {title: document.getElementById("tt").value, project: document.getElementById("tp").value, dueAt: new Date(document.getElementById("td").value).toISOString()}}).then(function(){ toast("Task added"); today(); }).catch(fail); }; }
+    wireTasks(today);
+  }).catch(fail);
+}
+function taskRow(t){
+  return '<div class="task' + (t.doneAt ? " done" : "") + (t.overdue ? " over" : "") + '"><input type="checkbox" data-done="' + t.id + '"' + (t.doneAt ? " checked" : "") + ' aria-label="Done">' +
+    '<div><div class="tt"><b>' + esc(t.title) + "</b></div><div class=meta>" + (t.project ? esc(t.project) + " · " : "") + "by " + when(t.dueAt) + (t.doneAt ? " · done " + when(t.doneAt) : "") + (t.userName && S.me.manager ? " · " + esc(t.userName) : "") + "</div></div>" +
+    "<div>" + (t.doneAt ? stars(t.rating) : t.overdue ? '<span class="pill bad">Overdue</span>' : '<span class="pill">Open</span>') + (!t.doneAt || S.me.manager ? ' <button class="btn ghost sm" data-del="' + t.id + '" title="Remove">✕</button>' : "") + "</div></div>";
+}
+function wireTasks(again){
+  V().querySelectorAll("[data-done]").forEach(function(c){ c.onchange = function(){ api("/tasks/" + c.dataset.done, {method: "PATCH", body: {done: c.checked}}).then(function(t){ toast(t.doneAt ? "Done · rating " + t.rating + " of 5" : "Reopened"); again(); }).catch(fail); }; });
+  V().querySelectorAll("[data-del]").forEach(function(b){ b.onclick = function(){ if (confirm("Remove this task?")) api("/tasks/" + b.dataset.del, {method: "DELETE"}).then(again).catch(fail); }; });
+}
+
+/* ───────── department history (what a new joinee reads) ───────── */
+function dept(){
+  var m = S.me, key = S.deptKey || (m.dept !== "all" ? m.dept : "sales");
+  var choices = m.manager ? m.departments : m.departments.filter(function(d){ return d.key === m.dept || (m.me.departments || []).indexOf(d.key) > -1; });
+  api("/dept/" + key).then(function(d){
+    var q = (S.q || "").toLowerCase();
+    var list = d.projects.filter(function(p){ return !q || (p.name + " " + p.details + " " + JSON.stringify(p.fields) + " " + p.updates.map(function(u){ return u.text; }).join(" ")).toLowerCase().indexOf(q) > -1; });
+    var sections = {}; list.forEach(function(p){ (sections[p.section || "Projects"] = sections[p.section || "Projects"] || []).push(p); });
+    var recent = [].concat.apply([], d.projects.map(function(p){ return p.updates.map(function(u){ return {p: p.name, u: u}; }); })).sort(function(a, b){ return (b.u.date || "").localeCompare(a.u.date || ""); }).slice(0, 8);
+    V().innerHTML = '<div class="row" style="margin-bottom:1rem">' + (choices.length > 1 ? '<div style="flex:0 0 240px"><label for="dk">Department</label><select id="dk">' + choices.map(function(c){ return '<option value="' + c.key + '"' + (c.key === key ? " selected" : "") + ">" + esc(c.name) + "</option>"; }).join("") + "</select></div>" : "") +
+      '<div><label for="dq">Search projects and updates</label><input id="dq" value="' + esc(S.q || "") + '" placeholder="Project, area, Khata, legal opinion…"></div></div>' +
+      '<div class="grid g2" style="margin-bottom:1rem"><div class="card"><h2>' + esc(d.name) + ': what has happened</h2><p class="meta">' + d.projects.length + " projects · team: " + (d.members.map(function(x){ return esc(x.name); }).join(", ") || "—") + (d.importedAt ? " · sheet imported " + when(d.importedAt) : " · not imported from the sheet yet") + "</p>" +
+        (recent.map(function(x){ return '<div class="upd' + (x.u.source === "dpr" ? " dpr" : "") + '"><b>' + esc(x.p) + '</b> <span class="meta">' + dmy(x.u.date) + " · " + esc(x.u.by) + "</span><br>" + esc(x.u.text) + "</div>"; }).join("") || '<p class="empty">No updates yet.</p>') + "</div>" +
+      '<div class="card"><h2>New here?</h2><p>Open any project below to read its details and every update, newest first. Updates in purple came from team DPRs; grey ones were imported from the department sheet.</p><p class="meta">Add your own updates through the DPR on "My day" – they appear here for everyone in the department.</p></div></div>' +
+      Object.keys(sections).map(function(s){ return "<h3>" + esc(s) + "</h3>" + sections[s].map(projHtml).join(""); }).join("") + (list.length ? "" : '<p class="empty">No projects match.</p>');
+    var dk = document.getElementById("dk"); if (dk) dk.onchange = function(){ S.deptKey = dk.value; dept(); };
+    var dq = document.getElementById("dq"), t; dq.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ S.q = dq.value; dept(); setTimeout(function(){ var e = document.getElementById("dq"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); }); }, 300); };
+  }).catch(fail);
+}
+function projHtml(p){
+  var link = function(v){ return /^https?:\/\//.test(v) ? '<a href="' + esc(v.trim()) + '" target="_blank" rel="noopener">open</a>' : esc(v); };
+  return '<details class="proj"><summary>' + esc(p.name) + (p.revenue ? ' <span class="pill">₹' + esc(p.revenue) + " Cr</span>" : "") + ' <span class="meta" style="font-weight:400">' + p.updates.length + " update" + (p.updates.length === 1 ? "" : "s") + (p.updates[0] ? " · last " + dmy(p.updates[0].date) : "") + "</span></summary><div class=body>" +
+    (p.details ? "<p>" + esc(p.details) + "</p>" : "") +
+    '<p class="meta">' + [p.pin ? "Map: " + link(p.pin) : ""].concat(Object.keys(p.fields || {}).map(function(k){ return esc(k) + ": " + link(p.fields[k]); })).filter(Boolean).join(" · ") + "</p>" +
+    (p.updates.map(function(u){ return '<div class="upd' + (u.source === "dpr" ? " dpr" : "") + '"><span class="meta">' + dmy(u.date) + " · " + esc(u.by) + "</span><br>" + esc(u.text) + "</div>"; }).join("") || '<p class="meta">No updates yet.</p>') + "</div></details>";
+}
+
+/* ───────── leave and comp-off ───────── */
+function leave(){
+  api("/leaves").then(function(d){
+    var st = function(s){ return '<span class="pill ' + (s === "approved" ? "ok" : s === "rejected" ? "bad" : "warn") + '">' + s + "</span>"; };
+    V().innerHTML = '<div class="stats"><div><span class="meta">Comp-off balance</span><b>' + d.balance + ' day' + (d.balance === 1 ? "" : "s") + '</b></div><div><span class="meta">Leave requests</span><b>' + d.leaves.length + '</b></div><div><span class="meta">Pending</span><b>' + d.leaves.concat(d.compoffs).filter(function(x){ return x.status === "pending"; }).length + "</b></div></div>" +
+      '<div class="grid g2"><div class="card"><h2>Request leave</h2><form id="lf"><div class="row"><div><label for="lf1">From</label><input id="lf1" type="date" required></div><div><label for="lf2">To</label><input id="lf2" type="date" required></div></div>' +
+        '<label for="lt">Type</label><select id="lt"><option value="casual">Casual</option><option value="sick">Sick</option><option value="comp-off">Comp-off (uses your balance)</option><option value="unpaid">Unpaid</option></select>' +
+        '<label for="lr">Reason</label><textarea id="lr" required></textarea><button class="btn" style="margin-top:.6rem">Send to HR</button></form></div>' +
+      '<div class="card"><h2>Claim comp-off</h2><p class="meta">Worked on a holiday or a Sunday? Claim it here. 8+ hours = 1 day, 4+ hours = half a day, after HR approves.</p><form id="cf"><div class="row"><div><label for="cd">Date worked</label><input id="cd" type="date" required></div><div><label for="ch">Hours</label><input id="ch" type="number" min="1" max="16" step="0.5" required></div></div>' +
+        '<label for="cr">What you worked on</label><textarea id="cr" required></textarea><button class="btn" style="margin-top:.6rem">Claim</button></form></div></div>' +
+      '<div class="card" style="margin-top:1rem"><h2>My requests</h2><div class="tw"><table><thead><tr><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th></tr></thead><tbody>' +
+        (d.leaves.map(function(l){ return "<tr><td>" + esc(l.type) + " leave</td><td>" + dmy(l.from) + (l.to !== l.from ? " – " + dmy(l.to) : "") + "</td><td>" + esc(l.reason) + "</td><td>" + st(l.status) + (l.decidedBy ? ' <span class="meta">by ' + esc(l.decidedBy) + "</span>" : "") + "</td></tr>"; }).concat(d.compoffs.map(function(c){ return "<tr><td>Comp-off claim (" + c.days + " day)</td><td>" + dmy(c.date) + " · " + c.hours + " h</td><td>" + esc(c.reason) + "</td><td>" + st(c.status) + "</td></tr>"; })).join("") || '<tr><td colspan=4 class="empty">Nothing yet</td></tr>') + "</tbody></table></div></div>";
+    document.getElementById("lf").onsubmit = function(e){ e.preventDefault(); api("/leaves", {method: "POST", body: {from: lf1.value, to: lf2.value, type: lt.value, reason: lr.value}}).then(function(){ toast("Sent to HR"); leave(); }).catch(fail); };
+    document.getElementById("cf").onsubmit = function(e){ e.preventDefault(); api("/compoffs", {method: "POST", body: {date: cd.value, hours: ch.value, reason: cr.value}}).then(function(){ toast("Comp-off claimed"); leave(); }).catch(fail); };
+  }).catch(fail);
+}
+
+/* ───────── attendance calendar ───────── */
+function calendar(month, rows, leaves){
+  var y = +month.slice(0, 4), mo = +month.slice(5, 7), n = new Date(y, mo, 0).getDate(), first = (new Date(y, mo - 1, 1).getDay() + 6) % 7, out = "";
+  ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach(function(d){ out += '<div class="meta" style="border:0;min-height:0">' + d + "</div>"; });
+  for (var i = 0; i < first; i++) out += '<div style="border:0"></div>';
+  for (var d = 1; d <= n; d++) {
+    var ds = month + "-" + String(d).padStart(2, "0"), a = rows.find(function(r){ return r.date === ds; }), l = leaves.find(function(x){ return x.from <= ds && x.to >= ds; });
+    var past = ds < S.me.today, sun = new Date(ds).getDay() === 0;
+    out += '<div class="' + (a && a.in ? "p" : l ? "l" : past && !sun ? "a" : "") + '"><b>' + d + "</b><br>" + (a && a.in ? time(a.in) + "–" + time(a.out) : l ? esc(l.type) + " leave" : past && !sun ? "absent" : "") + "</div>";
+  }
+  return '<div class="cal">' + out + "</div>";
+}
+function myAttendance(){
+  var month = S.month || S.me.today.slice(0, 7);
+  api("/attendance?month=" + month).then(function(d){
+    var present = d.rows.filter(function(r){ return r.in; }).length;
+    V().innerHTML = '<div class="card"><div class="row" style="margin-bottom:.8rem"><div style="flex:0 0 200px"><label for="am">Month</label><input id="am" type="month" value="' + month + '"></div><div><span class="big">' + present + '</span> <span class="meta">days present</span></div></div>' + calendar(month, d.rows, d.leaves) + '<p class="meta">Green = present, yellow = approved leave, red = absent. Wrong day? Ask HR to correct it.</p></div>';
+    document.getElementById("am").onchange = function(e){ S.month = e.target.value; myAttendance(); };
+  }).catch(fail);
+}
+
+/* ───────── HR / admin ───────── */
+function team(){
+  api("/overview").then(function(d){
+    var present = d.rows.filter(function(r){ return r.in; }).length, leaveN = d.rows.filter(function(r){ return r.onLeave; }).length;
+    V().innerHTML = '<div class="stats"><div><span class="meta">Present today</span><b>' + present + " / " + d.rows.length + '</b></div><div><span class="meta">On leave</span><b>' + leaveN + '</b></div><div><span class="meta">DPRs today</span><b>' + d.rows.filter(function(r){ return r.dprToday; }).length + '</b></div><div><span class="meta">Overdue tasks</span><b>' + d.rows.reduce(function(s, r){ return s + r.overdue; }, 0) + '</b></div><div><span class="meta">Waiting approval</span><b>' + (d.pendingLeaves + d.pendingCompoffs) + "</b></div></div>" +
+      '<div class="card"><h2>Team today · ' + dmy(d.date) + '</h2><div class="tw"><table><thead><tr><th>Employee</th><th>Department</th><th>In / out</th><th>DPR</th><th>Tasks open</th><th>Overdue</th><th>Done this month</th><th>Rating (30 days)</th><th>Days present</th><th>Comp-off</th></tr></thead><tbody>' +
+      (d.rows.map(function(r){ return "<tr><td><b>" + esc(r.name) + '</b><div class="meta">' + esc(r.role) + "</div></td><td>" + esc(r.departments.join(", ")) + "</td><td>" + (r.onLeave ? '<span class="pill warn">On leave</span>' : r.in ? time(r.in) + " – " + time(r.out) : '<span class="pill bad">Not in</span>') + "</td><td>" + (r.dprToday ? '<span class="pill ok">Sent</span>' : '<span class="pill warn">Not yet</span>') + "</td><td>" + r.open + "</td><td>" + (r.overdue ? '<span class="pill bad">' + r.overdue + "</span>" : "0") + "</td><td>" + r.doneMonth + "</td><td>" + (r.rating ? r.rating + " " + stars(Math.round(r.rating)) : "—") + "</td><td>" + r.daysPresent + "</td><td>" + r.compoff + "</td></tr>"; }).join("") || '<tr><td colspan=10 class="empty">No employees in this department yet. Add them under Employees.</td></tr>') + "</tbody></table></div></div>";
+  }).catch(fail);
+}
+function approvals(){
+  api("/leaves?all=1").then(function(d){
+    var pend = d.leaves.filter(function(l){ return l.status === "pending"; }), pc = d.compoffs.filter(function(c){ return c.status === "pending"; });
+    var act = function(id){ return '<button class="btn ok sm" data-ap="' + id + '">Approve</button> <button class="btn bad sm" data-rj="' + id + '">Reject</button>'; };
+    V().innerHTML = '<div class="card"><h2>Leave requests waiting</h2><div class="tw"><table><thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Reason</th><th></th></tr></thead><tbody>' +
+      (pend.map(function(l){ return "<tr><td><b>" + esc(l.userName) + "</b></td><td>" + esc(l.type) + "</td><td>" + dmy(l.from) + (l.to !== l.from ? " – " + dmy(l.to) : "") + "</td><td>" + esc(l.reason) + "</td><td>" + act(l.id) + "</td></tr>"; }).join("") || '<tr><td colspan=5 class="empty">Nothing waiting</td></tr>') + "</tbody></table></div></div>" +
+      '<div class="card" style="margin-top:1rem"><h2>Comp-off claims waiting</h2><div class="tw"><table><thead><tr><th>Employee</th><th>Date worked</th><th>Hours</th><th>Work</th><th></th></tr></thead><tbody>' +
+      (pc.map(function(c){ return "<tr><td><b>" + esc(c.userName) + "</b></td><td>" + dmy(c.date) + "</td><td>" + c.hours + " h (" + c.days + " day)</td><td>" + esc(c.reason) + "</td><td>" + act(c.id) + "</td></tr>"; }).join("") || '<tr><td colspan=5 class="empty">Nothing waiting</td></tr>') + "</tbody></table></div></div>" +
+      '<div class="card" style="margin-top:1rem"><h2>Decided</h2><div class="tw"><table><tbody>' + d.leaves.concat(d.compoffs).filter(function(x){ return x.status !== "pending"; }).slice(0, 30).map(function(x){ return "<tr><td>" + esc(x.userName) + "</td><td>" + (x.type ? esc(x.type) + " leave " + dmy(x.from) : "comp-off " + dmy(x.date)) + '</td><td><span class="pill ' + (x.status === "approved" ? "ok" : "bad") + '">' + x.status + '</span></td><td class="meta">' + esc(x.decidedBy || "") + "</td></tr>"; }).join("") + "</tbody></table></div></div>";
+    V().querySelectorAll("[data-ap],[data-rj]").forEach(function(b){ b.onclick = function(){ api("/leaves/" + (b.dataset.ap || b.dataset.rj), {method: "PATCH", body: {status: b.dataset.ap ? "approved" : "rejected"}}).then(function(){ toast("Saved"); approvals(); }).catch(fail); }; });
+  }).catch(fail);
+}
+function register(){
+  var month = S.month || S.me.today.slice(0, 7);
+  Promise.all([api("/attendance?all=1&month=" + month), api("/overview")]).then(function(r){
+    var rows = r[0].rows, leaves = r[0].leaves, people = r[1].rows, n = new Date(+month.slice(0, 4), +month.slice(5, 7), 0).getDate();
+    var head = ""; for (var d = 1; d <= n; d++) head += "<th>" + d + "</th>";
+    V().innerHTML = '<div class="card"><div class="row" style="margin-bottom:.8rem"><div style="flex:0 0 200px"><label for="rm">Month</label><input id="rm" type="month" value="' + month + '"></div></div><div class="tw"><table><thead><tr><th>Employee</th>' + head + "<th>Present</th></tr></thead><tbody>" +
+      people.map(function(p){ var cells = "", pres = 0; for (var d = 1; d <= n; d++) { var ds = month + "-" + String(d).padStart(2, "0"), a = rows.find(function(x){ return x.uid === p.id && x.date === ds; }), l = leaves.find(function(x){ return x.uid === p.id && x.from <= ds && x.to >= ds; }); if (a && a.in) pres++; cells += '<td title="' + (a && a.in ? time(a.in) + "–" + time(a.out) + (a.fixedBy ? " (fixed by " + esc(a.fixedBy) + ")" : "") : "") + '" style="text-align:center">' + (a && a.in ? "P" : l ? "L" : ds < S.me.today && new Date(ds).getDay() ? '<span style="color:var(--bad)">A</span>' : "") + "</td>"; } return "<tr><td><b>" + esc(p.name) + "</b></td>" + cells + "<td><b>" + pres + "</b></td></tr>"; }).join("") + '</tbody></table></div><p class="meta">P present · L leave · A absent. Hover a P to see the times.</p></div>' +
+      '<div class="card" style="margin-top:1rem"><h2>Correct attendance</h2><p class="meta">Forgot to check in or out, worked at a site? Fix the day here; it shows who corrected it.</p><form id="ff" class="row"><div><label for="fu">Employee</label><select id="fu">' + people.map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + "</option>"; }).join("") + '</select></div><div><label for="fd">Date</label><input id="fd" type="date" required value="' + S.me.today + '"></div><div><label for="fi">In</label><input id="fi" type="time" value="09:30"></div><div><label for="fo">Out</label><input id="fo" type="time" value="18:30"></div><div style="flex:2"><label for="fn">Note</label><input id="fn" placeholder="e.g. at site visit in Tumkur"></div><div style="flex:0"><button class="btn">Save</button></div></form></div>';
+    document.getElementById("rm").onchange = function(e){ S.month = e.target.value; register(); };
+    document.getElementById("ff").onsubmit = function(e){ e.preventDefault(); api("/attendance/fix", {method: "POST", body: {uid: fu.value, date: fd.value, inTime: fi.value, outTime: fo.value, note: fn.value}}).then(function(){ toast("Attendance corrected"); register(); }).catch(fail); };
+  }).catch(fail);
+}
+function reports(){
+  Promise.all([api("/dpr?all=1"), api("/tasks?all=1")]).then(function(r){
+    var dprs = r[0].dprs, tasks = r[1].tasks, m = S.me;
+    V().innerHTML = '<div class="grid g2"><div class="card"><h2>Daily progress reports</h2>' + (dprs.map(function(d){ return '<div class="upd dpr"><b>' + esc(d.userName) + '</b> <span class="meta">' + dmy(d.date) + " · " + esc(d.deptName) + "</span><br>" + esc(d.summary) + (d.items.length ? '<ul style="margin:.3rem 0">' + d.items.map(function(i){ return "<li>" + esc(i.text) + "</li>"; }).join("") + "</ul>" : "") + "</div>"; }).join("") || '<p class="empty">No DPRs yet</p>') + "</div>" +
+      '<div class="card"><h2>Priority tasks</h2><form id="af" class="row" style="margin-bottom:.8rem"><div><label for="au">Give a task to</label><select id="au">' + (m.people || []).map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + "</option>"; }).join("") + '</select></div><div style="flex:2"><label for="at">Task</label><input id="at" required></div><div><label for="ad">Complete by</label><input id="ad" type="datetime-local" required></div><div style="flex:0"><button class="btn">Assign</button></div></form>' + (tasks.map(taskRow).join("") || '<p class="empty">No tasks</p>') + "</div></div>";
+    document.getElementById("af").onsubmit = function(e){ e.preventDefault(); api("/tasks", {method: "POST", body: {uid: au.value, title: at.value, dueAt: new Date(ad.value).toISOString()}}).then(function(){ toast("Task assigned"); reports(); }).catch(fail); };
+    wireTasks(reports);
+  }).catch(fail);
+}
+function people(){
+  api("/users").then(function(d){
+    var m = S.me, deptChecks = function(sel, prefix){ return '<div class="row" style="gap:.3rem .9rem">' + m.departments.map(function(x){ return '<label style="flex:0 0 auto;font-weight:500;margin:.2rem 0"><input type="checkbox" style="width:auto" name="' + prefix + '" value="' + x.key + '"' + ((sel || []).indexOf(x.key) > -1 ? " checked" : "") + "> " + esc(x.name) + "</label>"; }).join("") + "</div>"; };
+    var dn = function(keys){ return keys.map(function(k){ var x = m.departments.find(function(y){ return y.key === k; }); return x ? x.name : k; }).join(", "); };
+    V().innerHTML = '<div class="card"><h2>Add an employee</h2><p class="meta">Give them their email and the first password; they can change it after logging in.</p><form id="uf"><div class="row"><div><label for="un">Name</label><input id="un" required></div><div><label for="ue">Email</label><input id="ue" type="email" required></div><div><label for="uph">Phone</label><input id="uph"></div><div><label for="ur">Role</label><select id="ur"><option value="employee">Employee</option><option value="hr">HR</option>' + (m.me.role === "admin" ? '<option value="admin">Admin</option>' : "") + '</select></div><div><label for="up">First password</label><input id="up" required minlength="6"></div></div><label>Departments</label>' + deptChecks([], "nd") + '<button class="btn" style="margin-top:.6rem">Add employee</button></form></div>' +
+      '<div class="card" style="margin-top:1rem"><h2>Employees (' + d.users.length + ')</h2><div class="tw"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Departments</th><th>Last login</th><th></th></tr></thead><tbody>' +
+      d.users.map(function(u){ return "<tr" + (u.active ? "" : ' style="opacity:.5"') + "><td><b>" + esc(u.name) + '</b><div class="meta">' + esc(u.phone) + "</div></td><td>" + esc(u.email) + "</td><td>" + esc(u.role) + "</td><td>" + esc(dn(u.departments)) + '</td><td class="meta">' + when(u.lastLoginAt) + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + u.id + '">Departments</button> <button class="btn ghost sm" data-rp="' + u.id + '">Reset password</button> <button class="btn ghost sm" data-ac="' + u.id + '" data-on="' + !u.active + '">' + (u.active ? "Deactivate" : "Activate") + "</button></td></tr>"; }).join("") + "</tbody></table></div></div><div id='edbox'></div>";
+    document.getElementById("uf").onsubmit = function(e){ e.preventDefault(); var deps = Array.prototype.map.call(V().querySelectorAll('input[name="nd"]:checked'), function(c){ return c.value; });
+      api("/users", {method: "POST", body: {name: un.value, email: ue.value, phone: uph.value, role: ur.value, password: up.value, departments: deps}}).then(function(){ toast("Employee added"); people(); }).catch(fail); };
+    V().querySelectorAll("[data-rp]").forEach(function(b){ b.onclick = function(){ var p = prompt("New password for this employee (at least 6 characters)"); if (p) api("/users/" + b.dataset.rp, {method: "PATCH", body: {password: p}}).then(function(){ toast("Password reset – tell the employee"); }).catch(fail); }; });
+    V().querySelectorAll("[data-ac]").forEach(function(b){ b.onclick = function(){ api("/users/" + b.dataset.ac, {method: "PATCH", body: {active: b.dataset.on === "true"}}).then(people).catch(fail); }; });
+    V().querySelectorAll("[data-ed]").forEach(function(b){ b.onclick = function(){ var u = d.users.find(function(x){ return x.id === b.dataset.ed; });
+      document.getElementById("edbox").innerHTML = '<div class="card" style="margin-top:1rem"><h2>Departments for ' + esc(u.name) + "</h2>" + deptChecks(u.departments, "ed") + '<button class="btn" id="eds" style="margin-top:.6rem">Save</button></div>';
+      document.getElementById("eds").onclick = function(){ api("/users/" + u.id, {method: "PATCH", body: {departments: Array.prototype.map.call(V().querySelectorAll('input[name="ed"]:checked'), function(c){ return c.value; })}}).then(function(){ toast("Saved"); people(); }).catch(fail); };
+      document.getElementById("edbox").scrollIntoView({behavior: "smooth"}); }; });
+  }).catch(fail);
+}
+
+start();
+})();
+</script>
+</body>
+</html>

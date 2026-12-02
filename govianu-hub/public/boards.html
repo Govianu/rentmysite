@@ -17,11 +17,11 @@
   body { background: var(--bg); color: var(--ink); font: 400 16px/1.55 "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
     display: flex; flex-direction: column; min-height: 100vh;
     padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
-  header { max-width: 1040px; width: 100%; margin: 0 auto 2rem; }
+  header { max-width: 1180px; width: 100%; margin: 0 auto 2rem; }
   .brand { font-weight: 800; font-size: 1.2rem; letter-spacing: -.01em; }
   h1 { margin: 1.4rem 0 .3rem; font-size: clamp(1.7rem, 4vw, 2.4rem); letter-spacing: -.02em; }
   header p { margin: 0; color: var(--muted); max-width: 60ch; }
-  main { max-width: 1040px; width: 100%; margin: 0 auto; display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  main { max-width: 1180px; width: 100%; margin: 0 auto; display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
   .board { display: flex; flex-direction: column; gap: .9rem; min-height: 300px; padding: 2rem; border-radius: 24px; text-decoration: none; color: var(--ink);
     background: var(--card); border: 1.5px solid var(--line); box-shadow: 0 14px 40px rgba(16, 32, 26, .07); transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
   .board:hover, .board:focus-visible { transform: translateY(-3px); box-shadow: 0 20px 50px rgba(16, 32, 26, .12); outline: none; }
@@ -30,7 +30,7 @@
   .badge { align-self: flex-start; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: .3rem .7rem; border-radius: 999px; }
   .rms .badge { background: var(--rms-soft); color: var(--rms); }
   .pmb .badge { background: var(--pmb-soft); color: var(--pmb); }
-  .board h2 { margin: .2rem 0 0; font-size: clamp(1.6rem, 3.4vw, 2.1rem); letter-spacing: -.02em; }
+  .board h2 { margin: .2rem 0 0; font-size: clamp(1.4rem, 2.4vw, 1.8rem); overflow-wrap: anywhere; letter-spacing: -.02em; }
   .board h2 span { opacity: .55; }
   .board p { margin: 0; color: var(--muted); }
   .board ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: .4rem; }
@@ -38,9 +38,12 @@
   .go { margin-top: auto; display: inline-flex; align-items: center; gap: .5rem; font-weight: 700; font-size: 1.05rem; }
   .rms .go { color: var(--rms); }
   .pmb .go { color: var(--pmb); }
+  .board.crm:hover, .board.crm:focus-visible { border-color: #7A3E9D; }
+  .crm .badge { background: #F1E8F7; color: #7A3E9D; }
+  .crm .go { color: #7A3E9D; }
   .go::after { content: "→"; transition: transform .15s ease; }
   .board:hover .go::after { transform: translateX(4px); }
-  footer { max-width: 1040px; width: 100%; margin: 2rem auto 0; color: var(--muted); font-size: .85rem; }
+  footer { max-width: 1180px; width: 100%; margin: 2rem auto 0; color: var(--muted); font-size: .85rem; }
   @media (prefers-reduced-motion: reduce) { .board, .go::after { transition: none; } }
 </style>
 </head>
@@ -64,6 +67,13 @@
     <p>Business and professional leads, WhatsApp &amp; calls, partner opportunities, approvals and KYC.</p>
     <ul><li>WhatsApp &amp; Calls</li><li>Approvals</li><li>Bookings &amp; splits</li></ul>
     <span class="go">Open PartnerMyBusiness team dashboard</span>
+  </a>
+  <a class="board crm" href="crm">
+    <span class="badge">Govianu team · departments</span>
+    <h2>Govianu <span>CRM</span></h2>
+    <p>Employee login by department: attendance, daily progress report, 5 priority tasks, leave and comp-off, and every project's history.</p>
+    <ul><li>Attendance</li><li>DPR</li><li>Priority tasks</li><li>Leave</li><li>HR view</li></ul>
+    <span class="go">Open Govianu CRM</span>
   </a>
 </main>
 <footer>WhatsApp and calls on +91 81039 90990 are in each team dashboard under WhatsApp &amp; Calls.</footer>

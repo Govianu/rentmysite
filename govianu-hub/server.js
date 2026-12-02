@@ -59,6 +59,10 @@ r.post('/api/site-event', h(async (req) => {
   return require('./lib/site').handleSiteEvent(req.body || {});
 }));
 
+// ───── Govianu CRM (employees: attendance, DPR, priority tasks, leave, departments) – its own login ─────
+const crm = require('./lib/crm');
+r.use('/crm', crm.router);
+
 // ───── hub.govianu.com website: off unless HUB_WEB=on ─────
 // The team works in WhatsApp & Calls inside the RentMySite and PartnerMyBusiness dashboards. The engine keeps running
 // for them (MyOperator webhook, website events and the sites' server-to-server calls with X-Hub-Key); only the hub's
