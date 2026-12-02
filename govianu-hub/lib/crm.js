@@ -1,5 +1,7 @@
 // Govianu CRM: employee dashboard for the Govianu departments (Sales, Legal, Govt works, Digital, …).
-// Employees sign in with email + password and choose their department. Each day: attendance (check in / out),
+// Employees sign in with their own email + password and choose their department. New employees sign up themselves:
+// the one-time code goes to HR (CRM_HR_EMAIL), HR passes it on, and the employee sets their password (same for
+// "forgot password"). Each day: attendance (check in / out),
 // up to 5 priority tasks with a completion time (done on time = rating 5), the daily progress report (DPR), leave
 // requests and comp-off (extra days worked that can be taken as leave). Each department keeps its projects and every
 // update (imported from the "ALL DEPT TASKS" sheet, then added from DPRs), so a new joinee can read what happened.
@@ -17,29 +19,26 @@ const SECRET = process.env.JWT_SECRET || 'dev-only-secret-change-me';
 const COOKIE = 'crm_session';
 const SHEET_ID = process.env.CRM_SHEET_ID || '1OAmtvZhfx1B_FNAb1u8jDA2JMke9oy9kYp7bzZRgT6o';
 const MAX_TASKS = 5;
+const HR_EMAIL = process.env.CRM_HR_EMAIL || 'hrgovianuwealth@gmail.com';
+const CODE_HOURS = 12;
 
 // The departments, the sheet tab each one is imported from, and its folders in the Govianu Drive
 // ("2027 ALL DEPT" folder). The first folder is the department's main folder; its files are listed on the Department page.
 const F = (name, id) => ({ name, id, url: 'https://drive.google.com/drive/folders/' + id });
 const DEPARTMENTS = [
-  { key: 'sales', name: 'Sales', tab: 'SALES.2027', drive: [F('Govianu.sales', '1zTfQjnjisu5ZCwNNRcEsBTh9LhTU94lD'), F('2026.Sales', '1OtVDONJzdXLscuFT9vVqO1_A4Vq_S5wd')] },
-  { key: 'legal', name: 'Legal', tab: 'LEGAL.2027', drive: [F('Govianu.legal', '1UqFYS8PY81ciBH2h_5Hg-ljTfQPsljPW'), F('2027 legal projects', '1GioXGe8liAZcn74Vn5yF9zo6UA121scg'), F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P'), F('2026 Legal team', '1Mxb_UG_Fn61OS2-sBBiGkZwM9RkSS5uM'), F('Empanelled associates', '1Fd8c8M--MXO5DwLnKxV8JFBWNBKNoIA3')] },
-  { key: 'cases', name: 'Cases', tab: 'CASE.2027', drive: [F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P')] },
-  { key: 'govtworks', name: 'Govt works', tab: 'GOVTWRKS.2027', drive: [F('2027 Govt works', '1SrWSXsjeNpunUyYHp_UKpS0IHHBOgvvq')] },
-  { key: 'docproject', name: 'Documents & projects', tab: 'DOCPROJECT.2027' },
-  { key: 'digital', name: 'Digital marketing', tab: 'DIGITAL.2027', drive: [F('2027 digital govianu', '16uI9-FfGHHeiEjwLXYcPHOfFjhk4gm_c'), F('Govianu.Digitalmarketing', '1AEnSPaZJCK67YcV6JjDvkx1uGz_14H77'), F('2026 Digital marketing', '1c1tk1d71GQzg-r8fARYvEbZXsHDryXOu')] },
+  // own: the column naming who handles each project – an employee sees only the projects with their name in it
+  { key: 'sales', name: 'Sales', tab: 'SALES.2027', own: /employee.*handled|handled\s*by/i, drive: [F('Govianu.sales', '1zTfQjnjisu5ZCwNNRcEsBTh9LhTU94lD'), F('2026.Sales', '1OtVDONJzdXLscuFT9vVqO1_A4Vq_S5wd')] },
+  { key: 'hrop', name: 'HR', tab: 'HR.OP2027', drive: [F('2027 HR operations', '1-zUInTEeAXAcNHwVNiJCDG-uhS3pq1i9'), F('2026 HR', '1NIqVxYRWbKUubGs1tS2HfpOp2oBpty5L')] },
+  { key: 'legal', name: 'Legal', tab: 'LEGAL.2027', drive: [F('Govianu.legal', '1UqFYS8PY81ciBH2h_5Hg-ljTfQPsljPW'), F('2027 legal projects', '1GioXGe8liAZcn74Vn5yF9zo6UA121scg'), F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P'), F('2027 Govt works', '1SrWSXsjeNpunUyYHp_UKpS0IHHBOgvvq'), F('2026 Legal team', '1Mxb_UG_Fn61OS2-sBBiGkZwM9RkSS5uM'), F('Empanelled associates', '1Fd8c8M--MXO5DwLnKxV8JFBWNBKNoIA3')] },
+  { key: 'digital', name: 'Digital', tab: 'DIGITAL.2027', drive: [F('2027 digital govianu', '16uI9-FfGHHeiEjwLXYcPHOfFjhk4gm_c'), F('Govianu.Digitalmarketing', '1AEnSPaZJCK67YcV6JjDvkx1uGz_14H77'), F('2026 Digital marketing', '1c1tk1d71GQzg-r8fARYvEbZXsHDryXOu')] },
   { key: 'architecture', name: 'Architecture', tab: 'ARCHITECTS', drive: [F('2027 Govianu.Architect', '1CzKnjxcR3Lp-jVhKkIiPMokbntW-_PAq'), F('2027 projects', '1PGU5I6nw6qirOLkYYdpvWKxc-5_hy8YG'), F('Onboarded', '1bGwPFshDaJCb_ooKKldiymt2YoQxeXSC'), F('2027 Architect', '1svb3CdH42-9IYwn4HOX_tAhSK8jqd7MI')] },
-  { key: 'funds', name: 'Funds', tab: 'FUNDS.2027' },
-  { key: 'execution', name: 'Execution', tab: 'EXECUTION.2027' },
-  { key: 'hrop', name: 'HR & operations', tab: 'HR.OP2027', drive: [F('2027 HR operations', '1-zUInTEeAXAcNHwVNiJCDG-uhS3pq1i9'), F('2026 HR', '1NIqVxYRWbKUubGs1tS2HfpOp2oBpty5L')] },
-  { key: 'accounts', name: 'Accounts', tab: 'ACCOUNTS', drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
 ];
 const ALL_DEPT_FOLDER = F('2027 ALL DEPT (all departments)', process.env.CRM_DRIVE_FOLDER || '1PEx6rPZ4Zb48G53EaTN9SdxsYD9XttKh');
 const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
 
 // ───────── store ─────────
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {} });
+const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [] });
 let db;
 try { db = { ...empty(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { db = empty(); }
 let timer;
@@ -67,7 +66,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt };
 const userById = (id) => db.users.find((u) => u.id === id);
 
 function addUser({ name, email, phone, role = 'employee', departments = [], password }) {
@@ -81,6 +80,20 @@ function addUser({ name, email, phone, role = 'employee', departments = [], pass
   save();
   return u;
 }
+
+// ───────── who handles a project ─────────
+const letters = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+function nameKeys(u) {
+  if (u.sheetName) return String(u.sheetName).split(/[,/&]| and /i).map(letters).filter(Boolean);
+  const w = String(u.name || '').trim().split(/\s+/).filter(Boolean);
+  return [...new Set([letters(u.name), letters(w[0]), w[1] ? letters(w[0]) + letters(w[1]).charAt(0) : ''].filter(Boolean))];
+}
+function handlers(p, re) {
+  const k = Object.keys(p.fields || {}).find((f) => re.test(f));
+  return k ? String(p.fields[k]).split(/[,/&]| and /i).map((x) => x.trim()).filter((x) => letters(x)) : [];
+}
+const handledBy = (p, re, u) => { const keys = nameKeys(u); return handlers(p, re).some((h) => keys.includes(letters(h))); };
+const num = (v) => Number(String(v || '').replace(/[^\d.]/g, '')) || 0;
 
 // ───────── rules ─────────
 // Done by the completion time = 5. Late: within a day 4, within 3 days 3, within a week 2, later 1.
@@ -170,8 +183,9 @@ function parseTab(rows) {
   for (const r of rows.slice(1)) {
     const name = String(r[0] || '').trim();
     if (!name) continue;
-    if (/PROJECTS/i.test(name) && r.slice(1).every((c) => !String(c || '').trim())) { section = name.replace(/GOVIANU/i, '').trim(); continue; }
-    const get = (i) => (i >= 0 ? String(r[i] || '').trim() : '');
+    const isUrl = /^https?:/i.test(String(r[1] || ''));
+    if ((/PROJECTS\s*$/i.test(name) && r.slice(1).every((c) => !String(c || '').trim())) || (/^ONLY\b|HANDOVER/i.test(name) && !isUrl)) { section = name.replace(/GOVIANU/i, '').trim(); continue; }
+    const get = (i) => (i >= 0 ? String(r[i] || '').trim().replace(/^[.\-]+$/, '') : '');
     const fields = {};
     for (const f of fieldCols) if (get(f.i)) fields[f.h] = get(f.i);
     projects.push({
@@ -255,6 +269,59 @@ router.post('/api/login', h((req, res) => {
   save();
   res.cookie(COOKIE, jwt.sign({ uid: u.id, dept }, SECRET, { expiresIn: '12h' }), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 12 * 3600_000, path: '/' });
   return { ok: true };
+}));
+
+// Sign-up / forgot password. The code is emailed to HR, who checks the person works at Govianu and passes it on.
+let mailer = async (to, subject, text) => require('./mail').sendMail(to, subject, text);
+const mask = (e) => e.replace(/^(.{2}).*(@.*)$/, '$1•••$2');
+const codeTries = new Map();
+router.post('/api/code', h(async (req) => {
+  const kind = req.body.kind === 'reset' ? 'reset' : 'join';
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw err(400, 'Enter your own email address');
+  const key = (req.ip || '') + '|' + email, t = codeTries.get(key) || { n: 0, at: now() };
+  if (now() - t.at > 3600_000) { t.n = 0; t.at = now(); }
+  if (++t.n > 3) throw err(429, 'Too many codes asked for. Try again in an hour, or call HR.');
+  codeTries.set(key, t);
+  const user = db.users.find((u) => u.email === email);
+  let c;
+  if (kind === 'join') {
+    const name = String(req.body.name || '').trim().replace(/\s+/g, ' '), dept = String(req.body.dept || ''), phone = String(req.body.phone || '').trim();
+    if (name.length < 2) throw err(400, 'Enter your full name');
+    if (!DEPT[dept]) throw err(400, 'Choose your department');
+    if (user) throw err(400, 'You already have an account. Log in, or use "Forgot password".');
+    c = { kind, email, name, phone, dept };
+  } else {
+    if (!user || user.active === false) throw err(400, 'No active account with this email. Create your account, or ask HR.');
+    c = { kind, email, name: user.name, dept: (user.departments || [])[0] || '' };
+  }
+  db.codes = (db.codes || []).filter((x) => x.exp > now() && !(x.email === email && x.kind === kind));
+  Object.assign(c, { id: uid(), code: String(crypto.randomInt(100000, 1000000)), exp: now() + CODE_HOURS * 3600_000, tries: 0, at: now() });
+  db.codes.push(c); save();
+  const dn = DEPT[c.dept]?.name || '—';
+  await mailer(HR_EMAIL, `Govianu CRM ${kind === 'join' ? 'sign-up' : 'password reset'} code for ${c.name} (${dn}): ${c.code}`,
+    (kind === 'join' ? `${c.name} wants to join the Govianu CRM.\n\nEmail: ${email}\nPhone: ${c.phone || '—'}\nDepartment: ${dn}\n\n` : `${c.name} (${email}) asked to reset their Govianu CRM password.\n\n`) +
+    `If this person works with Govianu, give them this code: ${c.code}\nIt works for ${CODE_HOURS} hours. If you do not know them, ignore this email.\n\nThe code is also shown to HR in the CRM under Approvals.`)
+    .catch((e) => { console.error('[crm] code mail:', e.message); });
+  return { ok: true, sentTo: mask(HR_EMAIL), hours: CODE_HOURS };
+}));
+router.post('/api/code/verify', h((req, res) => {
+  const kind = req.body.kind === 'reset' ? 'reset' : 'join';
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const c = (db.codes || []).find((x) => x.email === email && x.kind === kind && x.exp > now());
+  if (!c) throw err(400, 'No valid code for this email – ask for a new one');
+  if (c.tries >= 5) { db.codes = db.codes.filter((x) => x !== c); save(); throw err(400, 'Too many wrong codes – ask for a new one'); }
+  if (String(req.body.code || '').trim() !== c.code) { c.tries++; save(); throw err(400, 'Wrong code'); }
+  const pw = String(req.body.password || '');
+  if (pw.length < 8) throw err(400, 'Choose a password of at least 8 characters');
+  let u;
+  if (kind === 'join') u = addUser({ name: c.name, email, phone: c.phone, departments: [c.dept], password: pw });
+  else { u = db.users.find((x) => x.email === email); if (!u) throw err(400, 'Account not found'); u.pw = hashPw(pw); }
+  db.codes = db.codes.filter((x) => x !== c);
+  u.lastLoginAt = now(); save();
+  const dept = isManager(u) && !(u.departments || []).length ? 'all' : (u.departments || [])[0] || 'all';
+  res.cookie(COOKIE, jwt.sign({ uid: u.id, dept }, SECRET, { expiresIn: '12h' }), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 12 * 3600_000, path: '/' });
+  return { ok: true, dept };
 }));
 router.post('/api/logout', (req, res) => { res.clearCookie(COOKIE, { path: '/' }); res.json({ ok: true }); });
 
@@ -375,6 +442,7 @@ router.post('/api/dpr', h((req) => {
   for (const p of projects) p.updates = (p.updates || []).filter((u) => u.dprId !== r.id);
   for (const i of r.items) {
     const p = projects.find((x) => x.id === i.projectId);
+    if (p && DEPT[dept].own && !req.mgr && !handledBy(p, DEPT[dept].own, req.u)) continue;
     if (p) p.updates.push({ id: uid(), date: d, at: now(), text: i.text, by: req.u.name, source: 'dpr', dprId: r.id });
   }
   save();
@@ -387,9 +455,20 @@ router.get('/api/dept/:key', h(async (req) => {
   if (!DEPT[key]) throw err(404, 'Unknown department');
   if (!req.mgr && req.dept !== key && !(req.u.departments || []).includes(key)) throw err(403, 'Not your department');
   const d = db.depts[key] || { projects: [] };
+  const own = DEPT[key].own;
+  let projects = d.projects;
+  let mine = null, byPerson = null;
+  const stats = (list) => ({ projects: list.length, potentials: list.reduce((s, p) => s + num(p.fields?.['Daily New Potentials']), 0), visits: list.reduce((s, p) => s + num(p.fields?.['Total Visits']), 0), meetings: list.reduce((s, p) => s + num(p.fields?.['Total Meetings']), 0) });
+  if (own && !req.mgr) { projects = projects.filter((p) => handledBy(p, own, req.u)); mine = stats(projects); }
+  if (own && req.mgr) {
+    const m = new Map();
+    for (const p of projects) for (const n of handlers(p, own)) { const k = letters(n); if (!m.has(k)) m.set(k, { name: n, list: [] }); m.get(k).list.push(p); }
+    const users = db.users.filter((u) => u.active !== false && (u.departments || []).includes(key));
+    byPerson = [...m.values()].map((x) => ({ name: x.name, account: users.find((u) => nameKeys(u).includes(letters(x.name)))?.name || '', ...stats(x.list) })).sort((a, b) => b.projects - a.projects);
+  }
   const members = db.users.filter((u) => (u.departments || []).includes(key) && u.active !== false).map((u) => ({ name: u.name, role: u.role }));
   const drive = { folders: DEPT[key].drive || [], all: ALL_DEPT_FOLDER, sheet: `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`, tab: DEPT[key].tab, files: await driveFiles(key) };
-  return { key, name: DEPT[key].name, importedAt: d.importedAt || null, members, drive, projects: d.projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
+  return { key, name: DEPT[key].name, own: Boolean(own), mine, byPerson, importedAt: d.importedAt || null, members, drive, projects: projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
 }));
 
 // Leave and comp-off
@@ -446,6 +525,10 @@ router.get('/api/overview', mgr, h((req) => {
   return { date: d, rows, pendingLeaves: db.leaves.filter((l) => l.status === 'pending').length, pendingCompoffs: db.compoffs.filter((c) => c.status === 'pending').length };
 }));
 
+// HR / admin: sign-up and reset codes waiting to be passed on
+router.get('/api/codes', mgr, h(() => ({ codes: (db.codes || []).filter((c) => c.exp > now()).map((c) => ({ id: c.id, kind: c.kind, name: c.name, email: c.email, phone: c.phone || '', dept: DEPT[c.dept]?.name || '', code: c.code, at: c.at, exp: c.exp })) })));
+router.delete('/api/codes/:id', mgr, h((req) => { db.codes = (db.codes || []).filter((c) => c.id !== req.params.id); save(); }));
+
 // HR / admin: employees
 router.get('/api/users', mgr, h(() => ({ users: db.users.map((u) => ({ ...pub(u), lastLoginAt: u.lastLoginAt || null })) })));
 router.post('/api/users', mgr, h((req) => {
@@ -457,6 +540,7 @@ router.patch('/api/users/:id', mgr, h((req) => {
   if (!u) throw err(404, 'Not found');
   if ((u.role === 'admin' || req.body.role === 'admin') && req.u.role !== 'admin') throw err(403, 'Only an admin can change an admin');
   if (req.body.name) u.name = String(req.body.name);
+  if (req.body.sheetName !== undefined) u.sheetName = String(req.body.sheetName).trim();
   if (req.body.phone !== undefined) u.phone = String(req.body.phone);
   if (req.body.role && ['employee', 'hr', 'admin'].includes(req.body.role)) u.role = req.body.role;
   if (Array.isArray(req.body.departments)) u.departments = req.body.departments.filter((d) => DEPT[d]);
@@ -467,4 +551,4 @@ router.patch('/api/users/:id', mgr, h((req) => {
 }));
 router.post('/api/import', mgr, h(() => importFromSheet()));
 
-module.exports = { router, setDriveLister: (fn) => { driveLister = fn; }, addUser, importTab, importFromSheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };
+module.exports = { router, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importFromSheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };

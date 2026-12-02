@@ -72,6 +72,14 @@ th{font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .cal .p{background:var(--ok-soft)}.cal .l{background:var(--warn-soft)}.cal .a{background:var(--bad-soft)}
 .empty{color:var(--muted);padding:1rem;text-align:center}
 .hidden{display:none!important}
+.lh{font-size:1.15rem;margin:.6rem 0 .2rem}
+.alt{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-top:.9rem}
+.linkbtn{background:none;border:0;padding:.2rem 0;color:var(--brand);font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.ok-note{background:var(--ok-soft);color:var(--ok);padding:.6rem .75rem;border-radius:10px;font-size:.9rem;font-weight:600}
+.mystats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.5rem;margin-top:.8rem}
+.mystats div{background:var(--bg);border-radius:12px;padding:.55rem .7rem}.mystats b{display:block;font-size:1.3rem}
+.byp td,.byp th{font-size:.86rem;padding:.4rem .45rem}
+.byp tr[data-who]{cursor:pointer}.byp tr[data-who]:hover td,.byp tr.sel td{background:var(--brand-soft)}
 /* department board */
 .dhead{margin-bottom:1rem}
 .dtitle{display:flex;gap:1rem;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
@@ -94,7 +102,7 @@ th{font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .pc{display:flex;flex-direction:column;gap:.35rem;text-align:left;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:14px;padding:.8rem .9rem;cursor:pointer;min-height:150px}
 .pc:hover,.pc:focus-visible{border-color:var(--brand);outline:none;box-shadow:0 2px 10px rgba(0,0,0,.06)}
 .pc.st-ongoing{border-left-color:var(--ok)}.pc.st-finishing{border-left-color:var(--warn)}.pc.st-onboarding,.pc.st-people{border-left-color:var(--brand)}
-.pc.st-completed{border-left-color:var(--muted)}
+.pc.st-completed{border-left-color:var(--muted)}.pc.st-upcoming{border-left-color:var(--brand)}.pc.st-handover{border-left-color:var(--warn)}
 .pc-top{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
 .pc-top .rev{margin-left:auto;font-weight:800;font-size:.9rem}
 .pill.done{background:var(--line);color:var(--muted)}
@@ -142,26 +150,68 @@ function stars(n){ return n ? '<span class="stars" title="Rating ' + n + ' of 5"
 function hrs(a){ return a && a.in && a.out ? ((a.out - a.in) / 3600000).toFixed(1) + " h" : ""; }
 
 /* ───────── login ───────── */
-function login(){
+function login(mode){
+  mode = mode || "login";
   api("/departments").then(function(d){
-    app.innerHTML = '<div class="login"><div class="card"><div class="logo" style="font-size:1.4rem">Govianu <span>CRM</span></div><p class="meta">Employee login. Choose the department you are working in today.</p>' +
-      '<form id="lf"><label for="le">Email</label><input id="le" type="email" autocomplete="username" required>' +
+    var depts = d.departments.map(function(x){ return '<option value="' + x.key + '">' + esc(x.name) + "</option>"; }).join("");
+    var last = ""; try { last = localStorage.getItem("crm_dept") || ""; } catch (e) {}
+    var body;
+    if (mode === "login") body =
+      '<p class="meta">Log in with <b>your own email</b> and choose the department you are working in today.</p>' +
+      '<form id="lf"><label for="le">Your email</label><input id="le" type="email" autocomplete="username" required>' +
       '<label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>' +
-      '<label for="ld">Department</label><select id="ld">' + d.departments.map(function(x){ return '<option value="' + x.key + '">' + esc(x.name) + "</option>"; }).join("") + '<option value="all">All departments (HR / admin)</option></select>' +
-      '<p class="err" id="lerr">' + (d.setup ? "No employees yet: create the first admin with scripts/crm-user.js on the server." : "") + '</p><button class="btn" style="width:100%;justify-content:center">Log in</button></form>' +
-      '<p class="meta" style="margin-top:.8rem">Forgot your password? Ask HR to reset it.</p></div></div>';
-    try { var last = localStorage.getItem("crm_dept"); if (last) document.getElementById("ld").value = last; } catch (e) {}
-    document.getElementById("lf").onsubmit = function(ev){
+      '<label for="ld">Department</label><select id="ld">' + depts + '<option value="all">All departments (HR / admin)</option></select>' +
+      '<p class="err" id="lerr"></p><button class="btn" style="width:100%;justify-content:center">Log in</button></form>' +
+      '<div class="alt"><button class="linkbtn" data-mode="join">New employee? Create your account</button><button class="linkbtn" data-mode="reset">Forgot password?</button></div>';
+    else body =
+      '<p class="meta">' + (mode === "join" ? "Create your account with your own name and email. We send a one-time code to HR – ask HR for it, then set your password." : "We send a one-time code to HR – ask HR for it, then choose a new password.") + "</p>" +
+      '<form id="cf">' + (mode === "join" ? '<label for="cn">Full name</label><input id="cn" autocomplete="name" required minlength="2">' : "") +
+      '<label for="ce">Your email</label><input id="ce" type="email" autocomplete="email" required>' +
+      (mode === "join" ? '<label for="cph">Phone</label><input id="cph" type="tel" autocomplete="tel"><label for="cd">Department</label><select id="cd">' + depts + "</select>" : "") +
+      '<p class="err" id="cerr"></p><button class="btn" style="width:100%;justify-content:center">Send code to HR</button></form>' +
+      '<form id="vf" class="hidden"><p class="ok-note" id="vnote"></p><label for="vc">Code from HR</label><input id="vc" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>' +
+      '<label for="vp">' + (mode === "join" ? "Choose a password" : "New password") + '</label><input id="vp" type="password" autocomplete="new-password" minlength="8" required>' +
+      '<label for="vp2">Type it again</label><input id="vp2" type="password" autocomplete="new-password" minlength="8" required>' +
+      '<p class="err" id="verr"></p><button class="btn" style="width:100%;justify-content:center">' + (mode === "join" ? "Create my account" : "Save new password") + "</button></form>" +
+      '<div class="alt"><button class="linkbtn" data-mode="login">← Back to log in</button></div>';
+    app.innerHTML = '<div class="login"><div class="card"><div class="logo" style="font-size:1.4rem">Govianu <span>CRM</span></div><h1 class="lh">' + (mode === "join" ? "Create your account" : mode === "reset" ? "Reset your password" : "Employee login") + "</h1>" + body + "</div></div>";
+    app.querySelectorAll("[data-mode]").forEach(function(b){ b.onclick = function(){ login(b.dataset.mode); }; });
+    if (mode === "login") {
+      if (last) document.getElementById("ld").value = last;
+      document.getElementById("lf").onsubmit = function(ev){
+        ev.preventDefault();
+        var dept = document.getElementById("ld").value;
+        api("/login", {method: "POST", body: {email: document.getElementById("le").value, password: document.getElementById("lp").value, dept: dept}})
+          .then(function(){ try { localStorage.setItem("crm_dept", dept); } catch (e) {} start(); })
+          .catch(function(e){ document.getElementById("lerr").textContent = e.message; });
+      };
+      return;
+    }
+    if (mode === "join" && last && last !== "all") document.getElementById("cd").value = last;
+    var email = "";
+    document.getElementById("cf").onsubmit = function(ev){
       ev.preventDefault();
-      var dept = document.getElementById("ld").value;
-      api("/login", {method: "POST", body: {email: document.getElementById("le").value, password: document.getElementById("lp").value, dept: dept}})
-        .then(function(){ try { localStorage.setItem("crm_dept", dept); } catch (e) {} start(); })
-        .catch(function(e){ document.getElementById("lerr").textContent = e.message; });
+      email = document.getElementById("ce").value;
+      var b = {kind: mode, email: email};
+      if (mode === "join") { b.name = document.getElementById("cn").value; b.phone = document.getElementById("cph").value; b.dept = document.getElementById("cd").value; }
+      var btn = ev.target.querySelector("button"); btn.disabled = true;
+      api("/code", {method: "POST", body: b}).then(function(r){
+        document.getElementById("cf").classList.add("hidden");
+        document.getElementById("vf").classList.remove("hidden");
+        document.getElementById("vnote").textContent = "Code sent to HR (" + r.sentTo + "). Ask HR for the 6-digit code – it works for " + r.hours + " hours.";
+        document.getElementById("vc").focus();
+      }).catch(function(e){ btn.disabled = false; document.getElementById("cerr").textContent = e.message; });
+    };
+    document.getElementById("vf").onsubmit = function(ev){
+      ev.preventDefault();
+      var p = document.getElementById("vp").value;
+      if (p !== document.getElementById("vp2").value) { document.getElementById("verr").textContent = "The two passwords are not the same"; return; }
+      api("/code/verify", {method: "POST", body: {kind: mode, email: email, code: document.getElementById("vc").value, password: p}})
+        .then(function(r){ try { localStorage.setItem("crm_dept", r.dept); } catch (e) {} toast(mode === "join" ? "Welcome to Govianu CRM" : "Password saved"); start(); })
+        .catch(function(e){ document.getElementById("verr").textContent = e.message; });
     };
   });
 }
-
-/* ───────── shell ───────── */
 function start(){ api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "team" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
 function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["leave", "Leave & comp-off"], ["attendance", "My attendance"]];
@@ -234,15 +284,17 @@ function wireTasks(again){
 var STATUS = [
   {k: "ongoing", label: "Ongoing", re: /ongoing|under\s*constr|^uc$|progress|running|active/i, cls: "ok"},
   {k: "finishing", label: "Finishing", re: /finish/i, cls: "warn"},
-  {k: "onboarding", label: "Onboarding", re: /on\s*board|upcoming|pipeline|potential|new/i, cls: ""},
+  {k: "onboarding", label: "Onboarding", re: /on\s*board|pipeline|potential/i, cls: ""},
+  {k: "upcoming", label: "Upcoming", re: /upcoming/i, cls: ""},
+  {k: "handover", label: "Handover (govt works)", re: /handover/i, cls: "warn"},
   {k: "other", label: "Other", re: /^$/, cls: ""},
   {k: "completed", label: "Completed", re: /complete|done|closed|handed/i, cls: "done"},
   {k: "people", label: "People & tasks", re: /task log/i, cls: ""}
 ];
 function statusOf(p){
-  var s = p.section || "";
-  for (var i = 0; i < STATUS.length; i++) if (STATUS[i].k !== "other" && STATUS[i].re.test(s)) return STATUS[i];
-  return STATUS[3];
+  var s = p.section || "", other;
+  for (var i = 0; i < STATUS.length; i++) { if (STATUS[i].k === "other") { other = STATUS[i]; continue; } if (STATUS[i].re.test(s)) return STATUS[i]; }
+  return other;
 }
 // "GOVIANU BOUGAINVILLA" -> "Govianu Bougainvilla"; keeps codes like GCHIK, GGG, GJA
 function tidy(name){
@@ -250,6 +302,13 @@ function tidy(name){
     if (w === w.toUpperCase() && (!/[AEIOU]/.test(w) || /^G[^AEIOURL]/.test(w) || (w.length <= 3 && w.charAt(0) === "G"))) return w;
     return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
   });
+}
+function letters(x){ return String(x || "").toLowerCase().replace(/[^a-z]/g, ""); }
+function byPersonHtml(d){
+  if (!d.byPerson || !d.byPerson.length) return "";
+  return '<div class="tw" style="margin-top:.8rem"><table class="byp"><thead><tr><th>Handled by (sheet)</th><th>CRM account</th><th>Projects</th><th>Potentials</th><th>Visits</th><th>Meetings</th></tr></thead><tbody>' +
+    d.byPerson.map(function(x){ var k = letters(x.name); return '<tr data-who="' + k + '"' + (S.deptWho === k ? ' class="sel"' : "") + "><td><b>" + esc(x.name.trim()) + "</b></td><td>" + (x.account ? esc(x.account) : '<span class="meta">no account yet</span>') + "</td><td>" + x.projects + "</td><td>" + x.potentials + "</td><td>" + x.visits + "</td><td>" + x.meetings + "</td></tr>"; }).join("") +
+    '</tbody></table></div><p class="meta" style="margin:.3rem 0 0">Tap a person to see only their projects' + (S.deptWho ? ' · <button class="linkbtn" data-who="">show everyone</button>' : "") + ".</p>";
 }
 function lastDate(p){ return (p.updates[0] && p.updates[0].date) || ""; }
 function owner(p){ var f = p.fields || {}; return f["Employee: Handled"] || f.Team || f["Assigned to"] || ""; }
@@ -269,24 +328,28 @@ function dept(){
     V().innerHTML =
       '<div class="dhead card"><div class="dtitle"><div><h2>' + esc(d.name) + '</h2><p class="meta">' + STATUS.filter(function(s){ return count[s.k] && s.k !== "people"; }).map(function(s){ return count[s.k] + " " + s.label.toLowerCase(); }).join(" · ") + " · " + fresh + " updated this week · team: " + (d.members.map(function(x){ return esc(x.name); }).join(", ") || "—") + "</p></div>" +
         (choices.length > 1 ? '<div class="dsel"><label for="dk">Department</label><select id="dk">' + choices.map(function(c){ return '<option value="' + c.key + '"' + (c.key === key ? " selected" : "") + ">" + esc(c.name) + "</option>"; }).join("") + "</select></div>" : "") + "</div>" +
-        '<p class="hint"><b>New here?</b> Start with the ongoing projects and tap a card to read its whole history. Your DPR on “My day” adds new updates here for the team.</p>' +
+        (d.mine ? '<div class="mystats"><div><span class="meta">Your projects</span><b>' + d.mine.projects + '</b></div><div><span class="meta">New potentials</span><b>' + d.mine.potentials + '</b></div><div><span class="meta">Site visits</span><b>' + d.mine.visits + '</b></div><div><span class="meta">Meetings</span><b>' + d.mine.meetings + "</b></div></div>" : "") +
+        (d.own && !d.mine ? byPersonHtml(d) : "") +
+        (d.mine ? '<p class="hint"><b>Only your work is shown here</b> – the projects with your name under “Employee: Handled” in the sales sheet.' + (d.mine.projects ? " Tap a card to read its whole history; your DPR adds new updates." : " None have your name yet: ask HR to assign you projects, or to set your “name in the sheet” if it is written differently.") + "</p>"
+          : '<p class="hint"><b>New here?</b> Start with the ongoing projects and tap a card to read its whole history. Your DPR on “My day” adds new updates here for the team.</p>') +
         '<div class="dtools"><div class="chips" role="tablist">' + chips.map(function(c){ return '<button role="tab" data-f="' + c.k + '" aria-selected="' + ((S.deptF || "all") === c.k) + '">' + esc(c.label) + " <span>" + c.n + "</span></button>"; }).join("") + "</div>" +
         '<div class="dsearch"><input id="dq" type="search" aria-label="Search projects" value="' + esc(S.q || "") + '" placeholder="Search projects and updates…"><select id="ds" aria-label="Sort"><option value="recent">Latest activity</option><option value="name">Name A–Z</option><option value="rev">Revenue</option></select></div></div></div>' +
       '<div class="board"><div id="pb"></div><aside>' + activityHtml(d) + driveHtml(d) + "</aside></div>" +
       '<dialog id="pd" class="pd" aria-label="Project details"></dialog>';
     document.getElementById("ds").value = S.deptSort || "recent";
     board();
-    var dk = document.getElementById("dk"); if (dk) dk.onchange = function(){ S.deptKey = dk.value; S.deptF = "all"; dept(); };
+    var dk = document.getElementById("dk"); if (dk) dk.onchange = function(){ S.deptKey = dk.value; S.deptF = "all"; S.deptWho = ""; dept(); };
     var t, dq = document.getElementById("dq"); dq.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ S.q = dq.value; board(); }, 200); };
     document.getElementById("ds").onchange = function(e){ S.deptSort = e.target.value; board(); };
     V().querySelectorAll("[data-f]").forEach(function(b){ b.onclick = function(){ S.deptF = b.dataset.f; V().querySelectorAll("[data-f]").forEach(function(x){ x.setAttribute("aria-selected", x === b); }); board(); }; });
-    V().onclick = function(e){ var c = e.target.closest("[data-p]"); if (c) openProject(c.dataset.p); var more = e.target.closest("[data-more]"); if (more){ S.deptF = more.dataset.more; V().querySelectorAll("[data-f]").forEach(function(x){ x.setAttribute("aria-selected", x.dataset.f === S.deptF); }); board(); window.scrollTo({top: 0, behavior: "smooth"}); } };
+    V().onclick = function(e){ var w = e.target.closest("[data-who]"); if (w){ S.deptWho = S.deptWho === w.dataset.who ? "" : w.dataset.who; dept(); return; } var c = e.target.closest("[data-p]"); if (c) openProject(c.dataset.p); var more = e.target.closest("[data-more]"); if (more){ S.deptF = more.dataset.more; V().querySelectorAll("[data-f]").forEach(function(x){ x.setAttribute("aria-selected", x.dataset.f === S.deptF); }); board(); window.scrollTo({top: 0, behavior: "smooth"}); } };
   }).catch(fail);
 }
 // the cards, grouped by status (or only one status when a filter is chosen)
 function board(){
   var d = S.dd, f = S.deptF || "all", q = (S.q || "").toLowerCase(), sort = S.deptSort || "recent";
-  var list = d.projects.filter(function(p){ return (f === "all" || p.st.k === f) && (!q || (p.name + " " + p.details + " " + JSON.stringify(p.fields) + " " + p.updates.map(function(u){ return u.text; }).join(" ")).toLowerCase().indexOf(q) > -1); });
+  var who = S.deptWho || "";
+  var list = d.projects.filter(function(p){ return (f === "all" || p.st.k === f) && (!who || letters(owner(p)).indexOf(who) > -1 && owner(p).split(/[,\/&]/).some(function(n){ return letters(n) === who; })) && (!q || (p.name + " " + p.details + " " + JSON.stringify(p.fields) + " " + p.updates.map(function(u){ return u.text; }).join(" ")).toLowerCase().indexOf(q) > -1); });
   list.sort(sort === "name" ? function(a, b){ return a.title.localeCompare(b.title); } : sort === "rev" ? function(a, b){ return (parseFloat(b.revenue) || 0) - (parseFloat(a.revenue) || 0); } : function(a, b){ return lastDate(b).localeCompare(lastDate(a)) || a.title.localeCompare(b.title); });
   var html = STATUS.map(function(s){
     var g = list.filter(function(p){ return p.st.k === s.k; });
@@ -390,14 +453,17 @@ function team(){
   }).catch(fail);
 }
 function approvals(){
-  api("/leaves?all=1").then(function(d){
+  Promise.all([api("/leaves?all=1"), api("/codes")]).then(function(r){ var d = r[0], codes = r[1].codes;
     var pend = d.leaves.filter(function(l){ return l.status === "pending"; }), pc = d.compoffs.filter(function(c){ return c.status === "pending"; });
     var act = function(id){ return '<button class="btn ok sm" data-ap="' + id + '">Approve</button> <button class="btn bad sm" data-rj="' + id + '">Reject</button>'; };
-    V().innerHTML = '<div class="card"><h2>Leave requests waiting</h2><div class="tw"><table><thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Reason</th><th></th></tr></thead><tbody>' +
+    V().innerHTML = '<div class="card" style="margin-bottom:1rem"><h2>Sign-up and password codes</h2><p class="meta">Also emailed to HR. Give the code only to people you know work at Govianu – by phone or in person.</p><div class="tw"><table><thead><tr><th>Person</th><th>For</th><th>Department</th><th>Code</th><th>Asked</th><th></th></tr></thead><tbody>' +
+      (codes.map(function(c){ return "<tr><td><b>" + esc(c.name) + '</b><div class="meta">' + esc(c.email) + (c.phone ? " · " + esc(c.phone) : "") + "</div></td><td>" + (c.kind === "join" ? "New account" : "Password reset") + "</td><td>" + esc(c.dept) + '</td><td><b style="font-size:1.1rem;letter-spacing:.12em">' + esc(c.code) + '</b></td><td class="meta">' + when(c.at) + '</td><td><button class="btn bad sm" data-xc="' + c.id + '">Cancel</button></td></tr>'; }).join("") || '<tr><td colspan=6 class="empty">No codes waiting</td></tr>') + "</tbody></table></div></div>" +
+      '<div class="card"><h2>Leave requests waiting</h2><div class="tw"><table><thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Reason</th><th></th></tr></thead><tbody>' +
       (pend.map(function(l){ return "<tr><td><b>" + esc(l.userName) + "</b></td><td>" + esc(l.type) + "</td><td>" + dmy(l.from) + (l.to !== l.from ? " – " + dmy(l.to) : "") + "</td><td>" + esc(l.reason) + "</td><td>" + act(l.id) + "</td></tr>"; }).join("") || '<tr><td colspan=5 class="empty">Nothing waiting</td></tr>') + "</tbody></table></div></div>" +
       '<div class="card" style="margin-top:1rem"><h2>Comp-off claims waiting</h2><div class="tw"><table><thead><tr><th>Employee</th><th>Date worked</th><th>Hours</th><th>Work</th><th></th></tr></thead><tbody>' +
       (pc.map(function(c){ return "<tr><td><b>" + esc(c.userName) + "</b></td><td>" + dmy(c.date) + "</td><td>" + c.hours + " h (" + c.days + " day)</td><td>" + esc(c.reason) + "</td><td>" + act(c.id) + "</td></tr>"; }).join("") || '<tr><td colspan=5 class="empty">Nothing waiting</td></tr>') + "</tbody></table></div></div>" +
       '<div class="card" style="margin-top:1rem"><h2>Decided</h2><div class="tw"><table><tbody>' + d.leaves.concat(d.compoffs).filter(function(x){ return x.status !== "pending"; }).slice(0, 30).map(function(x){ return "<tr><td>" + esc(x.userName) + "</td><td>" + (x.type ? esc(x.type) + " leave " + dmy(x.from) : "comp-off " + dmy(x.date)) + '</td><td><span class="pill ' + (x.status === "approved" ? "ok" : "bad") + '">' + x.status + '</span></td><td class="meta">' + esc(x.decidedBy || "") + "</td></tr>"; }).join("") + "</tbody></table></div></div>";
+    V().querySelectorAll("[data-xc]").forEach(function(b){ b.onclick = function(){ api("/codes/" + b.dataset.xc, {method: "DELETE"}).then(approvals).catch(fail); }; });
     V().querySelectorAll("[data-ap],[data-rj]").forEach(function(b){ b.onclick = function(){ api("/leaves/" + (b.dataset.ap || b.dataset.rj), {method: "PATCH", body: {status: b.dataset.ap ? "approved" : "rejected"}}).then(function(){ toast("Saved"); approvals(); }).catch(fail); }; });
   }).catch(fail);
 }
@@ -428,14 +494,14 @@ function people(){
     var dn = function(keys){ return keys.map(function(k){ var x = m.departments.find(function(y){ return y.key === k; }); return x ? x.name : k; }).join(", "); };
     V().innerHTML = '<div class="card"><h2>Add an employee</h2><p class="meta">Give them their email and the first password; they can change it after logging in.</p><form id="uf"><div class="row"><div><label for="un">Name</label><input id="un" required></div><div><label for="ue">Email</label><input id="ue" type="email" required></div><div><label for="uph">Phone</label><input id="uph"></div><div><label for="ur">Role</label><select id="ur"><option value="employee">Employee</option><option value="hr">HR</option>' + (m.me.role === "admin" ? '<option value="admin">Admin</option>' : "") + '</select></div><div><label for="up">First password</label><input id="up" required minlength="6"></div></div><label>Departments</label>' + deptChecks([], "nd") + '<button class="btn" style="margin-top:.6rem">Add employee</button></form></div>' +
       '<div class="card" style="margin-top:1rem"><h2>Employees (' + d.users.length + ')</h2><div class="tw"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Departments</th><th>Last login</th><th></th></tr></thead><tbody>' +
-      d.users.map(function(u){ return "<tr" + (u.active ? "" : ' style="opacity:.5"') + "><td><b>" + esc(u.name) + '</b><div class="meta">' + esc(u.phone) + "</div></td><td>" + esc(u.email) + "</td><td>" + esc(u.role) + "</td><td>" + esc(dn(u.departments)) + '</td><td class="meta">' + when(u.lastLoginAt) + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + u.id + '">Departments</button> <button class="btn ghost sm" data-rp="' + u.id + '">Reset password</button> <button class="btn ghost sm" data-ac="' + u.id + '" data-on="' + !u.active + '">' + (u.active ? "Deactivate" : "Activate") + "</button></td></tr>"; }).join("") + "</tbody></table></div></div><div id='edbox'></div>";
+      d.users.map(function(u){ return "<tr" + (u.active ? "" : ' style="opacity:.5"') + "><td><b>" + esc(u.name) + '</b><div class="meta">' + esc(u.phone) + "</div></td><td>" + esc(u.email) + "</td><td>" + esc(u.role) + "</td><td>" + esc(dn(u.departments)) + (u.sheetName ? '<div class="meta">In sheet: ' + esc(u.sheetName) + "</div>" : "") + '</td><td class="meta">' + when(u.lastLoginAt) + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + u.id + '">Edit</button> <button class="btn ghost sm" data-rp="' + u.id + '">Reset password</button> <button class="btn ghost sm" data-ac="' + u.id + '" data-on="' + !u.active + '">' + (u.active ? "Deactivate" : "Activate") + "</button></td></tr>"; }).join("") + "</tbody></table></div></div><div id='edbox'></div>";
     document.getElementById("uf").onsubmit = function(e){ e.preventDefault(); var deps = Array.prototype.map.call(V().querySelectorAll('input[name="nd"]:checked'), function(c){ return c.value; });
       api("/users", {method: "POST", body: {name: un.value, email: ue.value, phone: uph.value, role: ur.value, password: up.value, departments: deps}}).then(function(){ toast("Employee added"); people(); }).catch(fail); };
     V().querySelectorAll("[data-rp]").forEach(function(b){ b.onclick = function(){ var p = prompt("New password for this employee (at least 6 characters)"); if (p) api("/users/" + b.dataset.rp, {method: "PATCH", body: {password: p}}).then(function(){ toast("Password reset – tell the employee"); }).catch(fail); }; });
     V().querySelectorAll("[data-ac]").forEach(function(b){ b.onclick = function(){ api("/users/" + b.dataset.ac, {method: "PATCH", body: {active: b.dataset.on === "true"}}).then(people).catch(fail); }; });
     V().querySelectorAll("[data-ed]").forEach(function(b){ b.onclick = function(){ var u = d.users.find(function(x){ return x.id === b.dataset.ed; });
-      document.getElementById("edbox").innerHTML = '<div class="card" style="margin-top:1rem"><h2>Departments for ' + esc(u.name) + "</h2>" + deptChecks(u.departments, "ed") + '<button class="btn" id="eds" style="margin-top:.6rem">Save</button></div>';
-      document.getElementById("eds").onclick = function(){ api("/users/" + u.id, {method: "PATCH", body: {departments: Array.prototype.map.call(V().querySelectorAll('input[name="ed"]:checked'), function(c){ return c.value; })}}).then(function(){ toast("Saved"); people(); }).catch(fail); };
+      document.getElementById("edbox").innerHTML = '<div class="card" style="margin-top:1rem"><h2>' + esc(u.name) + "</h2><label>Departments</label>" + deptChecks(u.departments, "ed") + '<label for="esn">Name in the task sheet</label><input id="esn" value="' + esc(u.sheetName || "") + '" placeholder="e.g. Ramya \'R – leave empty if the sheet uses their name"><p class="meta">Sales shows each person only the projects with this name under “Employee: Handled”.</p><button class="btn" id="eds" style="margin-top:.6rem">Save</button></div>';
+      document.getElementById("eds").onclick = function(){ api("/users/" + u.id, {method: "PATCH", body: {sheetName: document.getElementById("esn").value, departments: Array.prototype.map.call(V().querySelectorAll('input[name="ed"]:checked'), function(c){ return c.value; })}}).then(function(){ toast("Saved"); people(); }).catch(fail); };
       document.getElementById("edbox").scrollIntoView({behavior: "smooth"}); }; });
   }).catch(fail);
 }
