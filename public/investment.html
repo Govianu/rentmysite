@@ -41,7 +41,22 @@
   .cta a.sun { background: #F2A91D; color: #14212B; }
   .cta a.line { border: 2px solid #fff; color: #fff; }
   .fine { font-size: .85rem; color: #4D5F57; }
-  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } }
+  .paths-q { margin: 1.4rem 0 .9rem; padding: .9rem 1.1rem; border-radius: 14px; background: #E1F1EA; border: 1.5px solid #0E6B4A; font-weight: 700; text-align: center; }
+  .paths-q small { display: block; font-weight: 500; color: #4D5F57; }
+  .paths { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; position: relative; }
+  .path { border-radius: 16px; padding: 1.1rem; border: 2px solid #D6E2DC; }
+  .path.a { border-color: #F2A91D; background: #FFF7E6; }
+  .path .ans { display: inline-block; font-weight: 800; font-size: .85rem; border-radius: 999px; padding: .15rem .7rem; background: #0E6B4A; color: #fff; }
+  .path.b .ans { background: #E3ECE7; color: #4D5F57; }
+  .path h3 { margin: .6rem 0 .1rem; font-size: 1.1rem; }
+  .path .more { font-size: .9rem; color: #4D5F57; margin: 0 0 .7rem; }
+  .path ol { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; counter-reset: p; }
+  .path li { counter-increment: p; position: relative; padding: .55rem .7rem .55rem 2.4rem; background: #fff; border-radius: 10px; line-height: 1.4; }
+  .path li::before { content: counter(p); position: absolute; left: .6rem; top: .55rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: #0E6B4A; color: #fff; font-size: .75rem; font-weight: 800; display: grid; place-items: center; }
+  .path.b li::before { background: #4D5F57; }
+  .path .pct { font-size: 2rem; font-weight: 800; color: #0E6B4A; line-height: 1.1; margin-top: .8rem; }
+  .path.b .pct { color: #4D5F57; }
+  @media (max-width: 640px) { .two, .paths { grid-template-columns: 1fr; } table.ex td:last-child { white-space: normal; text-align: right; } }
 </style>
 </head>
 <body>
@@ -49,6 +64,36 @@
 <main class="wrap inv">
   <h1>How the investment works</h1>
   <p class="lead">RentMySite is not a listing site where you wait for one tenant. We turn your dormant space into several revenue streams at once, such as parking, courts, hoardings, EV charging and events. We plan, build and run it. You keep the title and earn every month.</p>
+
+  <h2>Two ways to start</h2>
+  <div class="paths-q">Is your site ready, and can you invest in the setup?<small>Site readiness is your part, about ₹2 lakh. The setup depends on the streams, e.g. about ₹20 lakh for a pickleball court.</small></div>
+  <div class="paths">
+    <div class="path a">
+      <span class="ans">Yes</span>
+      <h3>Site ready, you invest</h3>
+      <p class="more">More returns</p>
+      <ol>
+        <li>Get the site ready, about ₹2 lakh</li>
+        <li>Invest in the setup, e.g. about ₹20 lakh for a court</li>
+        <li>We build it, bring brands and operators, and run it</li>
+        <li>You earn every month, and the assets are yours</li>
+      </ol>
+      <div class="pct">50%</div><b>of the site profit, about ₹50,000 a month from one court</b>
+    </div>
+    <div class="path b">
+      <span class="ans">No, I can't invest</span>
+      <h3>We arrange it with our investing partner</h3>
+      <p class="more">Less returns</p>
+      <ol>
+        <li>We do the site readiness</li>
+        <li>Our investing partner funds the setup</li>
+        <li>We build it, bring brands and operators, and run it</li>
+        <li>You sign a 5-year agreement, until the investment is recovered</li>
+      </ol>
+      <div class="pct">25%</div><b>of the site profit, about ₹25,000 a month from one court</b>
+    </div>
+  </div>
+  <p class="fine">Site profit is what the site earns after running costs: staff, power, security and maintenance. Your site and any readiness already there are your part in both plans.</p>
 
   <h2>Step by step</h2>
   <ol class="steps">
@@ -70,23 +115,6 @@
   </div>
   <p>With the site ready, car parking can start right away. Each car needs about 300–500 sq ft, so a 60×40 ft site holds about 6 cars. Then add streams step by step:</p>
   <div class="ladder"><span>Car parking</span><i>→</i><span>Hoarding</span><i>→</i><span>Sports courts</span><i>→</i><span>EV, kiosks, events</span></div>
-
-  <h2>Two plans. You invest according to the plan you choose.</h2>
-  <div class="two">
-    <div class="opt main">
-      <small>Plan 1 · You invest in site readiness and the setup</small>
-      <div class="pct">50%</div>
-      <b>of the site profit, every month</b>
-      <ul><li>The assets are yours</li><li>The biggest share and the fastest returns</li><li>We still plan, build and run it</li></ul>
-    </div>
-    <div class="opt">
-      <small>Plan 2 · Only if you cannot invest at all</small>
-      <div class="pct">25%</div>
-      <b>of the site profit, every month</b>
-      <ul><li>RentMySite does the site readiness and the setup with our investing partner</li><li>You sign a 5-year agreement, the lock-in until the investment is recovered</li><li>During that time we work to bring more business to the site to improve the margins</li></ul>
-    </div>
-  </div>
-  <p>Site profit is what the site earns after running costs: staff, power, security and maintenance.</p>
 
   <h2>Example: one pickleball court</h2>
   <table class="ex">

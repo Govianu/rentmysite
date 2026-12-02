@@ -295,6 +295,21 @@ footer .brand{color:#fff}
 .idea-bar{flex:1;height:6px;border-radius:6px;background:var(--line);overflow:hidden}
 .idea-bar i{display:block;height:100%;background:var(--green);border-radius:6px;transition:width .2s}
 @media (max-width:759px){.idea-slide{min-height:0}.idea-art{min-height:0;grid-auto-flow:column;justify-content:start;gap:.8rem;font-size:2.6rem;padding:.7rem 1rem}.idea-art b{font-size:2.2rem}}
+#invest{padding:0 0 2.5rem}
+.inv-ask{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem 2rem;align-items:center;background:var(--green-soft);border:1px solid color-mix(in srgb,var(--green) 22%,transparent);border-radius:18px;padding:1.4rem 1.6rem}
+.inv-ask .kicker{background:var(--card)}
+.inv-ask h2{font-size:clamp(1.25rem,2.2vw,1.6rem);line-height:1.25;margin:.6rem 0 .8rem;letter-spacing:-.01em}
+.inv-ask .fine{margin:.7rem 0 0}
+.inv-toggle{display:inline-flex;border:1.5px solid var(--green);border-radius:12px;overflow:hidden;background:var(--card)}
+.inv-toggle button{font:inherit;font-weight:700;border:0;background:transparent;color:var(--green);padding:.6rem 1.3rem;min-height:46px;cursor:pointer}
+.inv-toggle button[aria-pressed="true"]{background:var(--green);color:#fff}
+.inv-res{border-radius:14px;padding:1rem 1.1rem;line-height:1.45;background:var(--card);border:1.5px solid var(--line)}
+.inv-res.yes{background:var(--sun-soft);border-color:var(--sun)}
+.inv-res b{display:block;font-size:clamp(1.3rem,2.4vw,1.65rem);line-height:1.15;margin-bottom:.3rem}
+.inv-res p{margin:0;color:var(--muted)}
+.inv-more{display:inline-block;margin-top:.7rem;font-weight:700;text-decoration:none}
+.inv-more:hover{text-decoration:underline}
+@media (max-width:859px){.inv-ask{grid-template-columns:1fr;padding:1.2rem}}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
@@ -358,6 +373,35 @@ footer .brand{color:#fff}
       <div><b>7</b><span>cities: India, Orlando, Dubai</span></div>
     </div>
   </div>
+</section>
+
+<section id="invest" aria-labelledby="invest-h">
+  <div class="wrap">
+    <div class="inv-ask">
+      <div>
+        <span class="kicker">How the investment works</span>
+        <h2 id="invest-h">Is your site ready, and can you invest in the setup?</h2>
+        <div class="inv-toggle" role="group" aria-label="Your answer"><button type="button" data-inv="yes" aria-pressed="true">Yes</button><button type="button" data-inv="no" aria-pressed="false">Not right now</button></div>
+        <p class="fine">Site readiness is the owner's part, about ₹2 lakh: a washroom, power, a clean site, basic concreting and a gate.</p>
+      </div>
+      <div>
+        <div class="inv-res yes" id="invRes" aria-live="polite"></div>
+        <a class="inv-more" href="/investment.html">How the investment works →</a>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var res = document.getElementById('invRes'), box = document.querySelector('.inv-toggle');
+    var OUT = {
+      yes: '<b>50% of the site profit, every month</b><p>You get the site ready and invest in the setup, for example about ₹20 lakh for a pickleball court: about ₹50,000 a month to you, money back in about 3½ years. The assets are yours.</p>',
+      no: '<b>25% of the site profit, every month</b><p>We do the site readiness and our investing partner funds the setup, for example about ₹25,000 a month from one court. A 5-year agreement, until their investment is recovered.</p>'
+    };
+    function show(v) { res.innerHTML = OUT[v]; res.className = 'inv-res' + (v === 'yes' ? ' yes' : ''); box.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.inv === v)); }); }
+    box.addEventListener('click', function (e) { var b = e.target.closest('button[data-inv]'); if (b) show(b.dataset.inv); });
+    show('yes');
+  })();
+  </script>
 </section>
 
 <section id="examples">

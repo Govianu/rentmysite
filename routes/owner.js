@@ -65,7 +65,7 @@ router.get('/feasibility', async (req, res) => {
       && Date.now() - new Date(u.feasibilityAiTriedAt).getTime() < 2 * 60 * 1000) {
     aiPending = true;   // still working on it
   }
-  res.json({ ...f.feasibilityFor(u), aiConfigured: f.aiConfigured(), aiPending });
+  res.json({ ...f.feasibilityFor(u), plan: u.plan?.choice || '', aiConfigured: f.aiConfigured(), aiPending });
 });
 
 router.post('/space', async (req, res) => {
@@ -84,6 +84,19 @@ router.post('/space', async (req, res) => {
   if (u.space.type) u.business = { ...(u.business || {}), businessName: u.business?.businessName || u.space.type };
   await u.save();
   res.json(report(u));
+});
+
+// The owner's answer in the report: "Is your site ready, and can you invest?" yes = plan 1 (50%), no = plan 2 (25%).
+// Saved on the account and sent to the Hub, so the WhatsApp assistant and the team work from the same plan.
+router.post('/plan', async (req, res) => {
+  const choice = { self: 'self', investor: 'investor' }[str(req.body?.choice)];
+  if (!choice) throw fail('Choose yes or no');
+  const u = req.user;
+  const changed = u.plan?.choice !== choice;
+  u.plan = { choice, at: new Date().toISOString() };
+  await u.save();
+  if (changed && u.phone) require('../utils/hubNotify').notifyHub({ type: 'plan', phone: u.phone, name: u.name, email: u.email, choice });
+  res.json({ ok: true, plan: choice });
 });
 
 module.exports = router;

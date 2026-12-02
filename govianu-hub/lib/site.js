@@ -88,6 +88,21 @@ async function handleSiteEvent(ev) {
     save();
     return { ok: true, phone, isNew };
   }
+  // The owner answered "Is your site ready, and can you invest?" in their feasibility report
+  if (ev.type === 'plan') {
+    const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
+    if (!lead.brand) lead.brand = brand;
+    const funding = ev.choice === 'investor' ? 'investor' : 'self';
+    if (lead.funding !== funding) {
+      lead.funding = funding;
+      const what = funding === 'self' ? 'Report: site ready and will invest – plan 1 (50%)' : 'Report: cannot invest – plan 2 (we do readiness + setup with our investing partner, 25%, 5-year agreement)';
+      lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
+      logActivity(null, 'note', lead, what);
+      await require('./engine').markHot(lead, { quiet: true }).catch(() => {});
+    }
+    save();
+    return { ok: true, phone };
+  }
   if (ev.type === 'cta') {
     const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
     if (!lead.brand) lead.brand = brand;
