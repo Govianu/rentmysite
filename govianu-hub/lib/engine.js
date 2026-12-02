@@ -201,6 +201,12 @@ function textOf(data) {
   const c = data.context || {};
   if (data.type === 'text') return c.body || '';
   if (data.type === 'template') return `[template] ${c.template_name || ''}`.trim();
+  // A tapped reply button or list row: keep the button's words, so the AI and the team read it as a typed answer
+  const tapped = c.button_reply || c.interactive?.button_reply || c.list_reply || c.interactive?.list_reply || c.button || data.button || data.interactive?.button_reply;
+  if (tapped || data.type === 'interactive' || data.type === 'button') {
+    const t = tapped?.title || tapped?.text || tapped?.payload || c.title || c.text || c.body;
+    if (t) return String(typeof t === 'object' ? t.body || '' : t);
+  }
   // A shared WhatsApp location: keep it as a Google Maps link the team and the AI can use
   const lat = c.latitude ?? c.location?.latitude, lng = c.longitude ?? c.location?.longitude;
   if (data.type === 'location' || (lat != null && lng != null)) return `[location pin] https://maps.google.com/?q=${lat},${lng}${c.name ? ' ' + c.name : ''}${c.address ? ', ' + c.address : ''}`.trim();
@@ -529,7 +535,7 @@ function windowOpen(lead) {
   return lead?.waWindowUntil && lead.waWindowUntil > now();
 }
 
-async function hubSend(user, phone, { text, template, templateBody, headerMediaUrl, by, shownText }) {
+async function hubSend(user, phone, { text, template, templateBody, headerMediaUrl, by, shownText, buttons }) {
   const lead = db.leads[phone];
   if (!lead) throw new Error('Unknown lead');
   let r;
@@ -539,8 +545,22 @@ async function hubSend(user, phone, { text, template, templateBody, headerMediaU
     shown = shownText || `[template] ${template}`;
   } else {
     if (!windowOpen(lead)) throw new Error('24-hour WhatsApp window is closed for this contact – send an approved template instead');
-    r = await myop.sendText(phone, text);
-    shown = text;
+    const opts = (buttons || []).map((b) => String(b).trim()).filter(Boolean).slice(0, 3);
+    if (opts.length >= 2) {
+      // tap-to-reply buttons; if WhatsApp refuses them, send the same words as text with the options written out
+      shown = `${text}
+[buttons: ${opts.join(' | ')}]`;
+      r = await myop.sendButtons(phone, text, opts).catch((e) => {
+        console.error('[buttons]', e.message);
+        shown = `${text}
+
+Reply: ${opts.join(' / ')}`;
+        return myop.sendText(phone, shown);
+      });
+    } else {
+      r = await myop.sendText(phone, text);
+      shown = text;
+    }
   }
   const sender = by || user?.id || 'system';
   db.messages.push({ id: uid(), myopId: r.messageId, refId: r.refId, phone, brand: lead.brand, dir: 'out', by: sender, via: 'hub', text: shown, at: now(), status: 'queued' });
@@ -729,7 +749,7 @@ async function aiReply(phone) {
   }
   await markHot(lead);
   if (out.reply.trim() && out.stage !== 'no_reply_needed') {
-    await hubSend(null, phone, { text: out.reply.trim(), by: 'ai' });
+    await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons });
     pend.aiReplied = true;
   }
   if (out.stage === 'qualified' && !lead.aiQualifiedAlerted) {

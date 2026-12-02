@@ -27,6 +27,7 @@ const Reply = z.object({
   ),
   rating: z.number().describe('1–5 for the team. 5 = ready to invest in infrastructure (site readiness + setup) now; 4 = agrees to site readiness or very likely to invest; 3 = interested and open to revenue share, undecided; 2 = rent only, no money or will not do site readiness; 1 = not interested or not a fit.'),
   agreed: z.boolean().describe('true only when the customer clearly agreed in their own words to go ahead with the investment and/or site readiness (e.g. "yes, let us go ahead", "I will invest", "I will get the site ready"). Questions, "ok" or "will think" are false.'),
+  buttons: z.array(z.string()).describe('Tap-to-reply buttons sent under the reply: 2 or 3 short options (each 20 characters or less), ONLY when the reply ends with a clear choice for the owner – the site readiness question ("Yes, I can" / "Not right now"), going ahead with the investment or with plan 2 ("Go ahead" / "Talk to my manager"), or signing the agreement ("Signed it" / "Need help"). Otherwise an empty list. The reply must still read well on its own.'),
   summary: z.string().describe('One line for the team: who this is, what space they have (type, size, where), whether we have their Google pin, which streams interest them, whether they will invest or want an investor, and where the deal stands (dashboard / CTA signed or not).'),
 });
 

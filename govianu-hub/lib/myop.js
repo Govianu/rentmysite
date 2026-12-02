@@ -69,6 +69,13 @@ function sendText(phone, body) {
   return send(phone, { type: 'text', context: { body, preview_url: false } });
 }
 
+// Tap-to-reply buttons (WhatsApp interactive "button" message, MyOperator Postman: "Interactive button type").
+// Up to 3 buttons, titles up to 20 characters. Only inside the 24-hour window.
+function sendButtons(phone, body, titles) {
+  const buttons = titles.slice(0, 3).map((t, i) => ({ type: 'reply', reply: { id: 'btn-' + (i + 1), title: String(t).slice(0, 20) } }));
+  return send(phone, { type: 'interactive', context: { interactive_type: 'button', body: { text: String(body).slice(0, 1024) }, action: { buttons } } });
+}
+
 function sendTemplate(phone, templateName, { language = 'en', body, headerMediaUrl } = {}) {
   const context = { template_name: templateName, language };
   if (headerMediaUrl) context.header = { media_url: headerMediaUrl };
@@ -214,4 +221,4 @@ async function clickToCall({ customer, userId, agentPhone, reference }) {
   return json;
 }
 
-module.exports = { wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, DRY_RUN };
+module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, DRY_RUN };
