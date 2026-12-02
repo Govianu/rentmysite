@@ -1,5 +1,6 @@
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const { db, save, flush, now, employee, logActivity, BRANDS, STAGES } = require('./lib/store');
@@ -61,14 +62,17 @@ r.post('/api/site-event', h(async (req) => {
 // ───── hub.govianu.com website: off unless HUB_WEB=on ─────
 // The team works in WhatsApp & Calls inside the RentMySite and PartnerMyBusiness dashboards. The engine keeps running
 // for them (MyOperator webhook, website events and the sites' server-to-server calls with X-Hub-Key); only the hub's
-// own pages and email sign-in are switched off, and visitors are sent to the RentMySite team dashboard.
+// own pages and email sign-in are switched off; visitors see two boards that open the RentMySite and PMB team dashboards.
 const HUB_WEB = String(process.env.HUB_WEB || 'off').toLowerCase() === 'on';
-const TEAM_DASH = process.env.HUB_WEB_REDIRECT || 'https://rentmysite.ai/team?next=comms';
+const teamUrl = (site) => { try { return new URL(site).origin + '/team'; } catch { return site; } };
+const BOARDS = () => fs.readFileSync(path.join(__dirname, 'public', 'boards.html'), 'utf8')
+  .replace('{{RMS_URL}}', teamUrl(process.env.RMS_DASHBOARD_URL || 'https://rentmysite.ai'))
+  .replace('{{PMB_URL}}', teamUrl(process.env.PMB_DASHBOARD_URL || 'https://partnermybusiness.ai'));
 if (!HUB_WEB) {
   r.use((req, res, next) => {
     if (req.path.startsWith('/api/webhooks') || req.path === '/api/site-event' || req.get('x-hub-key')) return next();
     if (req.path.startsWith('/api/')) return res.status(410).json({ error: 'The Govianu Hub website is switched off. Use WhatsApp & Calls in the RentMySite or PartnerMyBusiness team dashboard.' });
-    return res.redirect(302, TEAM_DASH);
+    res.set('Cache-Control', 'no-store').type('html').send(BOARDS());
   });
 }
 
