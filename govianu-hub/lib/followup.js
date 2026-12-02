@@ -182,6 +182,21 @@ const TEMPLATES = [
     type: 'template',
     components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for your enquiry on PartnerMyBusiness.ai. We help businesses and professionals add new income with the right partners, usually with no upfront cost.\n\nCould you tell me a little about your business or profession, where you are, and which space or hours are free?' }],
   },
+  {
+    // potential leads: basic site readiness + sign the CTA (lib/site.js askReadiness)
+    name: 'rms_site_readiness',
+    language: 'en',
+    category: 'utility',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for your interest in earning from your space with RentMySite.ai.\n\nBefore our team plans the setup, please tell us about the basic readiness of the site:\n1. Is there a power connection?\n2. Water connection or borewell?\n3. A washroom on or near the site?\n4. Road access for vehicles, and is the site clean and presentable?\n\nPlease also sign in to your free dashboard at rentmysite.ai/login and sign the mandate (CTA) – it is the first tab. Once it is signed, our team takes it forward with you.' }],
+  },
+  {
+    name: 'pmb_site_readiness',
+    language: 'en',
+    category: 'utility',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for your interest in adding new income with PartnerMyBusiness.ai.\n\nBefore our team plans it, please tell us about the basic readiness of your place:\n1. Is the space or counter free and presentable for a partner?\n2. Power and water available?\n3. A washroom customers can use?\n4. Licences in place (trade licence, FSSAI if food)?\n\nPlease also sign in to your free dashboard at partnermybusiness.ai/login and sign your CTA – it is the first tab. Once it is signed, our team takes it forward with you.' }],
+  },
 ];
 
 async function createTemplates() {

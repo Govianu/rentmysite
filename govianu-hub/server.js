@@ -407,6 +407,8 @@ r.post('/api/campaign/autopilot', admin, h(async (req) => {
   await engine.autopilotTick();
   return { templates: templatesResult, perDay, gapSec: c.gapSec, status: db.autopilotStatus, running: db.campaignRunning };
 }));
+// Potential leads: ask about site readiness and to sign the CTA (send=false lists who would get it)
+r.post('/api/ai/ask-readiness', admin, h(async (req) => ({ rows: await require('./lib/site').askReadiness({ send: Boolean(req.body.send) }) })));
 // One-time: read every existing chat and move people ready to invest / looking for a partner to Potential (in batches)
 r.post('/api/ai/scan-potential', admin, h((req) => engine.scanPotential({ offset: Number(req.body.offset) || 0, limit: Math.min(Number(req.body.limit) || 15, 40) })));
 // Clients who were sent the office location: list them (send=false) or send the "upload first" correction

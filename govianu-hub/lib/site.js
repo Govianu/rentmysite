@@ -88,6 +88,20 @@ async function handleSiteEvent(ev) {
     save();
     return { ok: true, phone, isNew };
   }
+  if (ev.type === 'cta') {
+    const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
+    if (!lead.brand) lead.brand = brand;
+    lead.ctaSignedAt = now();
+    lead.potential = true;
+    lead.stage = 'cta_sent';
+    const what = `✅ Signed the CTA on the website${ev.signedAs ? ` (as ${ev.signedAs})` : ''} – take it forward`;
+    lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
+    logActivity(null, 'note', lead, what);
+    const engine = require('./engine');
+    await engine.alertLeadTeam(lead, `✅ CTA SIGNED: ${lead.name || '+' + phone} (${lead.brand}) signed the CTA. Site readiness: ${lead.aiSummary || 'see the chat'}\nTake it forward now.`);
+    save();
+    return { ok: true, phone };
+  }
   throw new Error('unknown event type');
 }
 
@@ -101,4 +115,36 @@ async function retryPendingWelcomes() {
   if (waiting.length) save();
 }
 
-module.exports = { handleSiteEvent, retryPendingWelcomes, welcome };
+// Potential leads: ask about basic site readiness and to sign the CTA (once per lead). Inside WhatsApp's 24-hour
+// window as normal text, otherwise the approved template; leads still waiting for the template are retried.
+function readinessMessage(lead) {
+  const name = firstName(lead.name);
+  if (lead.brand === 'pmb') return { template: 'pmb_site_readiness', body: { name }, text: `Hi ${name}, thank you for your interest in adding new income with PartnerMyBusiness.ai.\n\nBefore our team plans it, please tell us about the basic readiness of your place:\n1. Is the space or counter free and presentable for a partner?\n2. Power and water available?\n3. A washroom customers can use?\n4. Licences in place (trade licence, FSSAI if food)?\n\nPlease also sign in to your free dashboard at partnermybusiness.ai/login and sign your CTA – it is the first tab. Once it is signed, our team takes it forward with you.` };
+  return { template: 'rms_site_readiness', body: { name }, text: `Hi ${name}, thank you for your interest in earning from your space with RentMySite.ai.\n\nBefore our team plans the setup, please tell us about the basic readiness of the site:\n1. Is there a power connection?\n2. Water connection or borewell?\n3. A washroom on or near the site?\n4. Road access for vehicles, and is the site clean and presentable?\n\nPlease also sign in to your free dashboard at rentmysite.ai/login and sign the mandate (CTA) – it is the first tab. Once it is signed, our team takes it forward with you.` };
+}
+async function askReadiness({ send = false } = {}) {
+  const engine = require('./engine');
+  const approved = await require('./followup').approvedNames().catch(() => new Set());
+  const rows = [];
+  for (const lead of Object.values(db.leads).filter((l) => engine.isHot(l) && !l.ctaSignedAt)) {
+    const m = readinessMessage(lead);
+    const row = { phone: lead.phone, name: lead.name || '', brand: lead.brand, done: Boolean(lead.readinessAskedAt), how: '', sent: false, error: '' };
+    if (!row.done) {
+      row.how = engine.windowOpen(lead) ? 'text' : approved.has(m.template) ? 'template' : 'waiting for Meta to approve ' + m.template;
+      if (send && row.how !== '' && !row.how.startsWith('waiting')) {
+        try {
+          if (row.how === 'text') await engine.hubSend(null, lead.phone, { text: m.text, by: 'ai' });
+          else await engine.hubSend(null, lead.phone, { template: m.template, templateBody: m.body, shownText: m.text, by: 'ai' });
+          lead.readinessAskedAt = now();
+          logActivity(null, 'ai_reply', lead, 'Asked about site readiness and to sign the CTA');
+          row.sent = true;
+        } catch (e) { row.error = e.message; }
+      }
+    }
+    rows.push(row);
+  }
+  save();
+  return rows;
+}
+
+module.exports = { handleSiteEvent, retryPendingWelcomes, welcome, askReadiness };

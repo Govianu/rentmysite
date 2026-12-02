@@ -123,6 +123,8 @@ function acceptCta(user, body, req) {
     consents: CONSENTS.map(c => ({ id: c.id, label: c.label, required: c.required, value: ticked[c.id] === true }))
   };
   user.ctaAcceptanceLog = (user.ctaAcceptanceLog || []).concat([{ version: CTA_VERSION, at: user.ctaAcceptance.at }]).slice(-20);
+  // WhatsApp & Calls: the lead shows "CTA signed" and the team is alerted to take it forward
+  if (user.phone) require('./hubNotify').notifyHub({ type: 'cta', phone: user.phone, name: user.name, email: user.email, signedAs: name });
   return user.ctaAcceptance;
 }
 

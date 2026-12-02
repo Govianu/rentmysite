@@ -72,6 +72,10 @@ const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potent
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
 const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !lead.aiPaused);
 const shouldAlert = (lead) => isHot(lead) || !aiHandles(lead);
+async function alertLeadTeam(lead, text) {
+  const owner = employee(lead.assignedTo);
+  for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, text, lead.phone, { email: true });
+}
 async function markHot(lead) {
   if (!isHot(lead) || lead.hot) return;
   lead.hot = true;
@@ -82,6 +86,7 @@ async function markHot(lead) {
   lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Potential lead: ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}` }];
   logActivity(null, 'note', lead, `🔴 Potential lead${lead.funding ? ` (${lead.funding === 'self' ? 'will invest' : 'investor-funded'})` : ''}`);
   const owner = employee(lead.assignedTo);
+  setTimeout(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 30_000);
   for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) {
     await alertEmployee(e, `🔴 POTENTIAL LEAD: ${lead.name || fmtPhone(lead.phone)} (${lead.brand}) ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}.${lead.mapPin ? `\nPin: ${lead.mapPin} (approve the site in Approvals)` : ''}\n${lead.aiSummary || ''}\nReply or call now to take over.`, lead.phone, { email: true });
   }
@@ -851,6 +856,7 @@ function startEngine() {
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);
+  setInterval(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 15 * 60_000);
   setTimeout(() => autopilotTick().catch(() => {}), 15_000);
 }
 
@@ -893,4 +899,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
