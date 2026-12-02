@@ -67,7 +67,8 @@ const teamDash = (phone) => {
   try { return new URL(site).origin + '/team?next=comms'; } catch { return site; }
 };
 // 🔴 Ready: they shared the Google pin of their space AND chose how to fund it (invest themselves or our investing partner)
-const isHot = (lead) => Boolean(lead && lead.mapPin && ['self', 'investor'].includes(lead.funding));
+// …or a team member marked them as a potential lead by hand (potential: true); potential: false takes them out
+const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true || (lead.mapPin && ['self', 'investor'].includes(lead.funding))));
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
 const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !lead.aiPaused);
 const shouldAlert = (lead) => isHot(lead) || !aiHandles(lead);
@@ -76,12 +77,13 @@ async function markHot(lead) {
   lead.hot = true;
   lead.hotAt = now();
   advance(lead, 'qualified');
-  const how = lead.funding === 'self' ? 'will invest themselves' : 'wants our investing partner to fund it – prepare the investment & infrastructure plan';
-  lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Ready: shared the Google pin and ${how}` }];
-  logActivity(null, 'note', lead, `🔴 Ready lead: Google pin + ${lead.funding === 'self' ? 'self-funded' : 'investor-funded'}`);
+  const how = lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
+    : lead.funding === 'self' ? 'will invest themselves' : lead.funding === 'investor' ? 'wants our investing partner to fund it – prepare the investment & infrastructure plan' : 'is ready to go ahead';
+  lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Potential lead: ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}` }];
+  logActivity(null, 'note', lead, `🔴 Potential lead${lead.funding ? ` (${lead.funding === 'self' ? 'will invest' : 'investor-funded'})` : ''}`);
   const owner = employee(lead.assignedTo);
   for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) {
-    await alertEmployee(e, `🔴 READY LEAD: ${lead.name || fmtPhone(lead.phone)} (${lead.brand}) shared the Google pin and ${how}.\nPin: ${lead.mapPin}\n${lead.aiSummary || ''}\nReply or call now to take over.`, lead.phone, { email: true });
+    await alertEmployee(e, `🔴 POTENTIAL LEAD: ${lead.name || fmtPhone(lead.phone)} (${lead.brand}) ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}.${lead.mapPin ? `\nPin: ${lead.mapPin} (approve the site in Approvals)` : ''}\n${lead.aiSummary || ''}\nReply or call now to take over.`, lead.phone, { email: true });
   }
   save();
 }
@@ -792,7 +794,20 @@ function unassignAutoAssigned() {
   save();
 }
 
+function backfillPins() {
+  const re = /https?:\/\/(?:maps\.google\.[a-z.]+\/\S*|(?:www\.)?google\.[a-z.]+\/maps\S*|maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+)/i;
+  let n = 0;
+  for (const m of db.messages) {
+    if (m.dir !== 'in') continue;
+    const lead = db.leads[m.phone];
+    const pin = lead && !lead.mapPin && String(m.text || '').match(re);
+    if (pin) { lead.mapPin = pin[0]; lead.mapPinAt = m.at; n++; }
+  }
+  if (n) { console.log(`[hub] picked up ${n} Google pins from earlier messages`); save(); }
+}
+
 function startEngine() {
+  backfillPins();
   backfillAgents();
   backfillContacts();
   unassignAutoAssigned();

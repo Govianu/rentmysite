@@ -18,7 +18,7 @@
   }
 
   // Per-employee numbers live in the Govianu Hub report (hub.govianu.com), so there is no Team tab here
-  const SUBS = [['overview', 'Overview'], ['leads', 'Leads'], ['calls', 'Calls'], ['campaign', 'Campaign']];
+  const SUBS = [['overview', 'Overview'], ['potential', '🔴 Potential leads'], ['leads', 'Re-approaching leads'], ['calls', 'Calls'], ['campaign', 'Campaign']];
   const L10 = (v) => String(v || '').replace(/[^0-9]/g, '').slice(-10);
   // Plots owners uploaded on this site (/list-plot) – only RentMySite has them; elsewhere the tab stays hidden
   async function plotPhones() {
@@ -85,7 +85,7 @@
     });
     document.getElementById('cLeaveAdmin')?.addEventListener('click', () => run(() => hub('/admin-view', { method: 'DELETE' }), 'Back to your own view').then(() => { if (S.sub === 'campaign') S.sub = 'overview'; window.loadComms(); }));
     try {
-      await ({ overview, inbox, leads, uploads, calls, team, campaign }[S.sub])();
+      await ({ overview, inbox, leads, potential: leads, uploads, calls, team, campaign }[S.sub])();
     } catch (e) {
       document.getElementById('commsBody').innerHTML = `<div class="comms-banner err">${esc(e.message)}</div>`;
     }
@@ -168,11 +168,13 @@
 
   // ───────── Leads ─────────
   async function leads() {
-    const q = new URLSearchParams({ q: S.leadQ, stage: S.leadStage, assigned: S.leadAssigned, contactedBy: S.leadContacted, campaign: S.leadCampaign, origin: S.leadOrigin, view: S.leadView, limit: 300 });
+    const pot = S.sub === 'potential';
+    const q = new URLSearchParams({ q: S.leadQ, stage: S.leadStage, assigned: S.leadAssigned, contactedBy: S.leadContacted, campaign: S.leadCampaign, origin: S.leadOrigin, view: pot ? 'hot' : (S.leadView === 'hot' ? '' : S.leadView), limit: 300 });
+    if (!pot) q.set('notHot', '1');
     const [res, pp] = await Promise.all([hub('/leads?' + q), plotPhones()]);
-    body().innerHTML = `<div class="comms-bar">
+    body().innerHTML = `${pot ? '<p class="comms-banner">🔴 Potential leads: they shared the Google pin of their space and are ready to invest or want our investing partner – or the team marked them. Only these alert the team. Approve their site pins in <a href="#plots">Approvals</a>.</p>' : '<p class="meta">Everyone the AI is talking to or re-approaching. They move to 🔴 Potential leads once they share the Google pin and choose how to fund it.</p>'}<div class="comms-bar">
         <input id="cQ" placeholder="Search name, phone, email, area…" value="${esc(S.leadQ)}">
-        <select id="cView" aria-label="Show"><option value="">All leads${res.counts ? ` (${res.counts.all})` : ''}</option><option value="hot" ${S.leadView === 'hot' ? 'selected' : ''}>🔴 Ready – pin + investment${res.counts ? ` (${res.counts.hot || 0})` : ''}</option><option value="waiting" ${S.leadView === 'waiting' ? 'selected' : ''}>Waiting for reply${res.counts ? ` (${res.counts.waiting})` : ''}</option><option value="overdue" ${S.leadView === 'overdue' ? 'selected' : ''}>Overdue${res.counts ? ` (${res.counts.overdue})` : ''}</option><option value="new" ${S.leadView === 'new' ? 'selected' : ''}>Not contacted yet${res.counts ? ` (${res.counts.new})` : ''}</option></select>
+        <select id="cView" aria-label="Show"><option value="">All leads${res.counts ? ` (${res.counts.all})` : ''}</option><option value="waiting" ${S.leadView === 'waiting' ? 'selected' : ''}>Waiting for reply${res.counts ? ` (${res.counts.waiting})` : ''}</option><option value="overdue" ${S.leadView === 'overdue' ? 'selected' : ''}>Overdue${res.counts ? ` (${res.counts.overdue})` : ''}</option><option value="new" ${S.leadView === 'new' ? 'selected' : ''}>Not contacted yet${res.counts ? ` (${res.counts.new})` : ''}</option></select>
         <select id="cOrigin" aria-label="Came from"><option value="">From anywhere</option>${[['Website', 'Website enquiries'], ['WhatsApp', 'WhatsApp'], ['Call', 'Calls'], ['Sheet / ads', 'Sheet / re-approach'], ['Email', 'Email']].map(([v, l]) => `<option value="${v}" ${S.leadOrigin === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <select id="cStage"><option value="">All stages</option>${S.me.stages.map((s) => `<option value="${s}" ${s === S.leadStage ? 'selected' : ''}>${esc(pretty(s))}</option>`).join('')}</select>
         <select id="cContacted" aria-label="Contacted by"><option value="">Contacted by anyone</option><option value="me" ${S.leadContacted === 'me' ? 'selected' : ''}>Contacted by me</option><option value="none" ${S.leadContacted === 'none' ? 'selected' : ''}>Not contacted yet</option>${S.me.employees.map((e) => `<option value="${esc(e.id)}" ${S.leadContacted === e.id ? 'selected' : ''}>Contacted by ${esc(e.name)}</option>`).join('')}</select>
@@ -181,7 +183,7 @@
       <p class="meta">${res.total} leads${res.total > res.rows.length ? ` (showing ${res.rows.length})` : ''}</p>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Area</th><th>Stage</th><th>Contacted by</th><th>Last contact</th><th>Assigned to</th><th>WhatsApp campaign</th><th>Notes</th><th>Actions</th></tr></thead><tbody>
       ${res.rows.map((l) => `<tr class="comms-row${l.hot ? ' comms-hot' : ''}" data-ph="${esc(l.phone)}"><td><strong>${esc(l.name || '—')}</strong>${l.hot ? ` <span class="pill comms-hot-pill" title="Shared the Google pin and chose how to fund the setup">🔴 Ready · ${l.funding === 'self' ? 'will invest' : 'investor-funded'}</span>` : ''}${pp[L10(l.phone)] ? ` <span class="pill ${pp[L10(l.phone)] === 'live' ? 'approved' : 'pending'}" title="Uploaded">📷 ${(S.plotWords && S.plotWords.noun) || 'plot'} ${pp[L10(l.phone)] === 'live' ? 'published' : pp[L10(l.phone)] === 'pending_review' ? 'to approve' : esc(pretty(pp[L10(l.phone)]))}</span>` : ''}${l.waitingSince ? `<br><span class="pill rejected">${l.waitingKind === 'missed_call' ? '📞 missed call' : 'waiting'} ${ago(l.waitingSince)}</span> <button class="btn ghost small" type="button" data-done="${esc(l.phone)}">Done</button>` : ''}</td><td>${esc(ph(l.phone))}</td>
-        <td>${/^https?:\/\//.test(l.area || '') ? `<a href="${esc(l.area)}" target="_blank" rel="noopener">📍 map</a>` : esc(l.area)}</td>
+        <td>${l.mapPin ? `<a href="${esc(l.mapPin)}" target="_blank" rel="noopener">📍 pin</a> ` : ''}${/^https?:\/\//.test(l.area || '') ? `<a href="${esc(l.area)}" target="_blank" rel="noopener">📍 map</a>` : esc(l.area)}</td>
         <td>${pill(l.stage)}</td>
         <td>${l.contactedByName ? `<strong>${esc(l.contactedByName)}</strong><div class="meta">${when(l.contactedAt)} · ${esc(l.contactedHow)}</div>` : '<span class="meta">not yet</span>'}</td>
         <td class="meta">${l.lastContactByName ? `${esc(l.lastContactByName)} · ${when(l.lastContactAt)}` : when(Math.max(l.lastInboundAt || 0, l.lastOutboundAt || 0) || null)}</td>
@@ -394,6 +396,7 @@
       <p class="comms-contacted" style="background:${l.aiPaused ? 'var(--paper)' : 'var(--teal-soft)'}">${l.aiPaused
         ? '👤 <strong>A team member is handling this chat</strong> – the AI is paused. <button class="btn ghost small" type="button" data-ai="on">Hand back to AI</button>'
         : '🤖 <strong>The AI assistant is replying</strong> until a team member replies or calls. <button class="btn ghost small" type="button" data-ai="off">Pause AI</button>'}</p>
+      <p class="comms-contacted" style="background:${l.hot ? 'var(--danger-soft, #F7E3E0)' : 'var(--paper)'}">${l.hot ? '🔴 <strong>Potential lead</strong> – the team is alerted for this one.' : 'Re-approaching lead – the AI handles it; no alerts.'} ${l.mapPin ? `<a href="${esc(l.mapPin)}" target="_blank" rel="noopener">📍 Google pin</a>${l.siteStatus ? ` · site ${esc(l.siteStatus)}` : ''}` : ''} <button class="btn ghost small" type="button" data-potential="${l.hot ? 'off' : 'on'}">${l.hot ? 'Move to re-approaching' : '🔴 Mark as potential'}</button></p>
       ${l.aiSummary ? `<p><span class="pill">AI summary</span> ${esc(l.aiSummary)}</p>` : ''}
       <div data-plots></div>
       ${d.pending?.status === 'open' ? `<p><span class="pill rejected">Waiting ${ago(d.pending.firstAt)}</span> <button class="btn ghost small" type="button" data-done-lead>Mark done</button></p>` : ''}
@@ -418,6 +421,7 @@
     dr.querySelector('[data-callnow]').addEventListener('click', () => callLead(phone));
     dr.querySelectorAll('[data-f]').forEach((s) => s.addEventListener('change', () => patch({ [s.dataset.f]: s.value || null })));
     dr.querySelector('[data-ai]')?.addEventListener('click', (e) => patch({ aiPaused: e.target.dataset.ai === 'off' }));
+    dr.querySelector('[data-potential]')?.addEventListener('click', (e) => patch({ potential: e.target.dataset.potential === 'on' }));
     dr.querySelector('[data-add-note]').addEventListener('click', () => { const v = dr.querySelector('[data-note]').value.trim(); if (v) patch({ note: v }); });
     dr.querySelector('[data-done-lead]')?.addEventListener('click', () => run(() => hub(`/inbox/${phone}/done`, { method: 'POST', body: {} }), 'Marked done').then(() => openLead(phone)));
     dr.querySelector('[data-send]')?.addEventListener('click', () => {

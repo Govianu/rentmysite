@@ -55,12 +55,34 @@
     </article>`;
   }
 
+  // Potential leads' Google pins (from WhatsApp & Calls): the team approves the site from the pin
+  let pins = [];
+  const FUND = { self: 'will invest', investor: 'wants our investing partner' };
+  function pinsHtml() {
+    if (!pins.length) return '';
+    const todo = pins.filter((l) => !l.siteStatus).length;
+    return `<h2 style="margin:0 0 .3rem">Google pins to approve (${todo})</h2>
+      <p class="meta">Potential leads from WhatsApp who shared the location of their space. Open the pin, check the site, then approve it or mark it not suitable.</p>
+      ${pins.map((l) => `<article class="pa-item" style="grid-template-columns:1fr" data-pin="${esc(l.phone)}"><div>
+        <div class="item-top"><h3>${esc(l.name || '+' + l.phone)}</h3>${l.siteStatus === 'approved' ? '<span class="pill approved">Site approved</span>' : l.siteStatus === 'rejected' ? '<span class="pill rejected">Not suitable</span>' : '<span class="pill pending">Pin to check</span>'}</div>
+        <p class="meta">+${esc(l.phone)}${l.funding ? ` · ${esc(FUND[l.funding] || l.funding)}` : ''}${l.assignedName ? ` · with ${esc(l.assignedName)}` : ''}</p>
+        ${l.aiSummary ? `<p class="item-body">${esc(l.aiSummary)}</p>` : ''}
+        ${l.siteNote ? `<p class="meta">Note: ${esc(l.siteNote)}</p>` : ''}
+        <div class="pa-actions"><a class="btn ghost small" href="${esc(l.mapPin)}" target="_blank" rel="noopener">📍 Open Google pin</a>
+          ${l.siteStatus !== 'approved' ? '<button class="btn small" type="button" data-site="approved">✓ Approve site</button>' : ''}
+          ${l.siteStatus !== 'rejected' ? '<button class="btn warn small" type="button" data-site="rejected">Not suitable</button>' : ''}
+          <a class="btn ghost small" href="#comms">Open chat in WhatsApp &amp; Calls</a></div>
+      </div></article>`).join('')}<hr style="margin:1.6rem 0;border:0;border-top:1px solid var(--line)">`;
+  }
+
   async function load() {
-    data = await api('/plots/admin/list?status=' + status);
-    if (typeof setCount === 'function') setCount('plots', (data.counts.pending_review || 0) + (data.counts.kyc || 0));
+    const [d, hot] = await Promise.all([api('/plots/admin/list?status=' + status), api('/hub/leads?view=hot&limit=200').catch(() => null)]);
+    data = d;
+    pins = ((hot && hot.rows) || []).filter((l) => l.mapPin).sort((a, b) => Boolean(a.siteStatus) - Boolean(b.siteStatus));
+    if (typeof setCount === 'function') setCount('plots', (data.counts.pending_review || 0) + (data.counts.kyc || 0) + pins.filter((l) => !l.siteStatus).length);
     const nav = document.querySelector('[data-view="plots"]');
     if (nav) nav.dataset.count = data.counts.pending_review || '';
-    box().innerHTML = `<div class="view-tabs" role="group" aria-label="Status">${Object.entries(LABEL).map(([k, v]) =>
+    box().innerHTML = `${pinsHtml()}<div class="view-tabs" role="group" aria-label="Status">${Object.entries(LABEL).map(([k, v]) =>
       `<button type="button" data-st="${k}" aria-pressed="${k === status}">${v} (${data.counts[k] || 0})</button>`).join('')}</div>
       ${data.plots.length ? data.plots.map(item).join('') : `<div class="list"><div class="empty"><strong>Nothing here</strong>${status === 'pending_review' ? `${w().Nouns} uploaded from dashboards (link: ${location.host}${w().formPath}) appear here with the owner's KYC.` : ''}</div></div>`}
       ${status === 'pending_review' && data.kycWaiting.length ? `<h2 style="margin-top:1.6rem">Aadhaar &amp; PAN to verify (${data.kycWaiting.length})</h2><p class="meta">People who added Aadhaar and PAN but have nothing waiting here.</p>
@@ -108,6 +130,16 @@
     if (!box() || !box().contains(e.target)) return;
     const st = e.target.closest('[data-st]');
     if (st) { status = st.dataset.st; return load().catch((x) => toast(x.message, true)); }
+    const sb = e.target.closest('[data-site]');
+    if (sb) {
+      const phone = sb.closest('[data-pin]').dataset.pin;
+      let note = '';
+      if (sb.dataset.site === 'rejected') { note = prompt('Why is the site not suitable? (for the team)', '') || ''; }
+      sb.disabled = true;
+      try { await api(`/hub/leads/${phone}`, { method: 'PATCH', body: { siteStatus: sb.dataset.site, siteNote: note } }); toast(sb.dataset.site === 'approved' ? 'Site approved' : 'Marked not suitable'); load(); }
+      catch (ex) { toast(ex.message, true); sb.disabled = false; }
+      return;
+    }
     const kv = e.target.closest('[data-kyc-only]');
     if (kv) {
       kv.disabled = true;

@@ -137,6 +137,7 @@ r.get('/api/leads', h((req) => {
   if (stage) list = list.filter((l) => l.stage === stage);
   if (campaign) list = list.filter((l) => (l.campaign?.state || 'none') === campaign);
   if (req.query.origin) list = list.filter((l) => metrics.origin(l) === req.query.origin);
+  if (req.query.notHot) list = list.filter((l) => !engine.isHot(l));
   if (req.query.contactedBy === 'me') list = list.filter((l) => l.contactedBy === req.user.id || l.lastContactBy === req.user.id);
   else if (req.query.contactedBy === 'none') list = list.filter((l) => !l.contactedBy);
   else if (req.query.contactedBy) list = list.filter((l) => l.contactedBy === req.query.contactedBy || l.lastContactBy === req.query.contactedBy);
@@ -158,7 +159,8 @@ r.get('/api/leads', h((req) => {
     active: (l) => !['signed', 'lost'].includes(l.stage),
     new: (l) => l.stage === 'new' && !l.contactedBy,
     waiting: isWaiting,
-    hot: (l) => Boolean(l.hot),
+    hot: (l) => engine.isHot(l),
+    reapproach: (l) => !engine.isHot(l),
     overdue: (l) => (isWaiting(l) && Date.now() - db.pending[l.phone].firstAt >= late) || (l.stage === 'new' && !l.contactedBy && Date.now() - l.createdAt >= 86400000),
     contacted: (l) => ['contacted', 'replied'].includes(l.stage),
     qualified: (l) => ['qualified', 'meeting', 'cta_sent'].includes(l.stage),
@@ -187,7 +189,7 @@ r.get('/api/leads', h((req) => {
       contactedBy: l.contactedBy || null, contactedByName: employee(l.contactedBy)?.name || '', contactedAt: l.contactedAt || null, contactedHow: l.contactedHow || '',
       lastContactBy: l.lastContactBy || null, lastContactByName: employee(l.lastContactBy)?.name || '', lastContactAt: l.lastContactAt || null, lastContactHow: l.lastContactHow || '',
       createdAt: l.createdAt, remarks: l.remarks || '',
-      hot: Boolean(l.hot), mapPin: l.mapPin || '', funding: l.funding || '',
+      hot: engine.isHot(l), potential: l.potential ?? null, mapPin: l.mapPin || '', funding: l.funding || '', siteStatus: l.siteStatus || '', siteNote: l.siteNote || '',
       waitingSince: db.pending[l.phone]?.status === 'open' ? db.pending[l.phone].firstAt : null, waitingKind: db.pending[l.phone]?.status === 'open' ? db.pending[l.phone].kind : null,
       lastNote: l.notes?.length ? { text: l.notes[l.notes.length - 1].text, by: nameOf(l.notes[l.notes.length - 1].by), at: l.notes[l.notes.length - 1].at } : null,
       lastActivity: lastAct[l.phone] ? { text: lastAct[l.phone].text, by: nameOf(lastAct[l.phone].employeeId) || 'System', at: lastAct[l.phone].at } : null,
@@ -227,6 +229,20 @@ r.patch('/api/leads/:phone', h((req) => {
     lead.aiPaused = b.aiPaused;
     logActivity(req.user.id, b.aiPaused ? 'ai_paused' : 'ai_resumed', lead, b.aiPaused ? 'AI paused by hand' : 'Chat handed back to the AI');
     if (!b.aiPaused && db.pending[lead.phone]?.status === 'open') engine.scheduleAi(lead.phone);
+  }
+  if (typeof b.potential === 'boolean') {
+    lead.potential = b.potential;
+    if (!b.potential) lead.hot = false;
+    logActivity(req.user.id, 'note', lead, b.potential ? 'Marked as a potential lead' : 'Moved back to re-approaching leads');
+    if (b.potential) engine.markHot(lead).catch((e) => console.error('[potential]', e.message));
+  }
+  if (typeof b.mapPin === 'string' && /^https?:\/\//.test(b.mapPin.trim())) lead.mapPin = b.mapPin.trim().slice(0, 500);
+  if (['approved', 'rejected', ''].includes(b.siteStatus)) {
+    lead.siteStatus = b.siteStatus;
+    lead.siteNote = String(b.siteNote || '').slice(0, 500);
+    lead.siteReviewedBy = req.user.id;
+    lead.siteReviewedAt = now();
+    logActivity(req.user.id, 'note', lead, b.siteStatus === 'approved' ? 'Site approved from its Google pin' : b.siteStatus === 'rejected' ? `Site not suitable${lead.siteNote ? ': ' + lead.siteNote : ''}` : 'Site review reset');
   }
   if (b.note) {
     lead.notes = lead.notes || [];
