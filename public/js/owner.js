@@ -117,14 +117,14 @@
     const n = planNumbers(f);
     return choice === 'investor'
       ? `<div class="plan-res plan-b"><b>25% · about ${inr(n.part)} a month</b><span>We do the site readiness and our investing partner funds the setup. It is a 5-year agreement, until their investment is recovered, and in that time we keep bringing more business to the site.</span></div>`
-      : `<div class="plan-res plan-a"><b>50% · about ${inr(n.own)} a month</b><span>You get the site ready (about ₹2 lakh) and invest ${range(f.totals.investLow, f.totals.investHigh)} in the setup.${n.back ? ` Money back in ${years(n.back)}, then it keeps earning.` : ''} The assets are yours. Plain rent gives 2–3% a year.</span></div>`;
+      : `<div class="plan-res plan-a"><b>50% · about ${inr(n.own)} a month</b><span>You get the site ready and invest ${range(f.totals.investLow, f.totals.investHigh)} in the setup.${n.back ? ` Money back in ${years(n.back)}, then it keeps earning.` : ''} The assets are yours. Plain rent gives 2–3% a year.</span></div>`;
   }
   function planSection(f) {
     const n = planNumbers(f), pick = f.plan || 'self';
     return `<h3>3. Your investment and returns</h3>
       <div class="plan-ask">
         <p class="plan-q">Is your site ready, and can you invest in the setup?</p>
-        <p class="meta">Site readiness is your part, about ₹2 lakh: a washroom, power, a clean site, basic concreting and a gate.</p>
+        <p class="meta">Site readiness is your part, done your way: a washroom, power, a clean site, basic concreting and a gate.</p>
         <div class="plan-toggle" role="group" aria-label="Your answer"><button type="button" data-plan="self" aria-pressed="${pick === 'self'}">Yes</button><button type="button" data-plan="investor" aria-pressed="${pick === 'investor'}">No</button></div>
         <div class="plan-out" aria-live="polite">${planResult(f, pick)}</div>
         <p class="plan-saved meta">${f.plan ? 'Your answer is saved. Our team works from this plan.' : 'Tap your answer. We save it for our team.'}</p>

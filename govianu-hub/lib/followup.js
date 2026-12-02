@@ -207,11 +207,11 @@ const TEMPLATES = [
   },
   // RMS potential leads: site readiness + the investment, reply YES to go ahead (lib/site.js askReadiness)
   {
-    name: 'rms_readiness_invest',
+    name: 'rms_readiness_invest_v2',
     language: 'en',
     category: 'marketing',
     type: 'template',
-    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for your interest in RentMySite.ai. To start earning from your site, two things come first.\n\n1. Site readiness (your part, about ₹2 lakh): a washroom, a power connection, a clean site, basic concreting and a gate. Please tell us what is already there.\n\n2. The investment: you invest in the setup and get 50% of the site profit every month. For example, a pickleball court of about ₹20 lakh can bring about ₹1.5 lakh a month, about ₹50,000 a month to you. How it works: rentmysite.ai/investment.html\n\nReply YES to go ahead. You then sign the agreement in your free dashboard (first tab), and once it is signed we create a WhatsApp group with your relationship manager to share your investment plan.' }],
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for your interest in RentMySite.ai. To start earning from your site, two things come first.\n\n1. Site readiness (your part, done your way): a washroom, a power connection, a clean site, basic concreting and a gate. Please tell us what is already there.\n\n2. The investment: you invest in the setup and get 50% of the site profit every month. For example, a pickleball court of about ₹20 lakh can bring about ₹1.5 lakh a month, about ₹50,000 a month to you. How it works: rentmysite.ai/investment.html\n\nReply YES to go ahead. You then sign the agreement in your free dashboard (first tab), and once it is signed we create a WhatsApp group with your relationship manager to share your investment plan.' }],
   },
   // four "missed opportunity" messages for potential leads who go quiet (lib/site.js opportunityTick)
   {
