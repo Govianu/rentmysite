@@ -37,6 +37,8 @@
 .comms-reply { display: flex; gap: .6rem; margin-top: .7rem; align-items: flex-start; }
 .comms-reply textarea, .comms-reply select { flex: 1; min-height: 64px; }
 .comms-reply select { min-height: 0; }
+/* the WhatsApp reply box stays in reach while scrolling the chat */
+.comms-drawer .comms-send { position: sticky; bottom: -1.3rem; z-index: 2; background: var(--surface, #fff); padding: .6rem 0 1.3rem; box-shadow: 0 -8px 16px rgba(0, 0, 0, .06); }
 .comms-contacted { margin: .8rem 0; padding: .55rem .8rem; border-radius: 10px; background: var(--teal-soft); }
 .comms-notes { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 340px; }
 /* 🔴 ready leads: Google pin + chose how to fund the setup – the only leads that alert the team */

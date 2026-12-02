@@ -292,7 +292,8 @@ footer .brand{color:#fff}
 .idea-arrow.next{background:var(--green);border-color:var(--green);color:#fff}
 .idea-nav .dots{justify-content:center}
 .idea-count{font-size:.85rem;color:var(--muted);min-width:3.4em;text-align:center;font-weight:600}
-#ideaAll .lib-grid{margin-top:1rem}
+.idea-bar{flex:1;height:6px;border-radius:6px;background:var(--line);overflow:hidden}
+.idea-bar i{display:block;height:100%;background:var(--green);border-radius:6px;transition:width .2s}
 @media (max-width:759px){.idea-slide{min-height:0}.idea-art{min-height:0;grid-auto-flow:column;justify-content:start;gap:.8rem;font-size:2.6rem;padding:.7rem 1rem}.idea-art b{font-size:2.2rem}}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
@@ -369,7 +370,6 @@ footer .brand{color:#fff}
       </div>
     </div>
     <div class="idea" id="exCard" tabindex="0" role="region" aria-roledescription="slides" aria-label="Revenue ideas for your space"></div>
-    <div id="ideaAll"></div>
     <aside class="hero-card compare-band" aria-label="Revenue share versus nothing">
       <div class="cb-text"><h3>The real comparison, 20,000 sq ft main-road dormant space, Bengaluru</h3>
         <p>About ₹6.5 lakh a month of site revenue, ₹3.6 lakh profit after costs, about ₹1.8 lakh a month to the owner who funds the build (50% share). Illustrative only, not an offer. Every site gets a written estimate after a survey.</p></div>
@@ -416,9 +416,9 @@ footer .brand{color:#fff}
     </div>
     <p class="fine">Indicative, from 1,000+ site assessments. Courts, markets and drive-through pads earn the most per sq ft; storage and cottages earn the least but need the least capital and open fastest. Not a guarantee. A written estimate follows the site visit.</p>
     <h3 id="library" style="margin-top:2.2rem">All <span id="libCount">100+</span> revenue streams</h3>
-    <p>Pick a category. Every site combines a few of these, starting with what needs the least setup.</p>
+    <p>One stream per slide. Pick a category to jump, then tap › or swipe. Every site combines a few of these, starting with what needs the least setup.</p>
     <div class="lib-bar" id="libBar"></div>
-    <div class="lib-grid" id="libGrid"></div>
+    <div class="idea" id="libDeck" tabindex="0" role="region" aria-roledescription="slides" aria-label="All revenue streams"></div>
   </div>
 </section>
 
@@ -499,7 +499,7 @@ footer .brand{color:#fff}
     <div class="sec-head"><span class="kicker">Why trust us</span><h2>Your dormant space stays yours.</h2></div>
     <div class="grid">
       <div class="card"><h3>You keep the title</h3><p>A mandate, not a lease. No tenancy is created.</p></div>
-      <div class="card"><h3>No upfront fee</h3><p>Free to list. We earn only when you earn.</p></div>
+      <div class="card"><h3>Free to list</h3><p>No listing fee. You invest in the setup by the plan you choose, and we earn only when you earn.</p></div>
       <div class="card"><h3>Open books</h3><p>Monthly statements, plus a yearly audit of the site's accounts.</p></div>
       <div class="card"><h3>We carry operations</h3><p>Permits, insurance, staff and security. Property tax stays with you.</p></div>
       <div class="card"><h3>No rent to chase</h3><p>We bring the brands and collect from every one of them.</p></div>
@@ -857,7 +857,7 @@ footer .brand{color:#fff}
   var $e = function(id){ return document.getElementById(id); };
   var sel = $e("exSel"), card = $e("exCard"), nameIn = $e("exName"), loc = $e("exLoc"), list = $e("exLocList");
   /* Your space, in your own words: matched to the stream library (public/js/streams.js). Example card when empty. */
-  var S = window.RMS_STREAMS, showAll = false;
+  var S = window.RMS_STREAMS;
   function esc(t){ return String(t).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
   function exampleFor(type){ var all = EX.space.concat(EX.time); for (var n = 0; n < all.length; n++) if (all[n][3] === type) return all[n]; return EX.space[0]; }
   function setupText(x){ return x === "None" ? "The partner pays the setup" : x + " setup"; }
@@ -873,7 +873,7 @@ footer .brand{color:#fff}
     if (/pickleball|padel|court/i.test(x.name)) { var n = Math.floor(ctx.size / 2000); return n ? "Room for about " + n + " court" + (n > 1 ? "s" : "") + " (about 2,000 sq ft each)" : "A court needs about 2,000 sq ft"; }
     return "";
   }
-  function setupLine(x){ return x.setup === "None" ? "No setup cost to you: the operator or brand pays for it" : x.setup + " setup, funded by RentMySite, you or an investing partner"; }
+  function setupLine(x){ return x.setup === "None" ? "The brand or operator pays for this setup" : x.setup + " setup, funded by RentMySite, you or an investing partner"; }
   function slideHtml(n){
     var sl = slides[n];
     if (sl.kind === "intro") {
@@ -884,16 +884,16 @@ footer .brand{color:#fff}
         '<ul class="idea-facts">' + (ctx.size ? '<li>About ' + ctx.size.toLocaleString("en-IN") + ' sq ft' + (ctx.cars && ctx.cars[1] ? ', parking for about ' + ctx.cars[0] + '–' + ctx.cars[1] + ' cars from day one' : '') + '</li>' : '') +
         '<li>Not one tenant: several streams at the same time, so one leaving never empties it</li><li>You keep the title and earn every month</li></ul>' +
         '<p><b>A simple way to grow it:</b></p><div class="idea-ladder">' + top + '</div>' +
-        '<p class="fine">Tap › to see the ' + (slides.length - 2) + ' best ideas for this space, one by one.</p></div></div>';
+        '<p class="fine">Tap › or swipe to go through all ' + (slides.length - 2) + ' ideas for this space, one by one.</p></div></div>';
     }
     if (sl.kind === "end") {
       return '<div class="idea-slide"><div class="idea-art" style="background:var(--sun-soft)">🤝<small>Start with one stream</small></div><div class="idea-body">' +
         '<span class="tag">Next step</span><h3>Start small. Add streams as it earns.</h3><ol class="idea-steps">' +
         '<li><b>Free feasibility report</b>: share your location pin and we list what fits and what each earns.</li>' +
         '<li><b>Site readiness</b>: washroom, power, cleaning and a gate, about ₹2 lakh. Parking can start right away.</li>' +
-        '<li><b>You earn every month</b>: 50% of the site profit if you fund the setup, 25% if an investing partner does.</li></ol>' +
+        '<li><b>Choose your plan and sign</b>: invest in the setup and earn 50% of the site profit; only if you cannot invest, we do it and you earn 25% under a 5-year agreement.</li></ol>' +
         '<div class="idea-actions"><a class="btn sun" href="#list" data-list-type="' + esc(ctx.type) + '">List this space free</a><a class="btn line" href="/investment.html">How the investment works</a>' +
-        '<button type="button" class="btn ghost" data-more>' + (showAll ? "Hide the full list" : "See all " + ctx.list.length + " ideas") + '</button></div></div></div>';
+        '<button type="button" class="btn ghost" data-more>' + "See all " + S.STREAMS.length + " streams" + '</button></div></div></div>';
     }
     var x = sl.x, facts = [why(x), room(x), setupLine(x)].filter(Boolean);
     return '<div class="idea-slide"><div class="idea-art" style="background:' + TINT[x.c] + '">' + ICON[x.c] + '<small>Idea ' + n + ' of ' + (slides.length - 2) + '</small></div><div class="idea-body">' +
@@ -901,11 +901,28 @@ footer .brand{color:#fff}
       '<ul class="idea-facts">' + facts.map(function(f){ return "<li>" + esc(f) + "</li>"; }).join("") + '</ul>' +
       '<div class="idea-actions"><a class="btn sm" href="#list" data-list-type="' + esc(ctx.type) + '">I want this on my space</a></div></div></div>';
   }
+  /* Slide navigation: dots for short decks, a progress bar for long ones (all the streams) */
+  function navHtml(at, n){
+    var mid = n <= 12
+      ? '<div class="dots">' + Array.apply(null, Array(n)).map(function(_, k){ return '<button type="button" data-at="' + k + '" aria-label="Slide ' + (k + 1) + '" aria-current="' + (k === at) + '"></button>'; }).join("") + '</div>'
+      : '<div class="idea-bar" aria-hidden="true"><i style="width:' + Math.round((at + 1) / n * 100) + '%"></i></div>';
+    return '<div class="idea-nav"><button type="button" class="idea-arrow" data-go="-1" aria-label="Previous">‹</button>' + mid +
+      '<span class="idea-count">' + (at + 1) + " / " + n + '</span><button type="button" class="idea-arrow next" data-go="1" aria-label="Next">›</button></div>';
+  }
+  /* Arrows, dots, keyboard and swipe for a deck element */
+  function wire(el, get, go){
+    el.addEventListener("keydown", function(e){ if (e.key === "ArrowLeft") go(get() - 1); if (e.key === "ArrowRight") go(get() + 1); });
+    var x0 = null;
+    el.addEventListener("pointerdown", function(e){ x0 = e.clientX; });
+    el.addEventListener("pointerup", function(e){ if (x0 === null) return; var dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 50 && !e.target.closest("a,button")) go(get() + (dx < 0 ? 1 : -1)); });
+    el.addEventListener("click", function(ev){
+      var g = ev.target.closest("[data-go]"); if (g) { go(get() + Number(g.dataset.go)); return; }
+      var d = ev.target.closest("[data-at]"); if (d) go(Number(d.dataset.at));
+    });
+  }
   function show(n){
     at = (n + slides.length) % slides.length;
-    card.innerHTML = slideHtml(at) + '<div class="idea-nav"><button type="button" class="idea-arrow" data-go="-1" aria-label="Previous idea">‹</button><div class="dots">' +
-      slides.map(function(_, k){ return '<button type="button" data-at="' + k + '" aria-label="Slide ' + (k + 1) + '" aria-current="' + (k === at) + '"></button>'; }).join("") +
-      '</div><span class="idea-count">' + (at + 1) + " / " + slides.length + '</span><button type="button" class="idea-arrow next" data-go="1" aria-label="Next idea">›</button></div>';
+    card.innerHTML = slideHtml(at) + navHtml(at, slides.length);
   }
   function render(keep){
     var text = sel.value.trim(), who = nameIn.value.trim().split(/\s+/)[0], where = loc.value.trim().split(",")[0];
@@ -916,23 +933,18 @@ footer .brand{color:#fff}
     ctx.line = who && where ? who + ", here is what your space in " + where + " can earn from."
       : who ? who + ", here is what your space can earn from."
       : where ? "What a space like this in " + where + " can earn from." : "";
-    slides = [{kind: "intro"}].concat(ctx.list.slice(0, 8).map(function(x){ return {x: x}; }), [{kind: "end"}]);
+    /* Every stream that fits this space, one per slide */
+    slides = [{kind: "intro"}].concat(ctx.list.map(function(x){ return {x: x}; }), [{kind: "end"}]);
     show(keep ? Math.min(at, slides.length - 1) : 0);
-    $e("ideaAll").innerHTML = showAll ? '<div class="lib-grid">' + ctx.list.map(function(x){ return '<div><b>' + ICON[x.c] + " " + esc(x.name) + '</b><span>' + esc(x.how) + '</span><small>' + esc(setupText(x.setup)) + '</small></div>'; }).join("") + '</div>' : "";
   }
   var t0;
-  sel.addEventListener("input", function(){ showAll = false; clearTimeout(t0); t0 = setTimeout(function(){ render(); }, 200); });
+  sel.addEventListener("input", function(){ clearTimeout(t0); t0 = setTimeout(function(){ render(); }, 200); });
   nameIn.addEventListener("input", function(){ render(true); });
   $e("finderGo").addEventListener("click", function(){ render(); });
-  document.querySelectorAll("[data-ex]").forEach(function(b){ b.addEventListener("click", function(){ sel.value = b.dataset.ex; showAll = false; render(); }); });
-  card.addEventListener("keydown", function(e){ if (e.key === "ArrowLeft") show(at - 1); if (e.key === "ArrowRight") show(at + 1); });
-  var x0 = null;
-  card.addEventListener("pointerdown", function(e){ x0 = e.clientX; });
-  card.addEventListener("pointerup", function(e){ if (x0 === null) return; var dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 50 && !e.target.closest("a,button")) show(at + (dx < 0 ? 1 : -1)); });
+  document.querySelectorAll("[data-ex]").forEach(function(b){ b.addEventListener("click", function(){ sel.value = b.dataset.ex; render(); }); });
+  wire(card, function(){ return at; }, show);
   card.addEventListener("click", function(ev){
-    var g = ev.target.closest("[data-go]"); if (g) { show(at + Number(g.dataset.go)); return; }
-    var d = ev.target.closest("[data-at]"); if (d) { show(Number(d.dataset.at)); return; }
-    if (ev.target.closest("[data-more]")) { showAll = !showAll; render(true); if (showAll) $e("ideaAll").scrollIntoView({behavior: "smooth", block: "start"}); return; }
+    if (ev.target.closest("[data-more]")) { $e("library").scrollIntoView({behavior: "smooth", block: "start"}); return; }
     var l = ev.target.closest("[data-list-type]");
     if (l) {
       var form = $e("enqForm"), r = form.querySelector('input[name="role"][value="owner"]');
@@ -968,14 +980,25 @@ footer .brand{color:#fff}
   });
   simple(0); auto();
 
-  /* The whole library, by category */
-  var cat = -1;
+  /* The whole library: all the streams as slides, with category chips to jump */
+  var cat = -1, lAt = 0, lList = [], libDeck = $e("libDeck");
+  var PLACES = {site: "open plots", road: "main-road sites", terrace: "terraces", godown: "godowns", shed: "sheds and factories", shop: "shops", office: "offices", hall: "halls", parking: "parking areas", house: "houses", petrol: "fuel stations", farm: "land on the outskirts", campus: "campuses", wall: "walls facing a road"};
+  function libShow(n){
+    lAt = (n + lList.length) % lList.length; var x = lList[lAt];
+    var works = x.kinds.map(function(k){ return PLACES[k]; }).filter(Boolean);
+    libDeck.innerHTML = '<div class="idea-slide"><div class="idea-art" style="background:' + TINT[x.c] + '">' + ICON[x.c] + '<small>Stream ' + x.id + ' of ' + S.STREAMS.length + '</small></div><div class="idea-body">' +
+      '<span class="tag">' + esc(x.cat) + '</span><h3>' + esc(x.name) + '</h3><p class="idea-how">' + esc(x.how) + '</p>' +
+      '<ul class="idea-facts">' + (works.length ? '<li>Works on ' + esc(works.slice(0, 4).join(", ")) + '</li>' : '') + '<li>' + esc(setupLine(x)) + '</li></ul>' +
+      '<div class="idea-actions"><a class="btn sm" href="#finder">Check it for my space</a></div></div></div>' + navHtml(lAt, lList.length);
+  }
   function lib(){
     $e("libCount").textContent = S.STREAMS.length;
-    $e("libBar").innerHTML = ['<button type="button" data-cat="-1" aria-pressed="' + (cat < 0) + '">All</button>'].concat(S.CATS.map(function(c, n){ return '<button type="button" data-cat="' + n + '" aria-pressed="' + (cat === n) + '">' + esc(c) + '</button>'; })).join("");
-    $e("libGrid").innerHTML = S.STREAMS.filter(function(x){ return cat < 0 || x.c === cat; }).map(function(x){ return '<div><b>' + esc(x.name) + '</b><span>' + esc(x.how) + '</span><small>' + esc(setupText(x.setup)) + '</small></div>'; }).join("");
+    $e("libBar").innerHTML = ['<button type="button" data-cat="-1" aria-pressed="' + (cat < 0) + '">All ' + S.STREAMS.length + '</button>'].concat(S.CATS.map(function(c, n){ return '<button type="button" data-cat="' + n + '" aria-pressed="' + (cat === n) + '">' + ICON[n] + " " + esc(c) + '</button>'; })).join("");
+    lList = S.STREAMS.filter(function(x){ return cat < 0 || x.c === cat; });
+    libShow(0);
   }
   $e("libBar").addEventListener("click", function(ev){ var b = ev.target.closest("[data-cat]"); if (b) { cat = Number(b.dataset.cat); lib(); } });
+  wire(libDeck, function(){ return lAt; }, libShow);
   lib();
 
   /* Location: suggestions as you type (Google Places when the server has a key, OpenStreetMap otherwise) */

@@ -22,7 +22,7 @@ function welcome(lead, role) {
   }
   if (role !== 'brand') {
     // Owners: start a conversation; the AI sends the upload link only once they are clearly interested
-    return { template: 'rms_enquiry_intro', body: { name: name0 }, text: `Hi ${name0}, thank you for your enquiry on RentMySite.ai. We help owners earn every month from dormant space – you keep the title, with no upfront cost.\n\nCould you tell me a little about your space: what it is, where it is and roughly how big?` };
+    return { template: 'rms_enquiry_intro', body: { name: name0 }, text: `Hi ${name0}, thank you for your enquiry on RentMySite.ai. We help owners earn every month from dormant space – you keep the title.\n\nCould you tell me a little about your space: what it is, where it is and roughly how big?` };
   }
   const seeker = true;
   const name = firstName(lead.name);
@@ -98,6 +98,9 @@ async function handleSiteEvent(ev) {
     lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
     logActivity(null, 'note', lead, what);
     const engine = require('./engine');
+    // RentMySite: signing makes them a potential lead and starts the CRM WhatsApp group
+    if (lead.brand !== 'pmb') { await engine.requestGroup(lead, 'website'); save(); return { ok: true, phone }; }
+    await engine.markHot(lead, { quiet: true });
     await engine.alertLeadTeam(lead, `✅ CTA SIGNED: ${lead.name || '+' + phone} (${lead.brand}) signed the CTA. Site readiness: ${lead.aiSummary || 'see the chat'}\nTake it forward now.`);
     save();
     return { ok: true, phone };
@@ -120,7 +123,7 @@ async function retryPendingWelcomes() {
 function readinessMessage(lead) {
   const name = firstName(lead.name);
   if (lead.brand === 'pmb') return { template: 'pmb_site_readiness', body: { name }, text: `Hi ${name}, thank you for your interest in adding new income with PartnerMyBusiness.ai.\n\nBefore our team plans it, please tell us about the basic readiness of your place:\n1. Is the space or counter free and presentable for a partner?\n2. Power and water available?\n3. A washroom customers can use?\n4. Licences in place (trade licence, FSSAI if food)?\n\nPlease also sign in to your free dashboard at partnermybusiness.ai/login and sign your CTA – it is the first tab. Once it is signed, our team takes it forward with you.` };
-  return { template: 'rms_readiness_invest', key: 'investAskedAt', body: { name }, text: `Hi ${name}, thank you for your interest in RentMySite.ai. To start earning from your site, two things come first.\n\n1. Site readiness (your part, about ₹2 lakh): a washroom, a power connection, a clean site, basic concreting and a gate. Please tell us what is already there.\n\n2. The investment: you invest in the setup and get 50% of the site profit every month. For example, a pickleball court of about ₹20 lakh can bring about ₹1.5 lakh a month, about ₹50,000 a month to you. How it works: rentmysite.ai/investment.html\n\nReply YES to go ahead and we will create a WhatsApp group with your relationship manager to share your investment plan.` };
+  return { template: 'rms_readiness_invest', key: 'investAskedAt', body: { name }, text: `Hi ${name}, thank you for your interest in RentMySite.ai. To start earning from your site, two things come first.\n\n1. Site readiness (your part, about ₹2 lakh): a washroom, a power connection, a clean site, basic concreting and a gate. Please tell us what is already there.\n\n2. The investment: you invest in the setup and get 50% of the site profit every month. For example, a pickleball court of about ₹20 lakh can bring about ₹1.5 lakh a month, about ₹50,000 a month to you. How it works: rentmysite.ai/investment.html\n\nReply YES to go ahead. You then sign the agreement in your free dashboard (first tab), and once it is signed we create a WhatsApp group with your relationship manager to share your investment plan.` };
 }
 // (the earlier RentMySite readiness-only message, kept for reference)
 function readinessOnly(lead) {
@@ -131,7 +134,7 @@ async function askReadiness({ send = false } = {}) {
   const engine = require('./engine');
   const approved = await require('./followup').approvedNames().catch(() => new Set());
   const rows = [];
-  for (const lead of Object.values(db.leads).filter((l) => engine.isHot(l) && !l.ctaSignedAt)) {
+  for (const lead of Object.values(db.leads).filter((l) => engine.isInterested(l) && !l.ctaSignedAt)) {
     const m = readinessMessage(lead);
     const key = m.key || 'readinessAskedAt';
     const row = { phone: lead.phone, name: lead.name || '', brand: lead.brand, done: Boolean(lead[key]), how: '', sent: false, error: '' };
@@ -164,7 +167,7 @@ async function opportunityTick({ send = false } = {}) {
   const DAY = 24 * 3600_000, t = now();
   const rows = [];
   for (const lead of Object.values(db.leads)) {
-    if (lead.brand === 'pmb' || !engine.isHot(lead) || lead.ctaSignedAt || lead.groupStatus || lead.aiPaused || lead.stage === 'lost') continue;
+    if (lead.brand === 'pmb' || !engine.isInterested(lead) || lead.ctaSignedAt || lead.groupStatus || lead.aiPaused || lead.stage === 'lost') continue;
     const n = lead.opportunitiesSent || 0;
     if (!lead.investAskedAt || n >= OPPORTUNITIES.length) continue;
     const last = Math.max(lead.investAskedAt, lead.opportunityAt || 0);

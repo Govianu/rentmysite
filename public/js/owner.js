@@ -2,7 +2,7 @@
    requests, the mandate, statements and Profile & KYC. Data: /api/owner, /api/business, /api/market, /api/growth */
 (function () {
   const STEPS = [
-    ['Mandate, not a lease', 'You sign a mandate. We assess the dormant space and agree the terms and revenue model with you. Free to list, no upfront fee. Cost.'],
+    ['Mandate, not a lease', 'You sign a mandate. We assess the dormant space and agree the terms and revenue model with you. Free to list. You invest in the setup according to the plan you choose.'],
     ['Survey and plan', 'We survey frontage, access, power and drainage and draw a plan you approve. Nothing is built before that.'],
     ['Build and activate', 'We arrange approvals and basic infrastructure, and bring in brands and operators you approved.'],
     ['Operate and share', 'Brands run their business; we run the site. Revenue is collected, costs accounted for, and your share paid monthly.'],
@@ -99,7 +99,7 @@
       ${f.totals.investHigh ? `<h3>3. Investment and your returns</h3>
       <div class="feas-totals">
         <div class="std"><small>Investment for all core streams</small><b>${range(f.totals.investLow, f.totals.investHigh)}</b><small>you get 50% of the site profit when you invest (about a third of the revenue)</small></div>
-        <div><small>If you can't invest</small><b>25% share</b><small>an investing partner funds it, 5-year lock-in</small></div>
+        <div><small>If you can't invest</small><b>25% share</b><small>only if you cannot invest: we do it, 5-year agreement</small></div>
         <div><small>Compared with plain rent</small><b>2–3% a year</b><small>what renting out a space usually returns</small></div>
       </div>
       <div class="feas-table-wrap"><table class="feas-table"><thead><tr><th>If you invest yourself</th><th>Investment</th><th>Your 50% a month</th><th>Return a year</th><th>Money back in</th></tr></thead><tbody>

@@ -192,7 +192,7 @@ r.get('/api/leads', h((req) => {
       lastContactBy: l.lastContactBy || null, lastContactByName: employee(l.lastContactBy)?.name || '', lastContactAt: l.lastContactAt || null, lastContactHow: l.lastContactHow || '',
       createdAt: l.createdAt, remarks: l.remarks || '',
       hot: engine.isHot(l), potential: l.potential ?? null, mapPin: l.mapPin || '', funding: l.funding || '', siteStatus: l.siteStatus || '', siteNote: l.siteNote || '',
-      customerType: l.customerType || '', typeName: engine.TYPE_NAMES[l.customerType] || '', rating: l.rating || null, groupStatus: l.groupStatus || '', ctaSigned: Boolean(l.ctaSignedAt), investAsked: Boolean(l.investAskedAt), opportunitiesSent: l.opportunitiesSent || 0,
+      customerType: l.customerType || '', typeName: engine.TYPE_NAMES[l.customerType] || '', rating: l.rating || null, groupStatus: l.groupStatus || '', agreed: Boolean(l.agreedAt), interested: engine.isInterested(l), ctaSigned: Boolean(l.ctaSignedAt), investAsked: Boolean(l.investAskedAt), opportunitiesSent: l.opportunitiesSent || 0,
       waitingSince: db.pending[l.phone]?.status === 'open' ? db.pending[l.phone].firstAt : null, waitingKind: db.pending[l.phone]?.status === 'open' ? db.pending[l.phone].kind : null,
       lastNote: l.notes?.length ? { text: l.notes[l.notes.length - 1].text, by: nameOf(l.notes[l.notes.length - 1].by), at: l.notes[l.notes.length - 1].at } : null,
       lastActivity: lastAct[l.phone] ? { text: lastAct[l.phone].text, by: nameOf(lastAct[l.phone].employeeId) || 'System', at: lastAct[l.phone].at } : null,
@@ -239,7 +239,7 @@ r.patch('/api/leads/:phone', h((req) => {
     logActivity(req.user.id, 'note', lead, b.potential ? 'Marked as a potential lead' : 'Moved back to re-approaching leads');
     if (b.potential) engine.markHot(lead).catch((e) => console.error('[potential]', e.message));
   }
-  if (b.groupStatus === 'requested' && !lead.groupStatus) engine.requestGroup(lead, req.user.id).catch((e) => console.error('[group]', e.message));
+  if (b.groupStatus === 'requested' && !lead.groupStatus && (lead.ctaSignedAt || lead.brand === 'pmb')) engine.requestGroup(lead, req.user.id).catch((e) => console.error('[group]', e.message));
   else if (['created', ''].includes(b.groupStatus)) {
     lead.groupStatus = b.groupStatus;
     if (b.groupStatus === 'created') lead.groupCreatedAt = now();

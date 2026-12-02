@@ -68,7 +68,12 @@ const teamDash = (phone) => {
 };
 // 🔴 Ready: they shared the Google pin of their space AND chose how to fund it (invest themselves or our investing partner)
 // …or a team member marked them as a potential lead by hand (potential: true); potential: false takes them out
-const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true || ['self', 'investor'].includes(lead.funding)));
+// RentMySite: a potential lead only once the agreement (CTA) is signed. Before that they are "interested" (chose a plan
+// or agreed): the AI keeps asking them to sign, and the readiness / opportunity messages go to them.
+const isInterested = (lead) => Boolean(lead && lead.potential !== false && (['self', 'investor'].includes(lead.funding) || lead.agreedAt));
+const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true || lead.ctaSignedAt || (lead.brand === 'pmb' && ['self', 'investor'].includes(lead.funding))));
+// Interested: send the readiness + investment message (once) shortly after
+const nurture = () => setTimeout(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 30_000);
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
 const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !lead.aiPaused);
 const shouldAlert = (lead) => isHot(lead) || !aiHandles(lead);
@@ -76,23 +81,23 @@ async function alertLeadTeam(lead, text) {
   const owner = employee(lead.assignedTo);
   for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, text, lead.phone, { email: true });
 }
-async function markHot(lead) {
+async function markHot(lead, { quiet = false } = {}) {
   if (!isHot(lead) || lead.hot) return;
   lead.hot = true;
   lead.hotAt = now();
   advance(lead, 'qualified');
-  const how = lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
+  const how = lead.ctaSignedAt ? 'signed the agreement (CTA)' : lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
     : lead.funding === 'self' ? 'is ready to invest' : lead.funding === 'investor' ? 'is looking for a partner / investor – prepare the investment & infrastructure plan' : 'is ready to go ahead';
   lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Potential lead: ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}` }];
   logActivity(null, 'note', lead, `🔴 Potential lead${lead.funding ? ` (${lead.funding === 'self' ? 'will invest' : 'investor-funded'})` : ''}`);
   const owner = employee(lead.assignedTo);
-  setTimeout(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 30_000);
+  if (quiet) { save(); return; }
   for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) {
     await alertEmployee(e, `🔴 POTENTIAL LEAD: ${lead.name || fmtPhone(lead.phone)} (${lead.brand}) ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}.${lead.mapPin ? `\nPin: ${lead.mapPin} (approve the site in Approvals)` : ''}\n${lead.aiSummary || ''}\nReply or call now to take over.`, lead.phone, { email: true });
   }
   save();
 }
-// They agreed to invest / do site readiness: the CRM team creates a WhatsApp group (client, relationship manager,
+// They signed the agreement (CTA): the CRM team creates a WhatsApp group (client, relationship manager,
 // the CRM number) and shares the investment plan there. WhatsApp's API cannot create groups from our number, so the
 // team gets everything ready to copy and marks "Group created" on the lead.
 const TYPE_NAMES = { rent_only: 'Rent only, as it is', share_no_infra: 'Revenue share, no infrastructure', ready_readiness: 'Ready for site readiness', no_readiness: 'Won\'t do site readiness', no_money: 'No money – lease / joint development' };
@@ -104,10 +109,10 @@ async function requestGroup(lead, by = 'ai') {
   const brand = lead.brand === 'pmb' ? 'PartnerMyBusiness' : 'RentMySite';
   const place = lead.chatSpace?.place || lead.area || '';
   const crm = process.env.CRM_WHATSAPP || db.settings.crmNumber || '';
-  lead.notes = [...(lead.notes || []), { at: now(), by, text: '👥 Agreed to go ahead – create the WhatsApp group and share the investment plan' }];
-  logActivity(null, 'note', lead, '👥 Agreed to go ahead – WhatsApp group requested');
-  await markHot(lead);
-  await alertLeadTeam(lead, `👥 CREATE WHATSAPP GROUP: ${lead.name || fmtPhone(lead.phone)} agreed to go ahead (${TYPE_NAMES[lead.customerType] || 'ready to invest'}).
+  lead.notes = [...(lead.notes || []), { at: now(), by, text: '👥 Signed the agreement – create the WhatsApp group and share the investment plan' }];
+  logActivity(null, 'note', lead, '👥 Signed the agreement – WhatsApp group requested');
+  await markHot(lead, { quiet: true });
+  await alertLeadTeam(lead, `✅👥 SIGNED – CREATE WHATSAPP GROUP: ${lead.name || fmtPhone(lead.phone)} signed the agreement (${lead.funding === 'investor' ? 'plan 2: we fund, 25%, 5 years' : 'plan 1: they invest, 50%'}${TYPE_NAMES[lead.customerType] ? ' · ' + TYPE_NAMES[lead.customerType] : ''}).
 Group name: ${brand} · ${lead.name || fmtPhone(lead.phone)}${place && !/^https?:/.test(place) ? ' · ' + place : ''}
 Add: the client ${fmtPhone(lead.phone)}${crm ? ', the CRM number ' + crm : ''} and the relationship manager.
 Post first: the investment plan – https://rentmysite.ai/investment.html – and their feasibility report.
@@ -603,7 +608,7 @@ async function feasibilityText(lead, timeline) {
   for (const c of f.core.filter((x) => x.monthly)) {
     lines.push(`- ${c.name}: about ${inr(c.monthly)} a month site revenue; investment ${c.invest ? `${inr(c.invest.low)}–${inr(c.invest.high)} (${c.invest.basis})` : 'little'}${c.options ? `; if they invest: about ${inr(c.options.selfFunded.profitMonthly)} profit a month, money back in about ${c.options.selfFunded.paybackMonths} months` : ''}; feasibility ${c.feasibility}`);
   }
-  for (const a of f.addOns.slice(0, 3)) lines.push(`- Add-on ${a.name}: ${inr(a.low)}–${inr(a.high)} a month; no investment from the owner (${a.funding})`);
+  for (const a of f.addOns.slice(0, 3)) lines.push(`- Add-on ${a.name}: ${inr(a.low)}–${inr(a.high)} a month; the brand or operator pays this setup (${a.funding})`);
   const more = require('../../public/js/streams').forText(`${sp.property || ''} ${sp.type}`, { road: sp.road }).slice(0, 15).map((x) => x.name);
   if (more.length) lines.push(`Other streams from our library of 100+ that fit this kind of space (suggest 2–3 relevant ones, no figures): ${more.join(', ')}`);
   lines.push(`All core streams together: about ${inr(f.totals.core)} a month; total investment ${inr(f.totals.investLow)}–${inr(f.totals.investHigh)}`);
@@ -671,13 +676,22 @@ async function aiReply(phone) {
   lead.aiSummary = out.summary;
   if (out.customerType && out.customerType !== 'unknown') lead.customerType = out.customerType;
   if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
-  if (out.agreed && !lead.groupStatus) await requestGroup(lead).catch((e) => console.error('[group]', e.message));
+  // Agreed: ask them to sign. The CRM WhatsApp group is created only after the agreement is signed.
+  if (out.agreed && !lead.agreedAt) {
+    lead.agreedAt = now();
+    const what = '✍️ Agreed to go ahead – asked to sign the agreement (CTA). WhatsApp group only after they sign.';
+    lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: what }];
+    logActivity(null, 'note', lead, what);
+    nurture();
+  }
+  if (lead.ctaSignedAt && !lead.groupStatus && lead.brand !== 'pmb') await requestGroup(lead).catch((e) => console.error('[group]', e.message));
   // They want our investing partner to fund the setup: the team prepares the investment + infrastructure plan
   if (out.funding && out.funding !== 'undecided' && lead.funding !== out.funding) {
     lead.funding = out.funding;
-    const what = out.funding === 'investor' ? 'Wants our investing partner to fund the setup – prepare the investment & infrastructure plan and the 5-year lock-in terms' : 'Will invest the setup money themselves';
+    const what = out.funding === 'investor' ? 'Cannot invest – plan 2 explained (we do readiness + setup, 25%, 5-year agreement to sign)' : 'Will invest themselves – plan 1 (50%)';
     lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: what }];
     logActivity(null, 'note', lead, what);
+    nurture();
   }
   await markHot(lead);
   if (out.reply.trim() && out.stage !== 'no_reply_needed') {
@@ -931,4 +945,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { requestGroup, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

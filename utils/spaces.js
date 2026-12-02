@@ -33,7 +33,7 @@ const FIT = {
 // lock-in until the investment is recovered. RentMySite plans, builds and runs it either way.
 const TIERS = [
   { key: 'you', name: 'You fund the build', share: 0.5, note: 'You invest in the setup and the assets are yours.' },
-  { key: 'partner', name: 'An investing partner funds it', share: 0.25, note: 'Nothing out of your pocket. 5-year lock-in until the investment is recovered.' }
+  { key: 'partner', name: 'An investing partner funds it', share: 0.25, note: 'Only if you cannot invest: we do the site readiness and setup with our investing partner. 5-year agreement until the investment is recovered.' }
 ];
 
 // "Terrace or rooftop", "terrace_or_rooftop" and "terrace-or-rooftop" all find the same entry
