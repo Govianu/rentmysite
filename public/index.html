@@ -347,7 +347,7 @@ footer .brand{color:#fff}
           <ul class="loc-list" id="exLocList" role="listbox" hidden></ul></div>
       </div>
       <div class="loc-tools"><a href="https://www.google.com/maps" target="_blank" rel="noopener">Find my pin on Google Maps</a><span>or type the area and city</span></div>
-      <a class="btn sun finder-go" href="#examples" id="finderGo">Show my ideas, one slide at a time</a>
+      <a class="btn sun finder-go" href="#examples" id="finderGo">Show my revenue ideas</a>
       <div class="ex-chips" aria-label="Try an example"><button type="button" data-ex="Empty plot">Empty plot</button><button type="button" data-ex="Terrace">Terrace</button><button type="button" data-ex="Godown">Godown</button><button type="button" data-ex="Petrol bunk">Petrol bunk</button><button type="button" data-ex="Farm land">Farm land</button><button type="button" data-ex="Wedding hall">Wedding hall</button></div>
       <p class="fine">Free. Describe your space in your own words: what it is, the size and the road.</p>
     </div>
@@ -364,7 +364,7 @@ footer .brand{color:#fff}
   <div class="wrap">
     <div class="sec-head">
       <span class="kicker">Your revenue streams</span>
-      <h2>Ideas for your space, one slide at a time</h2>
+      <h2>Revenue ideas for your space</h2>
       <div class="ex-head-row">
         <p>A dormant space is a vacant site, a roof, a godown or a room nobody uses. We are not a listing site like MagicBricks or 99acres: instead of one tenant, your space earns from several streams at the same time.</p>
       </div>
@@ -415,10 +415,6 @@ footer .brand{color:#fff}
     </table>
     </div>
     <p class="fine">Indicative, from 1,000+ site assessments. Courts, markets and drive-through pads earn the most per sq ft; storage and cottages earn the least but need the least capital and open fastest. Not a guarantee. A written estimate follows the site visit.</p>
-    <h3 id="library" style="margin-top:2.2rem">All <span id="libCount">100+</span> revenue streams</h3>
-    <p>One stream per slide. Pick a category to jump, then tap › or swipe. Every site combines a few of these, starting with what needs the least setup.</p>
-    <div class="lib-bar" id="libBar"></div>
-    <div class="idea" id="libDeck" tabindex="0" role="region" aria-roledescription="slides" aria-label="All revenue streams"></div>
   </div>
 </section>
 
@@ -884,7 +880,7 @@ footer .brand{color:#fff}
         '<ul class="idea-facts">' + (ctx.size ? '<li>About ' + ctx.size.toLocaleString("en-IN") + ' sq ft' + (ctx.cars && ctx.cars[1] ? ', parking for about ' + ctx.cars[0] + '–' + ctx.cars[1] + ' cars from day one' : '') + '</li>' : '') +
         '<li>Not one tenant: several streams at the same time, so one leaving never empties it</li><li>You keep the title and earn every month</li></ul>' +
         '<p><b>A simple way to grow it:</b></p><div class="idea-ladder">' + top + '</div>' +
-        '<p class="fine">Tap › or swipe to go through all ' + (slides.length - 2) + ' ideas for this space, one by one.</p></div></div>';
+        '<p class="fine">Tap › or swipe to see each idea.</p></div></div>';
     }
     if (sl.kind === "end") {
       return '<div class="idea-slide"><div class="idea-art" style="background:var(--sun-soft)">🤝<small>Start with one stream</small></div><div class="idea-body">' +
@@ -892,11 +888,10 @@ footer .brand{color:#fff}
         '<li><b>Free feasibility report</b>: share your location pin and we list what fits and what each earns.</li>' +
         '<li><b>Site readiness</b>: washroom, power, cleaning and a gate, about ₹2 lakh. Parking can start right away.</li>' +
         '<li><b>Choose your plan and sign</b>: invest in the setup and earn 50% of the site profit; only if you cannot invest, we do it and you earn 25% under a 5-year agreement.</li></ol>' +
-        '<div class="idea-actions"><a class="btn sun" href="#list" data-list-type="' + esc(ctx.type) + '">List this space free</a><a class="btn line" href="/investment.html">How the investment works</a>' +
-        '<button type="button" class="btn ghost" data-more>' + "See all " + S.STREAMS.length + " streams" + '</button></div></div></div>';
+        '<div class="idea-actions"><a class="btn sun" href="#list" data-list-type="' + esc(ctx.type) + '">List this space free</a><a class="btn line" href="/investment.html">How the investment works</a>' +'</div></div></div>';
     }
     var x = sl.x, facts = [why(x), room(x), setupLine(x)].filter(Boolean);
-    return '<div class="idea-slide"><div class="idea-art" style="background:' + TINT[x.c] + '">' + ICON[x.c] + '<small>Idea ' + n + ' of ' + (slides.length - 2) + '</small></div><div class="idea-body">' +
+    return '<div class="idea-slide"><div class="idea-art" style="background:' + TINT[x.c] + '">' + ICON[x.c] + '<small>' + esc(x.cat) + '</small></div><div class="idea-body">' +
       '<span class="tag">' + esc(x.cat) + '</span><h3>' + esc(x.name) + '</h3><p class="idea-how">' + esc(x.how) + '</p>' +
       '<ul class="idea-facts">' + facts.map(function(f){ return "<li>" + esc(f) + "</li>"; }).join("") + '</ul>' +
       '<div class="idea-actions"><a class="btn sm" href="#list" data-list-type="' + esc(ctx.type) + '">I want this on my space</a></div></div></div>';
@@ -907,7 +902,7 @@ footer .brand{color:#fff}
       ? '<div class="dots">' + Array.apply(null, Array(n)).map(function(_, k){ return '<button type="button" data-at="' + k + '" aria-label="Slide ' + (k + 1) + '" aria-current="' + (k === at) + '"></button>'; }).join("") + '</div>'
       : '<div class="idea-bar" aria-hidden="true"><i style="width:' + Math.round((at + 1) / n * 100) + '%"></i></div>';
     return '<div class="idea-nav"><button type="button" class="idea-arrow" data-go="-1" aria-label="Previous">‹</button>' + mid +
-      '<span class="idea-count">' + (at + 1) + " / " + n + '</span><button type="button" class="idea-arrow next" data-go="1" aria-label="Next">›</button></div>';
+      '<button type="button" class="idea-arrow next" data-go="1" aria-label="Next">›</button></div>';
   }
   /* Arrows, dots, keyboard and swipe for a deck element */
   function wire(el, get, go){
@@ -933,8 +928,9 @@ footer .brand{color:#fff}
     ctx.line = who && where ? who + ", here is what your space in " + where + " can earn from."
       : who ? who + ", here is what your space can earn from."
       : where ? "What a space like this in " + where + " can earn from." : "";
-    /* Every stream that fits this space, one per slide */
-    slides = [{kind: "intro"}].concat(ctx.list.map(function(x){ return {x: x}; }), [{kind: "end"}]);
+    /* Every revenue stream, one per slide: the ones that fit this space first */
+    var rest = S.STREAMS.filter(function(x){ return ctx.list.indexOf(x) < 0; });
+    slides = [{kind: "intro"}].concat(ctx.list.concat(rest).map(function(x){ return {x: x}; }), [{kind: "end"}]);
     show(keep ? Math.min(at, slides.length - 1) : 0);
   }
   var t0;
@@ -944,7 +940,6 @@ footer .brand{color:#fff}
   document.querySelectorAll("[data-ex]").forEach(function(b){ b.addEventListener("click", function(){ sel.value = b.dataset.ex; render(); }); });
   wire(card, function(){ return at; }, show);
   card.addEventListener("click", function(ev){
-    if (ev.target.closest("[data-more]")) { $e("library").scrollIntoView({behavior: "smooth", block: "start"}); return; }
     var l = ev.target.closest("[data-list-type]");
     if (l) {
       var form = $e("enqForm"), r = form.querySelector('input[name="role"][value="owner"]');
@@ -979,27 +974,6 @@ footer .brand{color:#fff}
     auto();
   });
   simple(0); auto();
-
-  /* The whole library: all the streams as slides, with category chips to jump */
-  var cat = -1, lAt = 0, lList = [], libDeck = $e("libDeck");
-  var PLACES = {site: "open plots", road: "main-road sites", terrace: "terraces", godown: "godowns", shed: "sheds and factories", shop: "shops", office: "offices", hall: "halls", parking: "parking areas", house: "houses", petrol: "fuel stations", farm: "land on the outskirts", campus: "campuses", wall: "walls facing a road"};
-  function libShow(n){
-    lAt = (n + lList.length) % lList.length; var x = lList[lAt];
-    var works = x.kinds.map(function(k){ return PLACES[k]; }).filter(Boolean);
-    libDeck.innerHTML = '<div class="idea-slide"><div class="idea-art" style="background:' + TINT[x.c] + '">' + ICON[x.c] + '<small>Stream ' + x.id + ' of ' + S.STREAMS.length + '</small></div><div class="idea-body">' +
-      '<span class="tag">' + esc(x.cat) + '</span><h3>' + esc(x.name) + '</h3><p class="idea-how">' + esc(x.how) + '</p>' +
-      '<ul class="idea-facts">' + (works.length ? '<li>Works on ' + esc(works.slice(0, 4).join(", ")) + '</li>' : '') + '<li>' + esc(setupLine(x)) + '</li></ul>' +
-      '<div class="idea-actions"><a class="btn sm" href="#finder">Check it for my space</a></div></div></div>' + navHtml(lAt, lList.length);
-  }
-  function lib(){
-    $e("libCount").textContent = S.STREAMS.length;
-    $e("libBar").innerHTML = ['<button type="button" data-cat="-1" aria-pressed="' + (cat < 0) + '">All ' + S.STREAMS.length + '</button>'].concat(S.CATS.map(function(c, n){ return '<button type="button" data-cat="' + n + '" aria-pressed="' + (cat === n) + '">' + ICON[n] + " " + esc(c) + '</button>'; })).join("");
-    lList = S.STREAMS.filter(function(x){ return cat < 0 || x.c === cat; });
-    libShow(0);
-  }
-  $e("libBar").addEventListener("click", function(ev){ var b = ev.target.closest("[data-cat]"); if (b) { cat = Number(b.dataset.cat); lib(); } });
-  wire(libDeck, function(){ return lAt; }, libShow);
-  lib();
 
   /* Location: suggestions as you type (Google Places when the server has a key, OpenStreetMap otherwise) */
   var timer, active = -1, items = [], seq = 0, lastSrc = "osm";
