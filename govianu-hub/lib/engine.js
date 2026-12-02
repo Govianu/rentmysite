@@ -68,7 +68,7 @@ const teamDash = (phone) => {
 };
 // 🔴 Ready: they shared the Google pin of their space AND chose how to fund it (invest themselves or our investing partner)
 // …or a team member marked them as a potential lead by hand (potential: true); potential: false takes them out
-const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true || (lead.mapPin && ['self', 'investor'].includes(lead.funding))));
+const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true || ['self', 'investor'].includes(lead.funding)));
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
 const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !lead.aiPaused);
 const shouldAlert = (lead) => isHot(lead) || !aiHandles(lead);
@@ -78,7 +78,7 @@ async function markHot(lead) {
   lead.hotAt = now();
   advance(lead, 'qualified');
   const how = lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
-    : lead.funding === 'self' ? 'will invest themselves' : lead.funding === 'investor' ? 'wants our investing partner to fund it – prepare the investment & infrastructure plan' : 'is ready to go ahead';
+    : lead.funding === 'self' ? 'is ready to invest' : lead.funding === 'investor' ? 'is looking for a partner / investor – prepare the investment & infrastructure plan' : 'is ready to go ahead';
   lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Potential lead: ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}` }];
   logActivity(null, 'note', lead, `🔴 Potential lead${lead.funding ? ` (${lead.funding === 'self' ? 'will invest' : 'investor-funded'})` : ''}`);
   const owner = employee(lead.assignedTo);
@@ -577,6 +577,40 @@ async function feasibilityText(lead, timeline) {
   return lines.join('\n');
 }
 
+async function timelineFor(phone) {
+  const bodies = await templateBodies();
+  return [
+    ...db.messages.filter((m) => m.phone === phone && !m.internal).slice(-60).map((m) => {
+      let text = m.text || '';
+      const tpl = text.match(/^\[template\]\s*(\S+)/);
+      if (tpl && bodies[tpl[1]]) text = `(template) ${bodies[tpl[1]]}`;
+      if (m.channel === 'email') return { at: m.at, who: 'US (email)', text };
+      return { at: m.at, who: m.dir === 'in' ? 'CUSTOMER' : nameOfSender(m.by), text };
+    }),
+  ].sort((a, b) => a.at - b.at);
+}
+
+// One-time: read every existing chat and move people who are ready to invest or looking for a partner to Potential
+async function scanPotential({ offset = 0, limit = 15 } = {}) {
+  const { readIntent } = require('./ai');
+  const withChats = [...new Set(db.messages.filter((m) => m.dir === 'in').map((m) => m.phone))]
+    .map((p) => db.leads[p]).filter((l) => l && l.potential !== false).sort((a, b) => String(a.phone).localeCompare(String(b.phone)));
+  const batch = withChats.slice(offset, offset + limit);
+  const found = [];
+  for (const lead of batch) {
+    if (isHot(lead)) { found.push({ phone: lead.phone, name: lead.name, brand: lead.brand, funding: lead.funding || 'marked', reason: 'already potential', already: true }); continue; }
+    const r = await readIntent({ timeline: await timelineFor(lead.phone), lead });
+    if (r && ['self', 'investor'].includes(r.funding)) {
+      lead.funding = r.funding;
+      lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `Chat scan: ${r.funding === 'self' ? 'ready to invest' : 'looking for a partner / investor'} – "${r.reason}"` }];
+      await markHot(lead);
+      found.push({ phone: lead.phone, name: lead.name, brand: lead.brand, funding: r.funding, reason: r.reason });
+    }
+  }
+  save();
+  return { total: withChats.length, scanned: batch.length, next: offset + limit < withChats.length ? offset + limit : null, found };
+}
+
 async function aiReply(phone) {
   const pend = db.pending[phone];
   const lead = db.leads[phone];
@@ -859,4 +893,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

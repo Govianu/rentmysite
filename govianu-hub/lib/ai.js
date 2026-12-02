@@ -19,7 +19,7 @@ const Reply = z.object({
         'no_reply_needed = only "ok"/"thanks"/an emoji after the conversation has ended.',
     ),
   brand: z.enum(['rentmysite', 'pmb', 'unknown']).describe('Which business this person is talking about.'),
-  funding: z.enum(['self', 'investor', 'undecided']).describe('self = they said they will invest the setup money themselves; investor = they do not have / do not want to put the money and want our investing partner to fund it; undecided = not discussed or not decided yet.'),
+  funding: z.enum(['self', 'investor', 'undecided']).describe('self = they said they are ready to invest / will put the setup money themselves; investor = they are looking for a partner or investor (they do not have or do not want to put the money, or want a partner to fund or run it with them); undecided = neither said yet.'),
   summary: z.string().describe('One line for the team: who this is, what space they have (type, size, where), whether we have their Google pin, which streams interest them, whether they will invest or want an investor, and where the deal stands (dashboard / CTA signed or not).'),
 });
 
@@ -184,4 +184,30 @@ async function spaceFromChat({ timeline, lead }) {
   }
 }
 
-module.exports = { draftReply, aiConfigured, extractProperty, spaceFromChat, SPACE_TYPES };
+// One-time scan of an existing chat: is this person ready to invest, or looking for a partner / investor?
+const Intent = z.object({
+  funding: z.enum(['self', 'investor', 'none']).describe('self = the customer says they are ready to invest / will put money; investor = the customer is looking for a partner or investor, or wants someone else to fund or run it with them; none = neither is said.'),
+  reason: z.string().describe('The customer\'s own words (short quote or paraphrase) that show it; empty for none.'),
+});
+async function readIntent({ timeline, lead }) {
+  if (!client) client = new Anthropic();
+  const chat = timeline.slice(-60).map((m) => `${m.who}: ${m.text}`).join('\n');
+  try {
+    const res = await client.beta.messages.parse({
+      model: MODEL,
+      max_tokens: 1500,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system: 'You read a WhatsApp chat between a business (RentMySite / PartnerMyBusiness) and a customer. Decide only from what the CUSTOMER wrote whether they said they are ready to invest, or that they are looking for a partner or investor. Be strict: general interest, questions or "ok" are none.',
+      output_config: { effort: 'low', format: betaZodOutputFormat(Intent) },
+      messages: [{ role: 'user', content: `Business: ${lead.brand}\nCustomer: ${lead.name || 'unknown'}\n\n${chat}` }],
+    });
+    if (res.stop_reason === 'refusal' || !res.parsed_output) return null;
+    return res.parsed_output;
+  } catch (e) {
+    console.error('[ai] intent:', e.message);
+    return null;
+  }
+}
+
+module.exports = { draftReply, aiConfigured, extractProperty, spaceFromChat, readIntent, SPACE_TYPES };
