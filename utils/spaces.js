@@ -42,8 +42,9 @@ const TIERS = [
 const keyOf = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   .replace(/^(empty-plot-or-open-land|empty-plot|open-land-or-vacant-site)$/, 'vacant-site-or-open-space')
   .replace(/^institutional-or-society-land$/, 'institutional-or-society-campus');
+const { typeFor } = require('../public/js/streams');
 function usesFor(category) {
-  return (FIT[keyOf(category)] || FIT.default).map(k => USES.find(u => u.key === k));
+  return (FIT[keyOf(category)] || FIT[keyOf(typeFor(category))] || FIT.default).map(k => USES.find(u => u.key === k));
 }
 
 // Site revenue = size x the average indicative rate of the chosen uses x a location factor (1 on a main road).

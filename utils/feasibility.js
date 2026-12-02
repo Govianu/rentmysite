@@ -9,6 +9,7 @@
 //    or if the call fails, the report is the rule-based one above.
 // Every figure is illustrative: a survey sets the real numbers.
 const { usesFor } = require('./spaces');
+const STREAMS = require('../public/js/streams');
 
 // What each core use needs. Minimum sizes, roads, who funds the build and build-out times are from the RentMySite
 // "For landowners" PDF (utils/spaces.js); `investment` is how much capital the build takes, for ordering only.
@@ -118,7 +119,7 @@ function rateUse(key, { size, road, fullTime }) {
   const n = NEEDS[key];
   const reasons = [];
   let score = 3;
-  if (size && size < n.minSize) { score -= size < n.minSize / 2 ? 2 : 1; reasons.push(`Works best from about ${n.minSize.toLocaleString('en-IN')} sq ft`); }
+  if (size && size < n.minSize) { score -= size < n.minSize / 2 ? 2 : 1; reasons.push('Works best on a bigger space'); }
   if (n.road === 'main' && road !== 'main') { score -= road === 'outskirts' ? 2 : 1; reasons.push('Needs main-road visibility'); }
   if (n.road === 'inner' && road === 'outskirts') { score -= 1; reasons.push('Needs to be close to customers'); }
   if (n.road === 'outskirts' && road !== 'outskirts') { score -= 1; reasons.push('Suits quiet sites on the outskirts'); }
@@ -147,7 +148,9 @@ const weeksOf = t => (parseInt(t) || 99) * (/month/.test(t) ? 4 : 1);
 
 function feasibilityFor(user) {
   const s = user?.space || {};
-  const type = s.type || String(user?.category || '').replace(/_/g, ' ');
+  // the owner may describe the space in their own words ("60x40 plot on main road"): read it as a standard type
+  const rawType = s.type || String(user?.category || '').replace(/_/g, ' ');
+  const type = STREAMS.typeFor(rawType) || rawType;
   const typeKey = keyOf(type);
   const size = Number(s.size) || 0;
   const road = ROAD_FACTOR[s.road] ? s.road : 'main';
@@ -217,6 +220,9 @@ function feasibilityFor(user) {
     verdict, indicators, startWith,
     core, addOns,
     ai: user?.feasibilityAi?.streams?.length && user.feasibilityAi.inputs === inputsKey(user) ? user.feasibilityAi : null,
+    // more streams from the library of 100+ that fit this kind of space (beyond the core and add-on streams)
+    library: rawType ? STREAMS.forText(rawType, { road }).slice(0, 24).map(x => ({ name: x.name, how: x.how, cat: x.cat, setup: x.setup })) : [],
+    libraryTotal: STREAMS.STREAMS.length,
     totals: { core: coreTotal, addOnLow, addOnHigh, low: coreTotal + addOnLow, high: coreTotal + addOnHigh, investLow: investTotal.low, investHigh: investTotal.high },
     preparedOn: new Date().toISOString()
   };

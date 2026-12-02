@@ -604,6 +604,8 @@ async function feasibilityText(lead, timeline) {
     lines.push(`- ${c.name}: about ${inr(c.monthly)} a month site revenue; investment ${c.invest ? `${inr(c.invest.low)}–${inr(c.invest.high)} (${c.invest.basis})` : 'little'}${c.options ? `; if they invest: about ${inr(c.options.selfFunded.profitMonthly)} profit a month, money back in about ${c.options.selfFunded.paybackMonths} months` : ''}; feasibility ${c.feasibility}`);
   }
   for (const a of f.addOns.slice(0, 3)) lines.push(`- Add-on ${a.name}: ${inr(a.low)}–${inr(a.high)} a month; no investment from the owner (${a.funding})`);
+  const more = require('../../public/js/streams').forText(`${sp.property || ''} ${sp.type}`, { road: sp.road }).slice(0, 15).map((x) => x.name);
+  if (more.length) lines.push(`Other streams from our library of 100+ that fit this kind of space (suggest 2–3 relevant ones, no figures): ${more.join(', ')}`);
   lines.push(`All core streams together: about ${inr(f.totals.core)} a month; total investment ${inr(f.totals.investLow)}–${inr(f.totals.investHigh)}`);
   return lines.join('\n');
 }

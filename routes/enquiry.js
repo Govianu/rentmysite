@@ -69,7 +69,7 @@ router.post('/', rateLimit(5, 10 * 60 * 1000), async (req, res) => {
       const SHORT = { 'Vacant site or open space': 'site', 'Open land or vacant site': 'site', 'Terrace or rooftop': 'terrace', 'Godown or warehouse': 'godown', 'Closed shed or factory': 'shed',
         'Institutional or society campus': 'campus', 'Institutional or society land': 'campus', 'Shop or showroom': 'shop', 'Spare office seats': 'seats', 'Hall or event space': 'hall',
         'Parking area': 'parking', 'Vacant house': 'house' };
-      const category = isOwner ? (SHORT[fields.spaceType] || 'space') : 'brand';
+      const category = isOwner ? (SHORT[fields.spaceType] || SHORT[require('../public/js/streams').typeFor(fields.spaceType)] || 'space') : 'brand';
       user = await User.create({
         role: accountRole, name, email, phone, category, location: area, slug: title,
         handle: await uniqueHandle(category, area, name.split(' ')[0]),

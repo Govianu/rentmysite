@@ -95,6 +95,7 @@
       ${f.addOns.length ? `<h4>Add-on streams <span class="meta">need little or no floor space</span></h4>${streamTable(f.addOns, f.core.length)}` : ''}
       ${aiRows.length ? `<h4>Suggested by AI for your site</h4>${f.ai.summary ? `<p>${esc(f.ai.summary)}</p>` : ''}${streamTable(aiRows, f.core.length + f.addOns.length)}`
         : f.aiPending ? '<p class="meta feas-ai-wait">AI is looking at your site for more revenue streams. This takes about a minute…</p>' : ''}
+      ${f.library && f.library.length ? `<h4>More revenue streams that fit your space <span class="meta">from our library of ${f.libraryTotal}</span></h4><div class="lib-chips" style="display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0 1rem">${f.library.map((x) => `<span class="pill" title="${esc(x.how)} (${esc(x.setup === 'None' ? 'the partner pays the setup' : x.setup.toLowerCase() + ' setup')})">${esc(x.name)}</span>`).join('')}</div>` : ''}
       ${f.totals.investHigh ? `<h3>3. Investment and your returns</h3>
       <div class="feas-totals">
         <div class="std"><small>Investment for all core streams</small><b>${range(f.totals.investLow, f.totals.investHigh)}</b><small>you get 50% of the site profit when you invest (about a third of the revenue)</small></div>

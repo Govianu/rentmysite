@@ -72,6 +72,20 @@ h1{font-size:clamp(2.2rem,5.4vw,3.8rem);line-height:1.05;letter-spacing:-.03em;m
 .finder .loc-tools a{color:var(--green);font-weight:600}
 .finder-go{width:100%;justify-content:center;text-align:center}
 .finder .fine{margin:.6rem 0 0}
+.ex-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.8rem 0 0}
+.ex-chips button{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:.3rem .75rem;font:inherit;font-size:.85rem;cursor:pointer;color:var(--ink)}
+.ex-chips button:hover{border-color:var(--green);color:var(--green)}
+.pick-size{font-weight:700;color:var(--green)}
+.pick-streams li small.setup{grid-column:2;color:var(--muted);font-size:.78rem}
+.pick-more{margin-top:.7rem}
+.lib-bar{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}
+.lib-bar button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:.35rem .85rem;font:inherit;font-size:.86rem;cursor:pointer;color:var(--ink)}
+.lib-bar button[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#fff}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:.6rem}
+.lib-grid div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.8rem .9rem}
+.lib-grid b{display:block}
+.lib-grid span{display:block;font-size:.88rem;color:var(--muted);margin-top:.2rem}
+.lib-grid small{display:inline-block;margin-top:.4rem;font-size:.75rem;font-weight:600;color:var(--green)}
 .compare-band{display:grid;gap:1rem 1.5rem;align-items:center;margin:1.5rem 0 1rem}
 @media (min-width:860px){.compare-band{grid-template-columns:1.1fr 1fr}}
 .compare-band .compare{margin:0}
@@ -247,8 +261,8 @@ footer .brand{color:#fff}
   <div class="wrap">
     <a class="brand" href="/"><img src="/favicon.svg" alt="" width="30" height="30">RentMySite<span>.ai</span></a>
     <nav class="nav" aria-label="Main">
+      <a href="#simple">Explained simply</a>
       <a href="#examples">Examples</a>
-      <a href="#simple">How it works</a>
       <a href="#uses">Uses</a>
       <a href="#estimate">Estimate</a>
       <a href="#mandate">Mandate</a>
@@ -279,20 +293,40 @@ footer .brand{color:#fff}
       <h2>See what your dormant space can earn</h2>
       <div class="pick-fields">
         <div class="field"><label for="exName">Your name</label><input id="exName" autocomplete="name" maxlength="80" placeholder="Your name"></div>
-        <div class="field"><label for="exSel">Your space</label><select id="exSel"></select></div>
+        <div class="field"><label for="exSel">Your space</label><input id="exSel" list="exSelList" maxlength="160" autocomplete="off" placeholder="e.g. 60×40 empty plot on a main road">
+          <datalist id="exSelList"><option value="Empty plot on a main road"><option value="Terrace of a commercial building"><option value="Godown"><option value="Closed factory shed"><option value="Petrol bunk with spare land"><option value="Farm land on the outskirts"><option value="Wedding hall"><option value="Shop or showroom"><option value="Spare office seats"><option value="Vacant house"><option value="School or trust campus"><option value="Parking area"></datalist></div>
         <div class="field pick-loc"><label for="exLoc">Location</label>
           <input id="exLoc" autocomplete="off" maxlength="200" placeholder="Start typing an area or city" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="exLocList">
           <ul class="loc-list" id="exLocList" role="listbox" hidden></ul></div>
       </div>
       <div class="loc-tools"><a href="https://www.google.com/maps" target="_blank" rel="noopener">Find my pin on Google Maps</a><span>or type the area and city</span></div>
       <a class="btn sun finder-go" href="#examples" id="finderGo">Show my revenue streams</a>
-      <p class="fine">Free. Your revenue streams open as soon as you choose your space.</p>
+      <div class="ex-chips" aria-label="Try an example"><button type="button" data-ex="Empty plot">Empty plot</button><button type="button" data-ex="Terrace">Terrace</button><button type="button" data-ex="Godown">Godown</button><button type="button" data-ex="Petrol bunk">Petrol bunk</button><button type="button" data-ex="Farm land">Farm land</button><button type="button" data-ex="Wedding hall">Wedding hall</button></div>
+      <p class="fine">Free. Describe your space in your own words: what it is, the size and the road.</p>
     </div>
     <div class="trust">
       <div><b>1,000+</b><span>sites assessed</span></div>
       <div><b>500+</b><span>owner enquiries in two months</span></div>
       <div><b>100+</b><span>owners ready to sign</span></div>
       <div><b>7</b><span>cities: India, Orlando, Dubai</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="simple" class="band">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Explained simply</span>
+      <h2>If it sits idle, it can probably earn.</h2>
+      <p>Like Airbnb, but for any dormant space: spare office seats, terraces, godowns, vacant sites, shops, and even the hours your place is closed.</p>
+    </div>
+    <div class="grid">
+      <div class="card"><span class="tag">Spare seats</span><h3>10 empty seats in your office</h3><p>50 seats, 40 people. A small company nearby uses the other 10 and pays you every month.</p></div>
+      <div class="card"><span class="tag">Quiet hours</span><h3>An office that sleeps at night</h3><p>You work 9 am to 9 pm. A night-shift team uses the same desks, where your building and lease allow it.</p></div>
+      <div class="card"><span class="tag">Terrace</span><h3>A terrace nobody visits</h3><p>Weekend events, a pop-up café, photo shoots or yoga classes.</p></div>
+      <div class="card"><span class="tag">Godown</span><h3>A half-empty godown</h3><p>An online seller stores festival stock in the free half for three months.</p></div>
+      <div class="card"><span class="tag">Vacant site</span><h3>A vacant site by the road</h3><p>Paid parking, EV charging, a food-truck spot, courts or a weekend market.</p></div>
+      <div class="card"><span class="tag">Closed shed</span><h3>A factory or trust campus standing still</h3><p>A market hall, delivery hub, storage bays or parking, with your board's approval.</p></div>
     </div>
   </div>
 </section>
@@ -322,24 +356,6 @@ footer .brand{color:#fff}
   </div>
 </section>
 
-<section id="simple" class="band">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="kicker">Explained simply</span>
-      <h2>If it sits idle, it can probably earn.</h2>
-      <p>Like Airbnb, but for any dormant space: spare office seats, terraces, godowns, vacant sites, shops, and even the hours your place is closed.</p>
-    </div>
-    <div class="grid">
-      <div class="card"><span class="tag">Spare seats</span><h3>10 empty seats in your office</h3><p>50 seats, 40 people. A small company nearby uses the other 10 and pays you every month.</p></div>
-      <div class="card"><span class="tag">Quiet hours</span><h3>An office that sleeps at night</h3><p>You work 9 am to 9 pm. A night-shift team uses the same desks, where your building and lease allow it.</p></div>
-      <div class="card"><span class="tag">Terrace</span><h3>A terrace nobody visits</h3><p>Weekend events, a pop-up café, photo shoots or yoga classes.</p></div>
-      <div class="card"><span class="tag">Godown</span><h3>A half-empty godown</h3><p>An online seller stores festival stock in the free half for three months.</p></div>
-      <div class="card"><span class="tag">Vacant site</span><h3>A vacant site by the road</h3><p>Paid parking, EV charging, a food-truck spot, courts or a weekend market.</p></div>
-      <div class="card"><span class="tag">Closed shed</span><h3>A factory or trust campus standing still</h3><p>A market hall, delivery hub, storage bays or parking, with your board's approval.</p></div>
-    </div>
-  </div>
-</section>
-
 <section id="decks">
   <div class="wrap">
     <div class="sec-head">
@@ -364,15 +380,19 @@ footer .brand{color:#fff}
     <div class="sec-head">
       <span class="kicker">What your dormant space can become</span>
       <h2>One dormant space. Several revenue streams.</h2>
-      <p>Every use has a minimum size it needs, a road it needs, and a build-out someone pays for. Most dormant spaces combine two or three uses, so one brand leaving does not empty the site. Indicative site revenue on a Bengaluru main-road dormant space, before operating costs.</p>
+      <p>Every use needs the right road and a build-out someone pays for. Most dormant spaces combine two or three uses, so one brand leaving does not empty the site. Indicative site revenue on a Bengaluru main-road dormant space, before operating costs.</p>
     </div>
     <div class="table-wrap">
     <table class="uses stack">
-      <thead><tr><th scope="col">Use</th><th scope="col">Space needed</th><th scope="col">Who funds the build</th><th scope="col">₹ / sq ft / month</th><th scope="col">Build-out</th></tr></thead>
+      <thead><tr><th scope="col">Use</th><th scope="col">Who funds the build</th><th scope="col">₹ / sq ft / month</th><th scope="col">Build-out</th></tr></thead>
       <tbody id="useRows"></tbody>
     </table>
     </div>
     <p class="fine">Indicative, from 1,000+ site assessments. Courts, markets and drive-through pads earn the most per sq ft; storage and cottages earn the least but need the least capital and open fastest. Not a guarantee. A written estimate follows the site visit.</p>
+    <h3 id="library" style="margin-top:2.2rem">All <span id="libCount">100+</span> revenue streams</h3>
+    <p>Pick a category. Every site combines a few of these, starting with what needs the least setup.</p>
+    <div class="lib-bar" id="libBar"></div>
+    <div class="lib-grid" id="libGrid"></div>
   </div>
 </section>
 
@@ -577,7 +597,7 @@ footer .brand{color:#fff}
       <div class="field"><label for="fEmail">Email</label><input id="fEmail" name="email" type="email" autocomplete="email" required></div>
       <div class="two">
         <div class="field" data-owner><label for="fType">Type of space</label>
-          <select id="fType" name="spaceType"></select></div>
+          <input id="fType" name="spaceType" list="fTypeList" maxlength="80" placeholder="e.g. empty plot, terrace, godown"><datalist id="fTypeList"></datalist></div>
         <div class="field" data-brand hidden><label for="fFormat">What do you need?</label>
           <select id="fFormat" name="format"><option>Kiosk or food court slot</option><option>Drive-through pad</option><option>Weekend market slot</option><option>Dark store or delivery hub</option><option>Parking or EV charging</option><option>Storage or godown</option><option>Event or sports venue</option><option>Office seats</option><option>Other</option></select></div>
         <div class="field"><label for="fSize" data-size-label>Size (sq ft)</label><input id="fSize" name="size" type="number" min="0" inputmode="numeric" placeholder="e.g. 20000"></div>
@@ -631,8 +651,9 @@ footer .brand{color:#fff}
   function rows(id, heads, data){
     $(id).innerHTML = data.map(function(r){ return "<tr>" + r.map(function(c, i){ return "<td" + (i ? ' data-label="' + heads[i] + '"' : "") + (c && c.cls ? ' class="' + c.cls + '"' : "") + ">" + (c && c.html ? c.html : esc(c)) + "</td>"; }).join("") + "</tr>"; }).join("");
   }
-  rows("useRows", ["Use", "Space needed", "Who funds the build", "₹ / sq ft / month", "Build-out"],
-    USES.map(function(u){ return [u[0], u[3], u[4], {cls: "rate", html: "₹" + u[1] + "–" + u[2]}, u[5]]; }));
+  var FUND = {"We do": "You or an investing partner", "We do, or you do": "You or an investing partner", "You do, or we do": "You or an investing partner"};
+  rows("useRows", ["Use", "Who funds the build", "₹ / sq ft / month", "Build-out"],
+    USES.map(function(u){ return [u[0], FUND[u[4]] || u[4], {cls: "rate", html: "₹" + u[1] + "–" + u[2]}, u[5]]; }));
 
   /* For brands: formats and cities ("For brands and operators" PDF) */
   rows("formatRows", ["Format", "Space", "Who builds", "Typical term", "Best for"], [
@@ -769,7 +790,7 @@ footer .brand{color:#fff}
 
   /* Enquiry: owners and brands get a dashboard and a sign-in code by email; partners reach the team */
   var TYPES = ["Vacant site or open space", "Terrace or rooftop", "Godown or warehouse", "Closed shed or factory", "Institutional or society campus", "Shop or showroom", "Spare office seats", "Hall or event space", "Parking area", "Vacant house", "Other"];
-  $("fType").innerHTML = TYPES.map(function(t){ return "<option>" + t + "</option>"; }).join("");
+  $("fTypeList").innerHTML = TYPES.map(function(t){ return '<option value="' + t + '">'; }).join("");
   var form = $("enqForm");
   function syncRole(){
     var r = form.role.value;
@@ -799,6 +820,7 @@ footer .brand{color:#fff}
   });
 })();
 </script>
+<script src="/js/streams.js"></script>
 <script>
 /* Examples: choose empty space or empty time, then a space; its revenue streams show in one card, addressed to
    the visitor by name and place. Arrows step through the group like slides. "List this space free" carries the
@@ -807,44 +829,54 @@ footer .brand{color:#fff}
   var EX = {"space":[["Vacant site","Vacant site by the road","20,000 sq ft with road frontage, no tenant for years.","Vacant site or open space",[["EV and fleet parking","Delivery and cab fleets pay a monthly fee per vehicle."],["Weekend market","Vendors pay stall fees every Saturday and Sunday."],["Food kiosk court","Food brands share 30% of their sales."],["Hoarding or LED screen","Advertisers rent the road frontage by the month."]]],["Terrace","The roof of a commercial building","Nobody goes up there.","Terrace or rooftop",[["Rooftop events","Parties, launches and screenings, hired by the evening."],["Solar panels","A solar company rents the roof on a long lease."],["Telecom tower","A mobile operator pays monthly rent for a small corner."],["Photo and film shoots","Production houses hire it by the day."]]],["Godown","A godown running half empty","5,000 sq ft unused since the last tenant shrank.","Godown or warehouse",[["Dark store","A quick-commerce brand runs fast deliveries from it."],["Festival stock storage","Online sellers rent bays for the two or three busy months."],["Delivery hub","Courier and last-mile companies sort parcels overnight."]]],["Closed shed","A factory shed that has stopped","Roof, power and a gate, but no work.","Closed shed or factory",[["Market hall","Covered stalls for weekend and festival markets."],["Storage bays","Businesses rent lockable bays by the month."],["Car care","A detailing operator pays rent and a share of sales."],["Film shoots","Industrial sets are in demand for ads and web series."]]],["Spare seats","Ten empty desks in an office","50 seats, 40 people.","Spare office seats",[["Seats for a small team","A startup pays per seat every month."],["Training room hire","Companies book it for workshops by the day."],["Meeting room by the hour","Freelancers and small firms pay per booking."]]],["Trust campus","Institutional or society campus","Held for a future building that is years away.","Institutional or society campus",[["Sports courts","Pickleball and padel courts, booked by the hour."],["Weekend market","Stall fees, with your board's approval."],["EV parking","Fleets park by the month."],["Container storage","Yard space rented to traders and builders."]]]],"time":[["Hall","A wedding hall on weekdays","Full on weekends, locked Monday to Thursday.","Hall or event space",[["Exhibitions","Trade and consumer expos hire it for two or three days."],["Corporate offsites","Companies book town halls and annual days."],["Training days","Colleges and firms run weekday batches."],["Shoots","Ad and wedding-film studios hire it by the day."]]],["Ground","A school ground after 4 pm","Empty every evening, weekend and holiday.","Institutional or society campus",[["Sports coaching","Academies pay per batch in the evenings."],["Pickleball courts","Local players book by the hour."],["Weekend markets","Vendors pay stall fees."],["Event parking","Paid parking for events nearby."]]],["Parking","Office parking at night and on Sundays","Full from 9 to 6, then empty.","Parking area",[["EV fleet night parking","Delivery and cab fleets park and charge overnight."],["Sunday flea market","Stall fees while the offices are shut."],["Car wash and detailing","An operator serves the cars parked all day."]]],["Kitchen","A restaurant kitchen before noon","Opens for lunch; the kitchen sits idle all morning.","Other",[["Breakfast cloud kitchen","A delivery brand cooks from 6 to 11 am."],["Cooking classes","Chefs run paid morning and weekend classes."],["Food shoots","Food brands hire it for photos and videos."]]],["Office","Office desks after 9 pm","Lights off all night. Where your building and lease allow it.","Spare office seats",[["Night-shift team","A support team uses the same desks at night."],["Exam and training batches","Online exams and training batches book the floor."],["Hackathons and workshops","Weekend events, paid by the day."]]],["Clubhouse","A society clubhouse on weekday mornings","Busy in the evenings only.","Hall or event space",[["Yoga and fitness classes","Instructors pay per batch."],["Tuition batches","Teachers rent it for morning classes."],["Small events","Residents book birthdays and get-togethers."]]]]};
   var $e = function(id){ return document.getElementById(id); };
   var sel = $e("exSel"), card = $e("exCard"), nameIn = $e("exName"), loc = $e("exLoc"), list = $e("exLocList");
-  var kind = "space", i = 0, chosen = false;
+  /* Your space, in your own words: matched to the stream library (public/js/streams.js). Example card when empty. */
+  var S = window.RMS_STREAMS, showAll = false;
   function esc(t){ return String(t).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
-  function fill(){
-    sel.innerHTML = '<option value="" disabled selected>Choose your dormant space</option>' +
-      EX[kind].map(function(e, n){ return '<option value="' + n + '">' + esc(e[1]) + '</option>'; }).join("");
-  }
+  function exampleFor(type){ var all = EX.space.concat(EX.time); for (var n = 0; n < all.length; n++) if (all[n][3] === type) return all[n]; return EX.space[0]; }
+  function setupText(x){ return x === "None" ? "The partner pays the setup" : x + " setup"; }
   function render(){
-    var g = EX[kind], e = g[i], who = nameIn.value.trim().split(/\s+/)[0], where = loc.value.trim().split(",")[0];
-    var line = who && where ? who + ", here is what a dormant space like yours in " + where + " can earn from."
-      : who ? who + ", here is what a dormant space like yours can earn from."
-      : where ? "What a dormant space like this in " + where + " can earn from." : "";
-    card.innerHTML = '<div class="pick-side"><span class="tag">' + (chosen ? "" : "For example · ") + (kind === "space" ? "Empty space" : "Empty time") + ' · ' + esc(e[0]) + '</span>' +
-      '<h3>' + esc(e[1]) + '</h3><p>' + esc(e[2]) + '</p>' + (line ? '<p class="pick-for">' + esc(line) + '</p>' : '') +
-      '<p class="pick-count">' + e[4].length + ' revenue streams from the same space</p>' +
-      '<div class="pick-nav"><button type="button" data-step="-1" aria-label="Previous example">&#8249;</button><small>' + (i + 1) + ' of ' + g.length + '</small>' +
-      '<button type="button" data-step="1" aria-label="Next example">&#8250;</button><a class="btn sm" href="#list" data-list-type="' + esc(e[3]) + '">List this space free</a></div></div>' +
-      '<ol class="pick-streams">' + e[4].map(function(x){ return '<li><b>' + esc(x[0]) + '</b><span>' + esc(x[1]) + '</span></li>'; }).join("") + '</ol>';
+    var text = sel.value.trim(), who = nameIn.value.trim().split(/\s+/)[0], where = loc.value.trim().split(",")[0];
+    var type = S.typeFor(text || "Vacant site by the road"), ex = exampleFor(type), list = S.forText(text || ex[1]);
+    var size = S.sizeFrom(text), c = S.cars(size);
+    var line = who && where ? who + ", here is what your space in " + where + " can earn from."
+      : who ? who + ", here is what your space can earn from."
+      : where ? "What a space like this in " + where + " can earn from." : "";
+    var title = text ? text.charAt(0).toUpperCase() + text.slice(1) : ex[1];
+    card.innerHTML = '<div class="pick-side"><span class="tag">' + (text ? "Your space" : "For example") + ' · ' + esc(type) + '</span>' +
+      '<h3>' + esc(title) + '</h3>' + (text ? '' : '<p>' + esc(ex[2]) + '</p>') +
+      (size ? '<p class="pick-size">About ' + size.toLocaleString("en-IN") + ' sq ft' + (c && c[1] ? ' · car parking for about ' + c[0] + '–' + c[1] + ' cars' : '') + '</p>' : '') +
+      (line ? '<p class="pick-for">' + esc(line) + '</p>' : '') +
+      '<p class="pick-count">' + list.length + ' revenue streams fit a space like this</p>' +
+      '<div class="pick-nav"><a class="btn sm" href="#list" data-list-type="' + esc(type) + '">List this space free</a> <a class="btn sm ghost" href="/investment.html">How the investment works</a></div></div>' +
+      '<div><ol class="pick-streams">' + list.slice(0, showAll ? list.length : 8).map(function(x){ return '<li><b>' + esc(x.name) + '</b><span>' + esc(x.how) + '</span><small class="setup">' + esc(x.cat) + ' · ' + esc(setupText(x.setup)) + '</small></li>'; }).join("") + '</ol>' +
+      (list.length > 8 ? '<button type="button" class="btn ghost sm pick-more" data-more>' + (showAll ? "Show fewer" : "See all " + list.length + " streams") + '</button>' : '') + '</div>';
   }
-  function show(n, pick){ var g = EX[kind]; i = (n + g.length) % g.length; if (pick) chosen = true; if (chosen) sel.value = i; render(); }
-  document.querySelectorAll("[data-kind]").forEach(function(t){ t.addEventListener("click", function(){
-    kind = t.dataset.kind; chosen = false;
-    document.querySelectorAll("[data-kind]").forEach(function(o){ o.setAttribute("aria-selected", o === t ? "true" : "false"); });
-    fill(); show(0);
-  }); });
-  sel.addEventListener("change", function(){ show(Number(sel.value), true); });
+  var t0;
+  sel.addEventListener("input", function(){ showAll = false; clearTimeout(t0); t0 = setTimeout(render, 150); });
   nameIn.addEventListener("input", render);
+  document.querySelectorAll("[data-ex]").forEach(function(b){ b.addEventListener("click", function(){ sel.value = b.dataset.ex; showAll = false; render(); }); });
   card.addEventListener("click", function(ev){
-    var b = ev.target.closest("[data-step]"); if (b) { show(i + Number(b.dataset.step), true); return; }
+    if (ev.target.closest("[data-more]")) { showAll = !showAll; render(); return; }
     var l = ev.target.closest("[data-list-type]");
     if (l) {
       var form = $e("enqForm"), r = form.querySelector('input[name="role"][value="owner"]');
       if (r) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
-      $e("fType").value = l.dataset.listType;
+      $e("fType").value = sel.value.trim() || l.dataset.listType;
+      var sz = S.sizeFrom(sel.value); if (sz) $e("fSize").value = sz;
       if (nameIn.value.trim()) $e("fName").value = nameIn.value.trim();
       if (loc.value.trim()) $e("fLoc").value = loc.value.trim();
     }
   });
-  card.addEventListener("keydown", function(ev){ if (ev.key === "ArrowLeft") show(i - 1, true); if (ev.key === "ArrowRight") show(i + 1, true); });
+
+  /* The whole library, by category */
+  var cat = -1;
+  function lib(){
+    $e("libCount").textContent = S.STREAMS.length;
+    $e("libBar").innerHTML = ['<button type="button" data-cat="-1" aria-pressed="' + (cat < 0) + '">All</button>'].concat(S.CATS.map(function(c, n){ return '<button type="button" data-cat="' + n + '" aria-pressed="' + (cat === n) + '">' + esc(c) + '</button>'; })).join("");
+    $e("libGrid").innerHTML = S.STREAMS.filter(function(x){ return cat < 0 || x.c === cat; }).map(function(x){ return '<div><b>' + esc(x.name) + '</b><span>' + esc(x.how) + '</span><small>' + esc(setupText(x.setup)) + '</small></div>'; }).join("");
+  }
+  $e("libBar").addEventListener("click", function(ev){ var b = ev.target.closest("[data-cat]"); if (b) { cat = Number(b.dataset.cat); lib(); } });
+  lib();
 
   /* Location: suggestions as you type (Google Places when the server has a key, OpenStreetMap otherwise) */
   var timer, active = -1, items = [], seq = 0, lastSrc = "osm";
@@ -878,7 +910,7 @@ footer .brand{color:#fff}
   list.addEventListener("mousedown", function(ev){ var li = ev.target.closest("li[role=option]"); if (li) { ev.preventDefault(); pick(Number(li.id.slice(5))); } });
   loc.addEventListener("blur", function(){ setTimeout(close, 150); });
 
-  fill(); show(0);
+  render();
 })();
 </script>
 </body>
