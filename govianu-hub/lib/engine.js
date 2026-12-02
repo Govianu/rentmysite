@@ -669,10 +669,17 @@ async function aiTimeline(phone) {
 
 // The team asks the AI to move one conversation forward now (e.g. "ask about the washroom"). Inside the 24-hour
 // window it can send the draft; outside it, WhatsApp needs a template first, so it only shows the draft.
-async function aiNudge(phone, { send = false, instruction = '' } = {}) {
+async function aiNudge(phone, { send = false, instruction = '', text = '' } = {}) {
   const lead = db.leads[phone];
   if (!lead) throw new Error('lead not found');
   const timeline = await aiTimeline(phone);
+  // The team edited the draft: send exactly this text (as the assistant, so the AI keeps handling the chat)
+  if (text.trim()) {
+    const open = Boolean(windowOpen(lead));
+    const res = { phone, name: lead.name || '', window: open, lastMessages: timeline.slice(-8), draft: text.trim(), sent: false };
+    if (send && open) { await hubSend(null, phone, { text: res.draft, by: 'ai' }); logActivity(null, 'ai_reply', lead, 'Edited AI follow-up sent on the team\x27s request'); res.sent = true; save(); }
+    return res;
+  }
   const notes = [...(lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text })),
     { at: now(), by: 'team (instruction for this message)', text: instruction || 'Move this conversation forward now, following the site readiness flow, towards choosing a plan and signing the agreement. Write as a natural follow-up to the last messages.' }];
   const feasibility = lead.brand === 'pmb' ? '' : await feasibilityText(lead, timeline).catch(() => '');
