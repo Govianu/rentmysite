@@ -80,3 +80,7 @@
 .plan-b { border: 1.5px solid var(--line); }
 .plan-more { margin: .8rem 0; }
 .plan-more summary { cursor: pointer; font-weight: 700; color: var(--teal); }
+.plan-list { list-style: none; margin: .7rem 0 0; padding: 0; display: grid; gap: .4rem; }
+.plan-list li { display: flex; justify-content: space-between; gap: .8rem; align-items: baseline; padding-top: .4rem; border-top: 1px solid var(--line); font-weight: 700; }
+.plan-list li span:last-child { text-align: right; white-space: nowrap; }
+.plan-list small { display: block; font-weight: 400; font-size: .8rem; color: var(--muted); white-space: normal; }

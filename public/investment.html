@@ -29,6 +29,7 @@
   table.ex { width: 100%; border-collapse: collapse; margin: 1rem 0; }
   table.ex td { padding: .65rem .4rem; border-bottom: 1px solid #E3ECE7; }
   table.ex td:last-child { text-align: right; font-weight: 700; white-space: nowrap; }
+  table.ex small { color: #4D5F57; font-size: .85rem; }
   table.ex tr.total td { border-bottom: 0; font-size: 1.1rem; color: #0E6B4A; }
   .ready { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; margin: 1rem 0; }
   .ready div { background: #FFF7E6; border-radius: 12px; padding: .8rem; }
@@ -69,7 +70,7 @@
   <p class="lead">RentMySite is not a listing site where you wait for one tenant. We turn your dormant space into several revenue streams at once, such as parking, courts, hoardings, EV charging and events. We plan, build and run it. You keep the title and earn every month.</p>
 
   <h2>Two ways to start</h2>
-  <div class="paths-q">Is your site ready, and can you invest in the setup?<small>Site readiness is your part, done your way. The setup depends on the uses that fit your plot.</small></div>
+  <div class="paths-q">Is your site ready, and can you invest in the setup?<small>Site readiness is your part, done your way. Start small: car parking and one-day events need little investment, and the money comes back fast.</small></div>
   <div class="paths">
     <div class="path a">
       <span class="ans">Yes</span>
@@ -77,7 +78,7 @@
       <p class="more">More returns</p>
       <ol>
         <li>Get the site ready, your way</li>
-        <li>Invest in the setup for the uses that fit your plot</li>
+        <li>Invest a small amount in the setup, e.g. parking and one-day events</li>
         <li>We build it, bring brands and operators, and run it</li>
         <li>You earn every month, and the assets are yours</li>
       </ol>
@@ -119,30 +120,31 @@
   <p>With the site ready, car parking can start right away. Each car needs about 300–500 sq ft, so a 60×40 ft site holds about 6 cars. Then add streams step by step:</p>
   <div class="ladder"><span>Car parking</span><i>→</i><span>Hoarding</span><i>→</i><span>Sports courts</span><i>→</i><span>EV, kiosks, events</span></div>
 
-  <h2>Example: your plot</h2>
-  <p>Enter the size of your plot. The figures use the same indicative rates as the estimate on our front page: a Bengaluru plot with a mix of parking, kiosks, storage and a delivery hub.</p>
+  <h2>Example: start small on your plot</h2>
+  <p>Enter the size of your plot. You start with small businesses that need little setup: car parking, one-day events, and a hoarding or photo shoots.</p>
   <div class="plot-in">
-    <label for="pSize">Plot size (sq ft)<input id="pSize" type="number" min="500" step="100" value="2400" inputmode="numeric"></label>
-    <label for="pRoad">Where is it?<select id="pRoad"><option value="1">On a main road</option><option value="0.75">On an inner road</option><option value="0.55">Outskirts or industrial area</option></select></label>
+    <label for="pSize">Plot size (sq ft)<input id="pSize" type="number" min="300" step="100" value="2400" inputmode="numeric"></label>
+    <label for="pRoad">Where is it?<select id="pRoad"><option value="main">On a main road</option><option value="inner">On an inner road</option><option value="outskirts">Outskirts or industrial area</option></select></label>
   </div>
-  <p class="fine" style="margin-top:.3rem">A 60×40 ft plot is 2,400 sq ft. Half an acre is about 21,800 sq ft.</p>
-  <table class="ex" aria-live="polite">
-    <tr><td>Income from the site each month</td><td id="xRev">–</td></tr>
-    <tr><td>Running costs, about 45% (staff, power, security, upkeep)</td><td id="xCost">–</td></tr>
-    <tr><td>Site profit each month</td><td id="xProfit">–</td></tr>
-    <tr class="total"><td>Your 50% share each month, when you invest</td><td id="x50">–</td></tr>
-    <tr><td>Your 25% share each month, when our partner invests</td><td id="x25">–</td></tr>
-    <tr><td>The same space in plain rent</td><td>2–3% a year on its value</td></tr>
-  </table>
-  <p>Your free feasibility report gives the uses that fit your plot, the setup cost of each and your share, with your site's own numbers. One site usually combines two or three uses, so one brand leaving never empties it.</p>
+  <p class="fine" style="margin-top:.3rem">A 30×40 ft plot is 1,200 sq ft, a 60×40 ft plot is 2,400 sq ft, half an acre is about 21,800 sq ft.</p>
+  <table class="ex" id="pOut" aria-live="polite"></table>
+  <p>Your free feasibility report shows these for your plot, and bigger businesses you can add later. One site usually runs two or three of them, so one leaving never empties it.</p>
+  <script src="/js/starters.js"></script>
   <script>
   (function () {
-    var RATE = 18.75; // ₹ / sq ft / month: the average of the front page's default uses (kiosk court, dark store, EV and fleet parking, storage)
-    function inr(n) { n = Math.round(n / 100) * 100; return n >= 100000 ? '₹' + (n / 100000).toFixed(2).replace(/.?0+$/, '') + ' lakh' : '₹' + n.toLocaleString('en-IN'); }
+    var S = window.RMS_STARTERS, out = document.getElementById('pOut');
     function calc() {
-      var size = Math.max(0, Number(document.getElementById('pSize').value) || 0), rev = size * RATE * Number(document.getElementById('pRoad').value);
-      var profit = rev * 0.55, set = function (id, v) { document.getElementById(id).textContent = size ? 'about ' + inr(v) : '–'; };
-      set('xRev', rev); set('xCost', rev * 0.45); set('xProfit', profit); set('x50', profit * 0.5); set('x25', profit * 0.25);
+      var x = S.startersFor(document.getElementById('pSize').value, document.getElementById('pRoad').value);
+      if (!x) { out.innerHTML = '<tr><td>Enter the size of your plot</td><td>–</td></tr>'; return; }
+      out.innerHTML = x.items.map(function (i) {
+        return '<tr><td><b>' + i.name + '</b><br><small>' + i.how + (i.invest ? ', setup about ' + S.money(i.invest) : ', no setup cost to you') + '</small></td><td>' + S.money(i.own) + ' a month</td></tr>';
+      }).join('') +
+        '<tr><td>You invest in total</td><td>about ' + S.money(x.invest) + '</td></tr>' +
+        '<tr class="total"><td>Your 50% share, every month</td><td>about ' + S.money(x.own) + '</td></tr>' +
+        '<tr><td>Money back in</td><td>' + S.months(x.backMonths) + '</td></tr>' +
+        '<tr><td>A year, on what you put in</td><td>about ' + x.returnPct + '%</td></tr>' +
+        '<tr><td>If our partner invests instead (25%)</td><td>about ' + S.money(x.partner) + ' a month</td></tr>' +
+        '<tr><td>The same money in plain rent</td><td>2–3% a year</td></tr>';
     }
     document.getElementById('pSize').addEventListener('input', calc);
     document.getElementById('pRoad').addEventListener('change', calc);

@@ -65,7 +65,9 @@ router.get('/feasibility', async (req, res) => {
       && Date.now() - new Date(u.feasibilityAiTriedAt).getTime() < 2 * 60 * 1000) {
     aiPending = true;   // still working on it
   }
-  res.json({ ...f.feasibilityFor(u), plan: u.plan?.choice || '', aiConfigured: f.aiConfigured(), aiPending });
+  // small businesses to start with on this plot (car parking, one-day events, a hoarding or shoots) – public/js/starters.js
+  const starters = require('../public/js/starters').startersFor(u.space?.size, u.space?.road);
+  res.json({ ...f.feasibilityFor(u), starters, plan: u.plan?.choice || '', aiConfigured: f.aiConfigured(), aiPending });
 });
 
 router.post('/space', async (req, res) => {

@@ -307,6 +307,10 @@ footer .brand{color:#fff}
 .inv-res.yes{background:var(--sun-soft);border-color:var(--sun)}
 .inv-res b{display:block;font-size:clamp(1.3rem,2.4vw,1.65rem);line-height:1.15;margin-bottom:.3rem}
 .inv-res p{margin:0;color:var(--muted)}
+.inv-list{list-style:none;margin:.8rem 0 0;padding:0;display:grid;gap:.45rem}
+.inv-list li{display:flex;justify-content:space-between;gap:.8rem;align-items:baseline;padding-top:.45rem;border-top:1px solid color-mix(in srgb,var(--ink) 12%,transparent);font-weight:700;font-size:.95rem}
+.inv-list li span:last-child{text-align:right;white-space:nowrap;color:var(--green-dark)}
+.inv-list small{display:block;font-weight:500;font-size:.8rem;color:var(--muted);white-space:normal}
 .inv-more{display:inline-block;margin-top:.7rem;font-weight:700;text-decoration:none}
 .inv-more:hover{text-decoration:underline}
 @media (max-width:859px){.inv-ask{grid-template-columns:1fr;padding:1.2rem}}
@@ -478,22 +482,28 @@ footer .brand{color:#fff}
       </div>
     </div>
   </div>
+  <script src="/js/starters.js"></script>
   <script>
-  /* Figures follow the plot in the 60-second estimate above (it sends "rms-estimate" with the size and site profit) */
+  /* Small businesses to start with on the plot in the 60-second estimate above (it sends "rms-estimate" with the size
+     and road). Figures from /js/starters.js, the same as the investment page, the report and the WhatsApp assistant. */
   (function () {
-    var res = document.getElementById('invRes'), box = document.querySelector('.inv-toggle'), pick = 'yes', est = null;
-    function inr(n) { n = Math.round(n / 100) * 100; return n >= 100000 ? '₹' + (n / 100000).toFixed(n >= 1000000 ? 1 : 2).replace(/.?0+$/, '') + ' lakh' : '₹' + n.toLocaleString('en-IN'); }
+    var res = document.getElementById('invRes'), box = document.querySelector('.inv-toggle'), pick = 'yes', plot = { size: 2400, road: 'main' };
+    var S = window.RMS_STARTERS, esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
     function show() {
-      var plot = est && est.size ? 'your ' + est.size.toLocaleString('en-IN') + ' sq ft plot' : 'your plot';
-      var share = function (p) { return est && est.profit ? ', about ' + inr(est.profit * p) + ' a month from ' + plot : ''; };
-      res.innerHTML = pick === 'yes'
-        ? '<b>50% of the site profit' + share(0.5) + '</b><p>You get the site ready and invest in the setup for the uses that fit. The assets are yours. Your free report gives the setup cost for your plot.</p>'
-        : '<b>25% of the site profit' + share(0.25) + '</b><p>We do the site readiness and our investing partner funds the setup. A 5-year agreement, until their investment is recovered.</p>';
-      res.className = 'inv-res' + (pick === 'yes' ? ' yes' : '');
+      var x = S && S.startersFor(plot.size, plot.road);
       box.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.inv === pick)); });
+      res.className = 'inv-res' + (pick === 'yes' ? ' yes' : '');
+      if (!x) { res.innerHTML = '<b>Enter the size of your plot above</b><p>We show what small businesses on it can earn for you.</p>'; return; }
+      var yes = pick === 'yes', where = 'On your ' + x.size.toLocaleString('en-IN') + ' sq ft plot';
+      res.innerHTML = (yes
+        ? '<b>Invest about ' + S.money(x.invest) + ', get about ' + S.money(x.own) + ' a month</b><p>' + where + ', starting small. Money back in ' + S.months(x.backMonths) + ', then it keeps earning. You get 50% of the profit and the assets are yours.</p>'
+        : '<b>Our partner invests, you get about ' + S.money(x.partner) + ' a month</b><p>' + where + '. We set it all up with our investing partner and you get 25% of the profit, under a 5-year agreement.</p>')
+        + '<ul class="inv-list">' + x.items.map(function (i) {
+          return '<li><span>' + esc(i.name) + '<small>' + esc(i.how) + '</small></span><span>' + S.money(yes ? i.own : i.partner) + ' a month<small>' + (yes ? (i.invest ? 'setup about ' + S.money(i.invest) : 'no setup cost to you') : 'partner sets it up') + '</small></span></li>';
+        }).join('') + '</ul>';
     }
     box.addEventListener('click', function (e) { var b = e.target.closest('button[data-inv]'); if (b) { pick = b.dataset.inv; show(); } });
-    document.addEventListener('rms-estimate', function (e) { est = e.detail; show(); });
+    document.addEventListener('rms-estimate', function (e) { if (e.detail && e.detail.size) plot = { size: e.detail.size, road: e.detail.road || 'main' }; show(); });
     show();
   })();
   </script>
@@ -783,13 +793,13 @@ footer .brand{color:#fff}
   function estimate(){
     var size = Math.max(0, Number($("eSize").value) || 0), road = Number($("eRoad").value);
     var chosen = Array.prototype.filter.call($("eUses").querySelectorAll("input"), function(c){ return c.checked; }).map(function(c){ return USES[c.value]; });
-    if (!size || !chosen.length){ ["oRev","oCost","oProfit","t25","t50"].forEach(function(id){ $(id).textContent = "–"; }); document.dispatchEvent(new CustomEvent("rms-estimate", {detail: {size: size, profit: 0}})); return; }
+    if (!size || !chosen.length){ ["oRev","oCost","oProfit","t25","t50"].forEach(function(id){ $(id).textContent = "–"; }); document.dispatchEvent(new CustomEvent("rms-estimate", {detail: {size: size, profit: 0, road: {"1": "main", "0.75": "inner", "0.55": "outskirts"}[$("eRoad").value]}})); return; }
     var avg = chosen.reduce(function(s, u){ return s + (u[1] + u[2]) / 2; }, 0) / chosen.length;
     var rev = size * avg * road;
     var cost = rev * 0.45, profit = rev - cost;
     $("oRev").textContent = inr(rev); $("oCost").textContent = inr(cost); $("oProfit").textContent = inr(profit);
     $("t50").textContent = inr(profit * .5); $("t25").textContent = inr(profit * .25);
-    document.dispatchEvent(new CustomEvent("rms-estimate", {detail: {size: size, profit: profit}}));
+    document.dispatchEvent(new CustomEvent("rms-estimate", {detail: {size: size, profit: profit, road: {"1": "main", "0.75": "inner", "0.55": "outskirts"}[$("eRoad").value]}}));
   }
   $("estForm").addEventListener("input", estimate); estimate();
 

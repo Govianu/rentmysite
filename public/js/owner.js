@@ -96,7 +96,7 @@
       ${aiRows.length ? `<h4>Suggested by AI for your site</h4>${f.ai.summary ? `<p>${esc(f.ai.summary)}</p>` : ''}${streamTable(aiRows, f.core.length + f.addOns.length)}`
         : f.aiPending ? '<p class="meta feas-ai-wait">AI is looking at your site for more revenue streams. This takes about a minute…</p>' : ''}
       ${f.library && f.library.length ? `<h4>More revenue streams that fit your space <span class="meta">from our library of ${f.libraryTotal}</span></h4><div class="lib-chips" style="display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0 1rem">${f.library.map((x) => `<span class="pill" title="${esc(x.how)} (${esc(x.setup === 'None' ? 'the partner pays the setup' : x.setup.toLowerCase() + ' setup')})">${esc(x.name)}</span>`).join('')}</div>` : ''}
-      ${f.totals.investHigh ? planSection(f) : ''}
+      ${f.starters || f.totals.investHigh ? planSection(f) : ''}
       <p class="fine">Illustrative only, not an offer. Figures are site revenue before running costs (about 45%) and before your share; your share depends on the funding tier in your mandate. Earnings depend on location, approvals and demand and are not guaranteed. A survey sets the real figures.</p>
       <div class="feas-cta"><a class="btn" href="#cta">Sign my mandate (CTA)</a><a class="btn ghost" href="#space">Update my space details</a></div>
     </div>`;
@@ -113,7 +113,16 @@
     const mid = (f.totals.investLow + f.totals.investHigh) / 2;
     return { rows, own, part, back: own ? Math.ceil(mid / own) : 0 };
   }
+  // Start small: car parking, one-day events and a hoarding or shoots on this plot (public/js/starters.js)
   function planResult(f, choice) {
+    const x = f.starters, S = window.RMS_STARTERS;
+    if (x && S) {
+      const yes = choice !== 'investor';
+      const list = `<ul class="plan-list">${x.items.map((i) => `<li><span>${esc(i.name)}<small>${esc(i.how)}</small></span><span>${S.money(yes ? i.own : i.partner)} a month<small>${yes ? (i.invest ? 'setup about ' + S.money(i.invest) : 'no setup cost to you') : 'partner sets it up'}</small></span></li>`).join('')}</ul>`;
+      return yes
+        ? `<div class="plan-res plan-a"><b>Invest about ${S.money(x.invest)}, get about ${S.money(x.own)} a month</b><span>Starting small on your plot. Money back in ${S.months(x.backMonths)}, then it keeps earning. You get 50% of the profit, and the assets are yours. Plain rent gives 2–3% a year.</span>${list}</div>`
+        : `<div class="plan-res plan-b"><b>Our partner invests, you get about ${S.money(x.partner)} a month</b><span>We do the site readiness and our investing partner funds the setup. You get 25% of the profit under a 5-year agreement, until their investment is recovered.</span>${list}</div>`;
+    }
     const n = planNumbers(f);
     return choice === 'investor'
       ? `<div class="plan-res plan-b"><b>25% · about ${inr(n.part)} a month</b><span>We do the site readiness and our investing partner funds the setup. It is a 5-year agreement, until their investment is recovered, and in that time we keep bringing more business to the site.</span></div>`
@@ -129,10 +138,10 @@
         <div class="plan-out" aria-live="polite">${planResult(f, pick)}</div>
         <p class="plan-saved meta">${f.plan ? 'Your answer is saved. Our team works from this plan.' : 'Tap your answer. We save it for our team.'}</p>
       </div>
-      <details class="plan-more"><summary>Every stream for your site</summary>
+      ${n.rows.length ? `<details class="plan-more"><summary>Bigger businesses you can add later</summary>
         <div class="feas-table-wrap"><table class="feas-table"><thead><tr><th>Stream</th><th>Investment</th><th>Your 50% a month</th><th>Your 25% a month</th><th>Money back in (50%)</th></tr></thead><tbody>
         ${n.rows.map((c) => `<tr><td><strong>${esc(c.name)}</strong><small>${esc(c.invest.basis)}</small></td><td data-label="Investment">${range(c.invest.low, c.invest.high)}</td><td data-label="Your 50% a month">${inr(c.options.selfFunded.profitMonthly)}</td><td data-label="Your 25% a month">${inr(c.options.partnerFunded.profitMonthly)}</td><td data-label="Money back in (50%)">${c.options.selfFunded.paybackMonths ? years(c.options.selfFunded.paybackMonths) : '–'}</td></tr>`).join('')}
-        </tbody></table></div></details>
+        </tbody></table></div></details>` : ''}
       <p class="meta"><a href="/investment.html" target="_blank" rel="noopener">How the investment works</a>. Questions? Talk to our team.</p>`;
   }
   function bindPlan(el, f) {

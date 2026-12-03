@@ -621,10 +621,19 @@ async function feasibilityText(lead, timeline) {
     if (sp) lead.chatSpace = { ...sp, at: lead.lastInboundAt };
   }
   const sp = lead.chatSpace;
-  if (!sp || !sp.sizeSqft || !sp.type || sp.type === 'Other') return '';
+  if (!sp || !sp.sizeSqft) return '';
+  // Start small: car parking, one-day events and a hoarding or shoots on this plot (the same as the website and the report)
+  const S = require('../../public/js/starters');
+  const st = S.startersFor(sp.sizeSqft, sp.road === 'unknown' ? 'main' : sp.road);
+  const startLines = st ? [
+    'START SMALL – lead with these (small investment, money back fast, far more than rent):',
+    ...st.items.map((i) => `- ${i.name} (${i.how}): setup ${i.invest ? 'about ' + S.money(i.invest) : 'no cost to the owner'}; about ${S.money(i.own)} a month to the owner if they invest (50%), about ${S.money(i.partner)} if our partner invests (25%)`),
+    `- Together: invest about ${S.money(st.invest)}, get about ${S.money(st.own)} a month, money back in ${S.months(st.backMonths)} (about ${st.returnPct}% a year on what they put in, against 2–3% from plain rent)`,
+  ] : [];
+  if (!sp.type || sp.type === 'Other') return startLines.join('\n');
   const f = require('../../utils/feasibility').feasibilityFor({ space: { type: sp.type, size: sp.sizeSqft, road: sp.road === 'unknown' ? 'main' : sp.road, location: sp.place } });
   const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
-  const lines = [`Space: ${sp.property || sp.type} (${sp.sizeSqft.toLocaleString('en-IN')} sq ft, ${sp.road} road${sp.place ? ', ' + sp.place : ''})`];
+  const lines = [...startLines, 'BIGGER BUSINESSES they can add later (only if they ask, or the plot is large):', `Space: ${sp.property || sp.type} (${sp.sizeSqft.toLocaleString('en-IN')} sq ft, ${sp.road} road${sp.place ? ', ' + sp.place : ''})`];
   for (const c of f.core.filter((x) => x.monthly)) {
     lines.push(`- ${c.name}: about ${inr(c.monthly)} a month site revenue; investment ${c.invest ? `${inr(c.invest.low)}–${inr(c.invest.high)} (${c.invest.basis})` : 'little'}${c.options ? `; if they invest: about ${inr(c.options.selfFunded.profitMonthly)} profit a month, money back in about ${c.options.selfFunded.paybackMonths} months` : ''}; feasibility ${c.feasibility}`);
   }
