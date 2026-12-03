@@ -29,13 +29,19 @@ const CODE_HOURS = 12;
 const F = (name, id) => ({ name, id, url: 'https://drive.google.com/drive/folders/' + id });
 const DEPARTMENTS = [
   // own: the column naming who handles each project – an employee sees only the projects with their name in it
-  { key: 'sales', name: 'Sales', tab: 'SALES.2027', own: /employee.*handled|handled\s*by/i, drive: [F('Govianu.sales', '1zTfQjnjisu5ZCwNNRcEsBTh9LhTU94lD'), F('2026.Sales', '1OtVDONJzdXLscuFT9vVqO1_A4Vq_S5wd')] },
-  { key: 'hrop', name: 'HR', tab: 'HR.OP2027', drive: [F('2027 HR operations', '1-zUInTEeAXAcNHwVNiJCDG-uhS3pq1i9'), F('2026 HR', '1NIqVxYRWbKUubGs1tS2HfpOp2oBpty5L')] },
-  { key: 'legal', name: 'Legal', tab: 'LEGAL.2027', drive: [F('Govianu.legal', '1UqFYS8PY81ciBH2h_5Hg-ljTfQPsljPW'), F('2027 legal projects', '1GioXGe8liAZcn74Vn5yF9zo6UA121scg'), F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P'), F('2027 Govt works', '1SrWSXsjeNpunUyYHp_UKpS0IHHBOgvvq'), F('2026 Legal team', '1Mxb_UG_Fn61OS2-sBBiGkZwM9RkSS5uM'), F('Empanelled associates', '1Fd8c8M--MXO5DwLnKxV8JFBWNBKNoIA3')] },
-  { key: 'digital', name: 'Digital', tab: 'DIGITAL.2027', drive: [F('2027 digital govianu', '16uI9-FfGHHeiEjwLXYcPHOfFjhk4gm_c'), F('Govianu.Digitalmarketing', '1AEnSPaZJCK67YcV6JjDvkx1uGz_14H77'), F('2026 Digital marketing', '1c1tk1d71GQzg-r8fARYvEbZXsHDryXOu')] },
-  { key: 'architecture', name: 'Architecture', tab: 'ARCHITECTS', drive: [F('2027 Govianu.Architect', '1CzKnjxcR3Lp-jVhKkIiPMokbntW-_PAq'), F('2027 projects', '1PGU5I6nw6qirOLkYYdpvWKxc-5_hy8YG'), F('Onboarded', '1bGwPFshDaJCb_ooKKldiymt2YoQxeXSC'), F('2027 Architect', '1svb3CdH42-9IYwn4HOX_tAhSK8jqd7MI')] },
-  { key: 'accounts', name: 'Accounts', tab: 'FUNDS.2027', drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
+  // tab: the main project tab (DPR updates are written back there); more: other project tabs merged into the same
+  // project cards; tables: the department's other tabs (trackers, task logs), shown as they are under "Sheet tabs"
+  { key: 'sales', name: 'Sales', tab: 'SALES.2027', tables: ['SALES POTENTIALS', 'ONBOARD.JV', 'JV potentials', 'JV'], own: /employee.*handled|handled\s*by/i, drive: [F('Govianu.sales', '1zTfQjnjisu5ZCwNNRcEsBTh9LhTU94lD'), F('2026.Sales', '1OtVDONJzdXLscuFT9vVqO1_A4Vq_S5wd')] },
+  { key: 'hrop', name: 'HR', tab: 'HR.OP2027', tables: ['HR', 'OPERATIONS', 'COMMON TASK'], drive: [F('2027 HR operations', '1-zUInTEeAXAcNHwVNiJCDG-uhS3pq1i9'), F('2026 HR', '1NIqVxYRWbKUubGs1tS2HfpOp2oBpty5L')] },
+  { key: 'legal', name: 'Legal', tab: 'LEGAL.2027', more: ['GOVTWRKS.2027', 'CASE.2027', 'DOCPROJECT.2027'], tables: ['CASE.LEGAL', 'GOVTWORKS', 'LIASON'], drive: [F('Govianu.legal', '1UqFYS8PY81ciBH2h_5Hg-ljTfQPsljPW'), F('2027 legal projects', '1GioXGe8liAZcn74Vn5yF9zo6UA121scg'), F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P'), F('2027 Govt works', '1SrWSXsjeNpunUyYHp_UKpS0IHHBOgvvq'), F('2026 Legal team', '1Mxb_UG_Fn61OS2-sBBiGkZwM9RkSS5uM'), F('Empanelled associates', '1Fd8c8M--MXO5DwLnKxV8JFBWNBKNoIA3')] },
+  { key: 'digital', name: 'Digital', tab: 'DIGITAL.2027', tables: ['DIG.MARKETING'], drive: [F('2027 digital govianu', '16uI9-FfGHHeiEjwLXYcPHOfFjhk4gm_c'), F('Govianu.Digitalmarketing', '1AEnSPaZJCK67YcV6JjDvkx1uGz_14H77'), F('2026 Digital marketing', '1c1tk1d71GQzg-r8fARYvEbZXsHDryXOu')] },
+  { key: 'architecture', name: 'Architecture', tab: 'ARCHITECTS', more: ['EXECUTION.2027'], tables: ['ENGINEERS'], drive: [F('2027 Govianu.Architect', '1CzKnjxcR3Lp-jVhKkIiPMokbntW-_PAq'), F('2027 projects', '1PGU5I6nw6qirOLkYYdpvWKxc-5_hy8YG'), F('Onboarded', '1bGwPFshDaJCb_ooKKldiymt2YoQxeXSC'), F('2027 Architect', '1svb3CdH42-9IYwn4HOX_tAhSK8jqd7MI')] },
+  { key: 'accounts', name: 'Accounts', tab: 'FUNDS.2027', tables: ['funds(acc)', 'ACCOUNTS'], drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
 ];
+// Friendly names for the tabs. A tab whose name contains "credential" or "password" is never read.
+const TAB_LABEL = { 'SALES.2027': 'Sales projects', 'HR.OP2027': 'HR projects', 'LEGAL.2027': 'Legal projects', 'GOVTWRKS.2027': 'Govt works', 'CASE.2027': 'Court cases', 'DOCPROJECT.2027': 'Documents', 'DIGITAL.2027': 'Digital projects', 'ARCHITECTS': 'Architects log', 'EXECUTION.2027': 'Execution', 'FUNDS.2027': 'Funds projects', 'SALES POTENTIALS': 'Sales leads', 'ONBOARD.JV': 'Onboarded JVs', 'JV potentials': 'JV potentials', 'JV': 'JV tasks', 'HR': 'HR task log', 'OPERATIONS': 'Operations', 'COMMON TASK': 'Common tasks', 'CASE.LEGAL': 'Case tracker', 'GOVTWORKS': 'Govt works tracker', 'LIASON': 'Liaison', 'DIG.MARKETING': 'Marketing task log', 'ENGINEERS': 'Engineers log', 'funds(acc)': 'Bank & funds', 'ACCOUNTS': 'Accounts tasks' };
+const tabLabel = (t) => TAB_LABEL[t] || t;
+const SECRET_TAB = /credential|password|secret/i;
 const ALL_DEPT_FOLDER = F('2027 ALL DEPT (all departments)', process.env.CRM_DRIVE_FOLDER || '1PEx6rPZ4Zb48G53EaTN9SdxsYD9XttKh');
 const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
 
@@ -215,23 +221,37 @@ function parseTaskLog(rows) {
   return [...byKey.values()];
 }
 const keyOf = (name) => String(name).toUpperCase().replace(/^\d{4}\s*/, '').replace(/[^A-Z0-9]/g, '');
+const URL_RE = /^https?:\/\//i;
+// a link cell with no header ("calude updates" / "drive updates" columns): name it by where it points
+const linkLabel = (url, header) => {
+  if (header && !/^(calude|claude|drive)\s*updates?$/i.test(header)) return header;
+  return /claude\.ai/i.test(url) ? 'Claude chat' : /drive\.google\.com\/drive\/(u\/\d+\/)?folders/i.test(url) ? 'Drive folder' : /drive\.google/i.test(url) ? 'Drive file' : /spreadsheets/i.test(url) ? 'Sheet' : /document/i.test(url) ? 'Doc' : 'Link';
+};
 function parseTab(rows) {
-  const head = (rows[0] || []).map((h) => String(h || '').trim());
+  const head = (rows[0] || []).map((h) => String(h || '').replace(/\s+/g, ' ').trim());
   if (/^date$/i.test(head[0] || '')) return parseTaskLog(rows);
-  const col = (re) => head.findIndex((h, i) => i > 0 && re.test(h));
+  // the project name is usually in column A, but some tabs (DIGITAL.2027) start with link columns
+  let nc = head.findIndex((h) => /PROJECT\s*NAME/i.test(h));
+  if (nc < 0) nc = 0;
+  const col = (re) => head.findIndex((h, i) => i !== nc && re.test(h));
   const ci = { pin: col(/GMAP|PIN/i), revenue: col(/REVENUE/i), rating: col(/RATING/i), details: col(/DETAILS/i) };
   const dateCols = head.map((h, i) => ({ i, date: dateFromLabel(h) })).filter((x) => x.date);
-  const fieldCols = head.map((h, i) => ({ i, h })).filter((x) => x.i > 0 && x.h && !Object.values(ci).includes(x.i) && !dateFromLabel(x.h));
+  const fieldCols = head.map((h, i) => ({ i, h })).filter((x) => x.i !== nc && !Object.values(ci).includes(x.i) && !dateFromLabel(x.h));
   const projects = [];
   let section = '';
   for (const r of rows.slice(1)) {
-    const name = String(r[0] || '').trim();
-    if (!name) continue;
-    const isUrl = /^https?:/i.test(String(r[1] || ''));
-    if ((/PROJECTS\s*$/i.test(name) && r.slice(1).every((c) => !String(c || '').trim())) || (/^ONLY\b|HANDOVER/i.test(name) && !isUrl)) { section = name.replace(/GOVIANU/i, '').trim(); continue; }
+    const name = String(r[nc] || '').replace(/\s+/g, ' ').trim();
+    if (!name || URL_RE.test(name)) continue;
+    const after = (r || []).slice(nc + 1).filter((c) => String(c || '').trim());
+    if ((/PROJECTS\s*$/i.test(name) && !after.length) || (/^ONLY\b|HANDOVER/i.test(name) && !URL_RE.test(String(after[0] || '')))) { section = name.replace(/GOVIANU/i, '').trim(); continue; }
     const get = (i) => (i >= 0 ? String(r[i] || '').trim().replace(/^[.\-]+$/, '') : '');
     const fields = {};
-    for (const f of fieldCols) if (get(f.i)) fields[f.h] = get(f.i);
+    for (const f of fieldCols) {
+      const v = get(f.i);
+      if (!v) continue;
+      if (URL_RE.test(v)) fields[linkLabel(v, f.h)] = v; // claude / drive links: an "Open" link on the project
+      else if (f.h) fields[f.h] = v;
+    }
     projects.push({
       key: keyOf(name), name, section, pin: get(ci.pin), revenue: get(ci.revenue), rating: get(ci.rating), details: get(ci.details), fields,
       // "N/A", "NA", "0", "-" in a day column mean nothing happened that day
@@ -241,10 +261,32 @@ function parseTab(rows) {
   return projects;
 }
 // Merge into the department: keeps DPR updates, replaces sheet facts, adds sheet updates not seen before
-function importTab(deptKey, rows) {
+function importTab(deptKey, rows) { return applyProjects(deptKey, parseTab(rows)); }
+// Several project tabs of one department (LEGAL.2027 + GOVTWRKS.2027 + CASE.2027 …): the same project in two tabs
+// becomes one card. Updates from the other tabs carry the tab's name ("Govt works"), and so do their extra columns.
+function importTabs(deptKey, list) {
+  const byKey = new Map();
+  list.forEach(({ tab, rows }, n) => {
+    const label = tabLabel(tab);
+    for (const p of parseTab(rows)) {
+      if (n > 0) {
+        p.updates.forEach((u) => { u.tab = label; });
+        p.fields = Object.fromEntries(Object.entries(p.fields).map(([k, v]) => [label + ' · ' + k, v]));
+      }
+      const cur = byKey.get(p.key);
+      if (!cur) { byKey.set(p.key, { ...p, tabs: [label] }); continue; }
+      cur.tabs.push(label);
+      for (const k of ['section', 'pin', 'revenue', 'rating', 'details']) if (!cur[k] && p[k]) cur[k] = p[k];
+      Object.assign(cur.fields, p.fields);
+      cur.updates.push(...p.updates);
+    }
+  });
+  return applyProjects(deptKey, [...byKey.values()]);
+}
+function applyProjects(deptKey, parsed) {
   const dept = (db.depts[deptKey] ||= { projects: [] });
   let added = 0;
-  for (const p of parseTab(rows)) {
+  for (const p of parsed) {
     let cur = dept.projects.find((x) => x.key === p.key);
     if (!cur) { cur = { id: uid(), updates: [] }; dept.projects.push(cur); }
     const keep = cur.updates || [];
@@ -254,9 +296,10 @@ function importTab(deptKey, rows) {
       const fromDpr = keep.filter((k) => k.source === 'dpr' && k.date === u.date).map((k) => k.text.trim());
       const text = u.text.split(' | ').filter((part) => !fromDpr.includes(part.trim())).join(' | ').trim();
       if (!text) continue;
-      if (keep.some((k) => k.source === 'sheet' && k.date === u.date && k.text === text)) continue;
+      const sameTab = (k) => (k.tab || '') === (u.tab || '');
+      if (keep.some((k) => k.source === 'sheet' && k.date === u.date && sameTab(k) && k.text === text)) continue;
       // the same day's sheet cell was edited: replace the earlier copy instead of adding another
-      const old = keep.find((k) => k.source === 'sheet' && k.date === u.date && (text.startsWith(k.text) || k.text.startsWith(text)));
+      const old = keep.find((k) => k.source === 'sheet' && k.date === u.date && sameTab(k) && (text.startsWith(k.text) || k.text.startsWith(text)));
       if (old) { old.text = text; continue; }
       keep.push({ id: uid(), at: now(), ...u, text }); added++;
     }
@@ -265,6 +308,30 @@ function importTab(deptKey, rows) {
   save();
   return { projects: dept.projects.length, updatesAdded: added };
 }
+// The department's other tabs (trackers, task logs, leads), kept as tables: header + rows, empty rows and columns
+// dropped. Stored in data/crm-tables.json, apart from crm.json, because some tabs have a thousand rows.
+const TABLES_FILE = path.join(DATA_DIR, 'crm-tables.json');
+let tables = {};
+try { tables = JSON.parse(fs.readFileSync(TABLES_FILE, 'utf8')); } catch { tables = {}; }
+const MAX_TABLE_ROWS = 2000;
+function parseTable(raw) {
+  const rows = (raw || []).map((r) => (r || []).map((c) => String(c ?? '').replace(/\s+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1').slice(0, 800)));
+  // the header: of the first 6 rows, the one with the most plain-text cells (some tabs have links above the header)
+  let hi = 0, best = -1;
+  rows.slice(0, 6).forEach((r, i) => { const n = r.filter((c) => c && !URL_RE.test(c) && !/^[\d.,]+$/.test(c)).length; if (n > best) { best = n; hi = i; } });
+  const width = Math.max(0, ...rows.map((r) => r.length));
+  const head = Array.from({ length: width }, (_, i) => rows[hi][i] || rows.slice(0, hi).map((r) => r[i]).find((c) => c && !URL_RE.test(c)) || '');
+  const body = rows.slice(hi + 1).filter((r) => r.some(Boolean));
+  const keepCol = head.map((h, i) => Boolean(h) || body.some((r) => r[i]));
+  const pick = (r) => r.filter((_, i) => keepCol[i]);
+  return { head: pick(head).map((h, i) => h || 'Column ' + (i + 1)), rows: body.slice(0, MAX_TABLE_ROWS).map((r) => { const x = pick(r); while (x.length < pick(head).length) x.push(''); return x; }), total: body.length };
+}
+function importTable(deptKey, tab, raw) {
+  const t = parseTable(raw);
+  (tables[deptKey] ||= {})[tab] = { tab, label: tabLabel(tab), ...t, at: now() };
+  return t.total;
+}
+const saveTables = () => fs.writeFileSync(TABLES_FILE, JSON.stringify(tables));
 // Files in the department's main Drive folder (newest first). Needs GOOGLE_SERVICE_ACCOUNT_FILE and the folder shared
 // with the service account's email; without it the Department page still shows the folder links.
 const driveCache = {};
@@ -332,13 +399,27 @@ async function importFromSheet() {
   const { GoogleAuth } = require('google-auth-library');
   const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'] }).getClient();
   if (!sheetId()) return { skipped: 'No Google Sheet connected yet' };
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId()}`;
+  // one request for the tab names, one for every department tab (the Sheets API allows 60 reads a minute)
+  const titles = new Set(((await c.request({ url: base + '?fields=sheets.properties.title' })).data.sheets || []).map((s) => s.properties.title));
+  const wanted = [...new Set(DEPARTMENTS.flatMap((d) => [d.tab, ...(d.more || []), ...(d.tables || [])]))].filter((t) => titles.has(t) && !SECRET_TAB.test(t));
+  const q = (t) => `'${t.replace(/'/g, "''")}'!A1:AZ${MAX_TABLE_ROWS + 10}`;
+  const r = await c.request({ url: `${base}/values:batchGet?${wanted.map((t) => 'ranges=' + encodeURIComponent(q(t))).join('&')}` });
+  const got = {}; wanted.forEach((t, i) => { got[t] = r.data.valueRanges?.[i]?.values || []; });
+  return importAll(got);
+}
+// { 'SALES.2027': rows, … } -> every department's projects and tables (also used by scripts/crm-import.js --file)
+function importAll(got) {
   const out = {};
   for (const d of DEPARTMENTS) {
     try {
-      const r = await c.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${sheetId()}/values/${encodeURIComponent(d.tab + '!A1:AZ400')}` });
-      out[d.key] = importTab(d.key, r.data.values || []);
+      const list = [d.tab, ...(d.more || [])].filter((t) => got[t]).map((tab) => ({ tab, rows: got[tab] }));
+      out[d.key] = list.length ? importTabs(d.key, list) : { error: d.tab + ' tab not found' };
+      out[d.key].tables = {};
+      for (const t of d.tables || []) if (got[t] && !SECRET_TAB.test(t)) out[d.key].tables[t] = importTable(d.key, t, got[t]);
     } catch (e) { out[d.key] = { error: e.message }; }
   }
+  saveTables();
   return out;
 }
 
@@ -473,7 +554,7 @@ router.get('/api/me', h((req) => ({
   people: req.mgr ? db.users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, departments: u.departments })) : undefined,
   // calls show for Sales and for anyone whose phone number is linked to MyOperator
   // My calls shows only for people whose calls come through the company MyOperator number (810); own-SIM phones are not visible to us
-  calls: { show: calls.identity(req.u).ids.size > 0, linked: calls.linked(req.u) },
+  calls: { show: calls.identity(req.u).ids.size > 0, linked: calls.linked(req.u), sales: req.dept === 'sales' || (req.u.departments || []).includes('sales') },
 })));
 router.post('/api/password', h((req) => {
   if (!checkPw(req.body.old, req.u.pw)) throw err(400, 'Current password is wrong');
@@ -747,7 +828,18 @@ router.get('/api/dept/:key', h(async (req) => {
   const members = db.users.filter((u) => (u.departments || []).includes(key) && u.active !== false).map((u) => ({ name: u.name, role: u.role }));
   const drive = { folders: DEPT[key].drive || [], all: ALL_DEPT_FOLDER, sheet: sheetUrl(), tab: DEPT[key].tab, files: await driveFiles(key) };
   const status = {}; for (const p of d.projects) { const k = statusKey(p); if (k !== 'people') status[k] = (status[k] || 0) + 1; }
-  return { key, name: DEPT[key].name, own: Boolean(own), mine, showingAll, status, byPerson, importedAt: d.importedAt || null, members, drive, projects: projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
+  const tabList = (DEPT[key].tables || []).map((t) => tables[key]?.[t]).filter(Boolean).map((t) => ({ tab: t.tab, label: t.label, total: t.total, at: t.at }));
+  return { key, name: DEPT[key].name, own: Boolean(own), mine, showingAll, status, byPerson, importedAt: d.importedAt || null, members, drive, tables: tabList, projectTabs: [DEPT[key].tab, ...(DEPT[key].more || [])].map(tabLabel), projects: projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
+}));
+
+// one of the department's other tabs, as a table
+router.get('/api/dept/:key/table', h((req) => {
+  const key = req.params.key;
+  if (!DEPT[key]) throw err(404, 'Unknown department');
+  if (!req.mgr && req.dept !== key && !(req.u.departments || []).includes(key)) throw err(403, 'Not your department');
+  const t = tables[key]?.[String(req.query.tab || '')];
+  if (!t || !(DEPT[key].tables || []).includes(t.tab)) throw err(404, 'This tab has not been imported yet – HR can press Sync on the Sheet page');
+  return t;
 }));
 
 // My drive
@@ -974,4 +1066,4 @@ router.post('/api/import', mgr, h(() => importFromSheet()));
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, startRules: () => rules.start(), setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };
+module.exports = { router, addExpected, rules, startRules: () => rules.start(), setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };

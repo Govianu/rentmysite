@@ -98,7 +98,8 @@ function createSync(ctx) {
         const [, mo, d] = j.date.split('-').map(Number);
         let col = head.findIndex((h) => { const m = h.match(/^(\d{1,2})\.(\d{1,2})$/); return m && +m[1] === d && +m[2] === mo; });
         if (col < 0) { col = Math.max(head.length, 1); head[col] = `${d}.${mo}`; data.push({ range: `${q(tab)}!${colName(col)}1`, values: [[head[col]]] }); }
-        const ri = rows.findIndex((r, i) => i > 0 && ctx.keyOf(r[0] || '') === j.key);
+        const nc = Math.max(0, head.findIndex((h) => /PROJECT\s*NAME/i.test(h))); // DIGITAL.2027 has the name in column C
+        const ri = rows.findIndex((r, i) => i > 0 && ctx.keyOf(r[nc] || '') === j.key);
         if (ri < 0) continue;
         const cur = String(rows[ri][col] || '').trim();
         if (cur.split(' | ').some((part) => part.trim() === j.text.trim())) continue;
@@ -140,7 +141,7 @@ function createSync(ctx) {
   async function scan(api) {
     const pats = namePatterns(), byUser = {}, tabs = [];
     for (const title of await api.titles()) {
-      if (title === TAB) continue;
+      if (title === TAB || /credential|password|secret/i.test(title)) continue; // never read a passwords tab
       const rows = await api.get(`${q(title)}!A1:AZ3000`);
       let hi = rows.slice(0, 5).findIndex((r) => (r || []).filter((c) => String(c || '').trim()).length >= 2);
       if (hi < 0) hi = 0;
