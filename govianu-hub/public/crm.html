@@ -525,7 +525,7 @@ function salesCalls(){
   var date = S.callDate || S.me.today;
   api("/calls/team?date=" + date).then(function(d){
     var t = d.totals;
-    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Sales calls</h1><p class="meta">Only the Sales team’s calls on the company number (810): who called, who picked up, missed calls not called back, and recordings.</p></div><div style="flex:0 0 180px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div>' +
+    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Sales calls</h1><p class="meta">Only the Sales team’s calls on the company MyOperator number: who called, who picked up, missed calls not called back, and recordings.</p></div><div style="flex:0 0 180px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div>' +
       '<p class="lead">' + (t.calls || t.missed ? "The team had " + plural(t.calls, "call") + " " + dayWord(date) + " (" + t.callsOut + " made, " + t.callsIn + " answered) – " + t.connected + " connected, " + mins(t.talkSec) + " of talking. " + (t.missed ? plural(t.missed, "call") + " missed" + (t.missedNotCalledBack ? ", " + t.missedNotCalledBack + " not called back yet" : ", all called back") + ". " : "No missed calls. ") + plural(t.leadsApproached, "lead") + " reached." : "No calls " + dayWord(date) + " yet.") + "</p>" +
       callTiles(t) +
       '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls</th><th>Connected</th><th>Missed</th><th>Leads reached</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
