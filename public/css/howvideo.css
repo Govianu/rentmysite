@@ -1,0 +1,27 @@
+/* "How it works" video with chapters (js/howvideo.js). Each page maps these to its own colours:
+   the website sets them to its green and sun, the dashboard to its teal and marigold. */
+.hv {
+  --hv-accent: var(--green, var(--teal, #0E6B4A));
+  --hv-gold: var(--sun, var(--marigold, #F2A91D));
+  --hv-card: var(--card, var(--surface, #fff));
+  --hv-line: var(--line, #D6E2DC);
+  --hv-ink: var(--ink, #14212B);
+  --hv-muted: var(--muted, #4D5F57);
+  --hv-frame: #0B2A1F;
+  display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 1rem 1.5rem; align-items: start;
+}
+.hv-player { background: var(--hv-frame); border-radius: 16px; padding: 6px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--hv-gold) 30%, transparent); }
+.hv-player video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 11px; background: var(--hv-frame); }
+.hv-ch { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.hv-ch button { width: 100%; display: grid; grid-template-columns: 1.7rem minmax(0, 1fr) auto; gap: .6rem; align-items: center; text-align: left;
+  font: inherit; font-size: .92rem; color: var(--hv-ink); background: transparent; border: 0; border-radius: 10px; padding: .45rem .55rem; cursor: pointer; min-height: 40px; }
+.hv-ch button:hover { background: color-mix(in srgb, var(--hv-accent) 9%, transparent); }
+.hv-ch button[aria-current="true"] { background: color-mix(in srgb, var(--hv-accent) 14%, transparent); font-weight: 700; }
+.hv-n { width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; font-weight: 800;
+  background: var(--hv-card); color: var(--hv-accent); border: 1.5px solid color-mix(in srgb, var(--hv-accent) 35%, transparent); }
+.hv-ch button[aria-current="true"] .hv-n { background: var(--hv-accent); color: #fff; border-color: var(--hv-accent); }
+.hv-time { font-size: .8rem; color: var(--hv-muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 859px) {
+  .hv { grid-template-columns: 1fr; }
+  .hv-ch { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+}
