@@ -1,17 +1,19 @@
 // Office rules for the employee dashboard: office hours, late login / early logout, the morning "you have not logged
 // in" email, the evening DPR + priority-task check, and the DPR email to support.
-//   CRM_IN_TIME=09:15  CRM_OUT_TIME=18:00          office hours (India time)
+//   CRM_START_TIME=09:00  CRM_OUT_TIME=18:00       office hours (India time)
+//   CRM_IN_TIME=09:15                               login buffer: logging in after this is late
 //   CRM_NOLOGIN_AT=09:30                            "you have not logged in today" email to the person, list to HR
-//   CRM_DPR_CHECK_AT=18:30                          HR gets the list of people with no DPR / no priority task today
+//   CRM_DPR_CHECK_AT=23:55                          DPRs can be sent until midnight; then HR gets the list of who has not
 //   CRM_WEEK_OFF=0                                  days with no rules (0 = Sunday; "0,6" = Sunday and Saturday)
 //   CRM_DPR_TO=support@govianu.com  CRM_DPR_CC=maheshgovianu@gmail.com
 // A person on leave (approved, or ticked "On leave" by HR) gets no emails and HR gets none about them. A late login or
 // early logout with HR's permission is fine; without it, it shows in red and HR is emailed.
 const hm = (s, d) => { const m = String(s || d).match(/^(\d{1,2}):(\d{2})$/) || String(d).match(/^(\d{1,2}):(\d{2})$/); return +m[1] * 60 + +m[2]; };
+const START = hm(process.env.CRM_START_TIME, '09:00');
 const IN = hm(process.env.CRM_IN_TIME, '09:15');
 const OUT = hm(process.env.CRM_OUT_TIME, '18:00');
 const NOLOGIN_AT = hm(process.env.CRM_NOLOGIN_AT, '09:30');
-const DPR_CHECK_AT = hm(process.env.CRM_DPR_CHECK_AT, '18:30');
+const DPR_CHECK_AT = hm(process.env.CRM_DPR_CHECK_AT, '23:55');
 const WEEK_OFF = String(process.env.CRM_WEEK_OFF ?? '0').split(',').map((x) => x.trim()).filter(Boolean).map(Number);
 const DPR_TO = process.env.CRM_DPR_TO || 'support@govianu.com';
 const DPR_CC = process.env.CRM_DPR_CC || 'maheshgovianu@gmail.com';
@@ -102,7 +104,7 @@ function createRules(ctx) {
       for (const u of missing) {
         db.notices[`${d}|nologin|${u.id}`] = now();
         mail(u.email, 'You have not logged in today',
-          `Hi ${u.name.split(' ')[0]},\n\nYou have not logged in to the Govianu employee dashboard today (${longDate(d)}). Office starts at ${clock(IN)}.\n\n` +
+          `Hi ${u.name.split(' ')[0]},\n\nYou have not logged in to the Govianu employee dashboard today (${longDate(d)}). Office starts at ${clock(START)} – please log in by ${clock(IN)}.\n\n` +
           `Log in here: ${HUB_URL}\n\nOn leave or out on work? Tell HR so they can mark it – then these emails stop.\n\nGovianu HR`);
       }
       if (missing.length) mail(ctx.HR_EMAIL, `Not logged in by ${clock(NOLOGIN_AT)}: ${plural(missing.length, 'person')}`,
@@ -117,7 +119,7 @@ function createRules(ctx) {
         return { u, here, miss };
       }).filter((r) => r.miss.length);
       if (rows.length) mail(ctx.HR_EMAIL, `Not done today: DPR / priority task – ${plural(rows.length, 'person')}`,
-        `By ${clock(DPR_CHECK_AT)} today (${longDate(d)}) these people have not sent:\n\n` +
+        `By the end of today (${longDate(d)}) these people have not sent:\n\n` +
         rows.map((r) => `• ${r.u.name}${deptText(r.u)} – no ${r.miss.join(' and no ')}${r.here ? '' : ' (did not log in today)'}`).join('\n') +
         `\n\n${HUB_URL}`);
     }
@@ -155,7 +157,7 @@ function createRules(ctx) {
   return {
     IN, OUT, NOLOGIN_AT, DPR_CHECK_AT, DPR_TO, DPR_CC, clock, minOf, flags, withFlags, workingDay, isHoliday, permitted,
     autoCheckIn, afterCheckIn, afterCheckOut, tick, start, dprMail, dprToday, tasksToday, staff,
-    info: () => ({ inMin: IN, outMin: OUT, inTime: clock(IN), outTime: clock(OUT), noLoginAt: clock(NOLOGIN_AT), dprCheckAt: clock(DPR_CHECK_AT), weekOff: WEEK_OFF, dprTo: DPR_TO, dprCc: DPR_CC }),
+    info: () => ({ startTime: clock(START), inMin: IN, outMin: OUT, inTime: clock(IN), outTime: clock(OUT), noLoginAt: clock(NOLOGIN_AT), dprCheckAt: clock(DPR_CHECK_AT), weekOff: WEEK_OFF, dprTo: DPR_TO, dprCc: DPR_CC }),
   };
 }
 
