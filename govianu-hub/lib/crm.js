@@ -17,7 +17,9 @@ const DATA_DIR = path.resolve(__dirname, '..', process.env.DATA_DIR || 'data');
 const FILE = path.join(DATA_DIR, 'crm.json');
 const SECRET = process.env.JWT_SECRET || 'dev-only-secret-change-me';
 const COOKIE = 'crm_session';
-const SHEET_ID = process.env.CRM_SHEET_ID || '1OAmtvZhfx1B_FNAb1u8jDA2JMke9oy9kYp7bzZRgT6o';
+// The Google Sheet: HR or admin pastes its link in the dashboard (Sheet page); CRM_SHEET_ID in .env is the fallback
+const sheetId = () => db.settings?.sheetId || process.env.CRM_SHEET_ID || '';
+const sheetUrl = () => (sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '');
 const MAX_TASKS = 5;
 const HR_EMAIL = process.env.CRM_HR_EMAIL || 'hrgovianuwealth@gmail.com';
 const CODE_HOURS = 12;
@@ -38,7 +40,7 @@ const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
 
 // ───────── store ─────────
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [] });
+const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {} });
 let db;
 try { db = { ...empty(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { db = empty(); }
 let timer;
@@ -247,10 +249,11 @@ async function importFromSheet() {
   if (!f || !fs.existsSync(f)) throw err(400, 'GOOGLE_SERVICE_ACCOUNT_FILE is not set in .env – share the sheet with the service account, or use scripts/crm-import.js --file');
   const { GoogleAuth } = require('google-auth-library');
   const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'] }).getClient();
+  if (!sheetId()) return { skipped: 'No Google Sheet connected yet' };
   const out = {};
   for (const d of DEPARTMENTS) {
     try {
-      const r = await c.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(d.tab + '!A1:AZ400')}` });
+      const r = await c.request({ url: `https://sheets.googleapis.com/v4/spreadsheets/${sheetId()}/values/${encodeURIComponent(d.tab + '!A1:AZ400')}` });
       out[d.key] = importTab(d.key, r.data.values || []);
     } catch (e) { out[d.key] = { error: e.message }; }
   }
@@ -493,7 +496,7 @@ function applyDpr(r, u, manager) {
 // ───────── calls (MyOperator, through the hub) and the Google Sheet ─────────
 const calls = require('./crm-calls');
 const callsFor = (u, date) => { try { return calls.summary(u, date); } catch { return null; } };
-const sheet = require('./crm-sheet').createSync({ db, save, uid, now, today, dayBefore: (d) => dayBefore(d), SHEET_ID, DEPARTMENTS, DEPT, userById, nameKeys, keyOf, applyDpr, callsFor });
+const sheet = require('./crm-sheet').createSync({ db, save, uid, now, today, dayBefore: (d) => dayBefore(d), sheetId, DEPARTMENTS, DEPT, userById, nameKeys, keyOf, applyDpr, callsFor });
 let syncTimer;
 function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => sheet.sync().catch(() => {}), 5000); }
 // Every few minutes: department tabs -> project history, then the DAILY REPORTS tab both ways
@@ -548,7 +551,40 @@ router.get('/api/calls/:id/recording', h(async (req, res) => {
 }));
 
 // Google Sheet: status, and "Sync now" for HR / admin
-router.get('/api/sheet', h(() => ({ ...sheet.state(), tab: sheet.TAB, url: `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`, auto: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE) })));
+const sheetLib = require('./crm-sheet');
+router.get('/api/sheet', h((req) => ({ ...sheet.state(), tab: sheet.TAB, url: sheetUrl(), connected: Boolean(sheetId()), auto: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE), shareWith: req.mgr ? sheetLib.serviceEmail() : undefined, tabs: req.mgr ? db.sheetRows?.tabs || [] : undefined, scannedAt: db.sheetRows?.at || null })));
+// HR / admin connects the sheet by pasting its link
+router.post('/api/sheet/connect', mgr, h(async (req) => {
+  const id = sheetLib.sheetIdFrom(req.body.link);
+  if (!id) throw err(400, 'Paste the link of the Google Sheet (it looks like docs.google.com/spreadsheets/d/…)');
+  db.settings ||= {};
+  if (db.settings.sheetId !== id) { db.settings.sheetId = id; db.sheetRows = null; db.sheetSync = null; }
+  db.settings.sheetBy = req.u.name; db.settings.sheetAt = now(); save();
+  return { ...(await sheet.sync()), url: sheetUrl() };
+}));
+// The rows of the sheet that carry this person's name, as they are in the sheet (grouped by tab in the dashboard)
+router.get('/api/sheet/rows', h((req) => {
+  const u = userById(whoFor(req));
+  if (!u) throw err(404, 'Not found');
+  return { user: { id: u.id, name: u.name, sheetName: u.sheetName || '' }, at: db.sheetRows?.at || null, connected: Boolean(sheetId()), url: sheetUrl(), rows: db.sheetRows?.byUser?.[u.id] || [],
+    edits: (db.sheetEdits || []).filter((e) => e.uid === u.id).slice(0, 30) };
+}));
+router.put('/api/sheet/rows', h(async (req) => {
+  const u = userById(req.mgr && req.body.uid ? req.body.uid : req.u.id);
+  if (!u) throw err(404, 'Not found');
+  if (!Array.isArray(req.body.values)) throw err(400, 'Nothing to save');
+  return sheet.editRow(u, req.u, req.mgr, String(req.body.tab || ''), Number(req.body.row), req.body.values.slice(0, 52));
+}));
+// HR: how much of the sheet belongs to each person, and every change made from the dashboard
+router.get('/api/sheet/team', mgr, h(() => {
+  const by = db.sheetRows?.byUser || {};
+  const people = db.users.filter((u) => u.active !== false).map((u) => {
+    const rows = by[u.id] || [], tabs = {};
+    for (const r of rows) tabs[r.tab] = (tabs[r.tab] || 0) + 1;
+    return { id: u.id, name: u.name, sheetName: u.sheetName || '', departments: deptsOf(u).map((k) => DEPT[k].name), rows: rows.length, tabs };
+  }).sort((a, b) => b.rows - a.rows || a.name.localeCompare(b.name));
+  return { at: db.sheetRows?.at || null, tabs: db.sheetRows?.tabs || [], people, edits: (db.sheetEdits || []).slice(0, 100).map((e) => ({ ...e, whose: userById(e.uid)?.name || '' })) };
+}));
 router.post('/api/sheet/sync', mgr, h(async () => {
   const projects = await importFromSheet().catch((e) => ({ error: e.message }));
   return { ...(await sheet.sync()), projects };
@@ -572,7 +608,7 @@ router.get('/api/dept/:key', h(async (req) => {
     byPerson = [...m.values()].map((x) => ({ name: x.name, account: users.find((u) => nameKeys(u).includes(letters(x.name)))?.name || '', ...stats(x.list) })).sort((a, b) => b.projects - a.projects);
   }
   const members = db.users.filter((u) => (u.departments || []).includes(key) && u.active !== false).map((u) => ({ name: u.name, role: u.role }));
-  const drive = { folders: DEPT[key].drive || [], all: ALL_DEPT_FOLDER, sheet: `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`, tab: DEPT[key].tab, files: await driveFiles(key) };
+  const drive = { folders: DEPT[key].drive || [], all: ALL_DEPT_FOLDER, sheet: sheetUrl(), tab: DEPT[key].tab, files: await driveFiles(key) };
   return { key, name: DEPT[key].name, own: Boolean(own), mine, byPerson, importedAt: d.importedAt || null, members, drive, projects: projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
 }));
 

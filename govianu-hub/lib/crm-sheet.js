@@ -112,12 +112,81 @@ function createSync(ctx) {
     return cells;
   }
 
+  // ───── every tab, every row, every column: find each employee's name and keep that row for their dashboard ─────
+  const norm = (x) => ' ' + String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  function namePatterns() {
+    const active = db.users.filter((u) => u.active !== false);
+    const first = (u) => norm(String(u.name || '').trim().split(/\s+/)[0]);
+    const count = {}; for (const u of active) count[first(u)] = (count[first(u)] || 0) + 1;
+    const out = new Map();
+    for (const u of active) {
+      const p = new Set([norm(u.name)]);
+      for (const x of String(u.sheetName || '').split(/[,/&]| and /i)) if (norm(x).trim().length >= 3) p.add(norm(x));
+      // the first name alone ("Ramya") only when no one else has it and it is not too short
+      if (first(u).trim().length >= 4 && count[first(u)] === 1) p.add(first(u));
+      out.set(u.id, [...p].filter((x) => x.trim().length >= 3));
+    }
+    return out;
+  }
+  const hasName = (cell, phrases) => { const c = norm(cell); return phrases.some((p) => c.includes(p)); };
+  async function scan(api) {
+    const pats = namePatterns(), byUser = {}, tabs = [];
+    for (const title of await api.titles()) {
+      if (title === TAB) continue;
+      const rows = await api.get(`${q(title)}!A1:AZ3000`);
+      let hi = rows.slice(0, 5).findIndex((r) => (r || []).filter((c) => String(c || '').trim()).length >= 2);
+      if (hi < 0) hi = 0;
+      const head = (rows[hi] || []).map((h) => String(h || '').replace(/\s+/g, ' ').trim());
+      let section = '', matched = 0;
+      for (let i = hi + 1; i < rows.length; i++) {
+        const row = (rows[i] || []).map((c) => String(c ?? '').trim());
+        const filled = row.filter(Boolean);
+        if (!filled.length) continue;
+        if (filled.length === 1 && row[0] && row[0].length < 60) { section = row[0]; continue; } // a heading row like "ONGOING PROJECTS"
+        let hit = false;
+        for (const [id, phrases] of pats) {
+          const col = row.findIndex((c) => c && hasName(c, phrases));
+          if (col < 0) continue;
+          (byUser[id] ||= []).push({ tab: title, row: i + 1, section, head: head.slice(0, Math.max(head.length, row.length)), values: row, col });
+          hit = true;
+        }
+        if (hit) matched++;
+      }
+      tabs.push({ title, rows: Math.max(0, rows.length - hi - 1), matched });
+    }
+    for (const k of Object.keys(byUser)) byUser[k] = byUser[k].slice(0, 1500);
+    db.sheetRows = { at: now(), tabs, byUser };
+  }
+  // A person (or HR) changes one of their rows in the dashboard: it is written back to the same row in the sheet
+  async function editRow(user, editor, manager, tab, row, values) {
+    const list = db.sheetRows?.byUser?.[user.id] || [];
+    const e = list.find((x) => x.tab === tab && x.row === Number(row));
+    if (!e) throw Object.assign(new Error('This row is not in your sheet rows – press Sync and try again'), { status: 404 });
+    const api = sheetsApi || (await realApi(ctx.sheetId()));
+    if (!api) throw Object.assign(new Error('The Google Sheet is not connected'), { status: 400 });
+    const phrases = namePatterns().get(user.id) || [];
+    const width = Math.max(e.head.length, e.values.length, values.length);
+    const cur = ((await api.get(`${q(tab)}!A${e.row}:${colName(width - 1)}${e.row}`))[0] || []).map((c) => String(c ?? '').trim());
+    if (!cur.some((c) => hasName(c, phrases))) throw Object.assign(new Error('Someone changed this part of the sheet. Press Sync, then try again.'), { status: 409 });
+    const next = Array.from({ length: width }, (_, i) => String(values[i] ?? '').trim());
+    if (!manager && !next.some((c) => hasName(c, phrases))) throw Object.assign(new Error('Keep your name in the row – ask HR to move it to someone else'), { status: 400 });
+    const changes = next.map((v, i) => (v !== (cur[i] || '') ? { field: e.head[i] || colName(i), from: cur[i] || '', to: v } : null)).filter(Boolean);
+    if (!changes.length) return e;
+    await api.update([{ range: `${q(tab)}!A${e.row}`, values: [next] }]);
+    e.values = next;
+    (db.sheetEdits ||= []).unshift({ id: uid(), at: now(), uid: user.id, by: editor.name, byId: editor.id, tab, row: e.row, changes });
+    db.sheetEdits.splice(500);
+    save();
+    return e;
+  }
+
   let running = null;
   async function sync() {
     if (running) return running;
     running = (async () => {
       const s = state();
-      const api = sheetsApi || (await realApi(ctx.SHEET_ID));
+      if (!ctx.sheetId()) { Object.assign(s, { ok: false, error: 'No Google Sheet connected yet: HR or admin pastes the sheet link under Sheet.' }); save(); return s; }
+      const api = sheetsApi || (await realApi(ctx.sheetId()));
       if (!api) { Object.assign(s, { ok: false, error: 'Google Sheet is not connected: set GOOGLE_SERVICE_ACCOUNT_FILE in the hub .env and share the sheet with that account as an Editor.' }); save(); return s; }
       try {
         const titles = await api.titles();
@@ -185,6 +254,7 @@ function createSync(ctx) {
         if (toUpdate.length) await api.update(toUpdate);
         if (toAppend.length) await api.append(`${q(TAB)}!A1`, toAppend);
         const cells = cellJobs.length ? await writeProjectCells(api, cellJobs) : 0;
+        await scan(api);
         Object.assign(s, { at: now(), ok: true, error: '', pulled, pushed, cells });
       } catch (e) {
         const msg = e.response?.data?.error?.message || e.message;
@@ -196,7 +266,18 @@ function createSync(ctx) {
     })().finally(() => { running = null; });
     return running;
   }
-  return { sync, state, TAB, HEAD };
+  return { sync, state, editRow, TAB, HEAD };
 }
 
-module.exports = { createSync, setSheetsApi: (a) => { sheetsApi = a; }, TAB, HEAD };
+// The email the sheet must be shared with (the service account's own address, from its key file)
+function serviceEmail() {
+  try { return JSON.parse(fs.readFileSync(process.env.GOOGLE_SERVICE_ACCOUNT_FILE, 'utf8')).client_email || ''; } catch { return ''; }
+}
+// "https://docs.google.com/spreadsheets/d/<id>/edit#gid=0" or the bare id -> id
+function sheetIdFrom(link) {
+  const s = String(link || '').trim();
+  const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/) || s.match(/^([a-zA-Z0-9_-]{20,})$/);
+  return m ? m[1] : '';
+}
+
+module.exports = { createSync, setSheetsApi: (a) => { sheetsApi = a; }, serviceEmail, sheetIdFrom, TAB, HEAD };

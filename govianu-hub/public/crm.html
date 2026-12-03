@@ -146,6 +146,14 @@ th{font-size:.8rem;font-weight:600;color:var(--muted)}
 .c-out,.c-in{background:var(--ok)}.c-none{background:transparent;border:1.5px solid var(--muted)}.c-miss{background:var(--bad)}
 .crec{height:36px;max-width:100%;width:280px}
 .ptable tr[data-cperson]{cursor:pointer}.ptable tr[data-cperson]:hover td{background:var(--wash)}
+/* sheet rows */
+.rtab{margin-bottom:1rem}.rtab summary{list-style:none;cursor:pointer}.rtab summary::-webkit-details-marker{display:none}
+.rtab h3{margin:.4rem 0 .6rem;font-size:1rem}
+.rgrid{display:grid;gap:.7rem;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));margin-bottom:.6rem}
+.rcard{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.8rem .95rem}
+.rtop{display:flex;gap:.6rem;align-items:baseline;flex-wrap:wrap}.rtop b{flex:1 1 auto}
+.rfacts{display:grid;grid-template-columns:minmax(80px,max-content) minmax(0,1fr);gap:.25rem .9rem;margin:.55rem 0 0;font-size:.86rem}
+.rfacts dt{color:var(--muted)}.rfacts dd{margin:0;overflow-wrap:anywhere}.rfacts dt.me,.rfacts dt.me+dd{color:var(--brand);font-weight:600}
 /* department board */
 .dhead{margin-bottom:1rem}
 .dtitle{display:flex;gap:1rem;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
@@ -299,8 +307,8 @@ function login(mode){
 }
 function start(){ api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
 function tabsFor(){
-  var t = [["today", "My day"], ["dept", "Department"], ["leave", "Leave & comp-off"], ["attendance", "My attendance"]];
-  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Calls"], ["approvals", "Approvals"], ["register", "Attendance register"], ["reports", "DPR & tasks"], ["dept", "Projects"], ["people", "Employees"]].concat(S.me.dept === "all" ? [] : [["today", "My day"]]);
+  var t = [["today", "My day"], ["mysheet", "My sheet"], ["dept", "Department"], ["leave", "Leave & comp-off"], ["attendance", "My attendance"]];
+  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Calls"], ["sheet", "Sheet"], ["approvals", "Approvals"], ["register", "Attendance register"], ["reports", "DPR & tasks"], ["dept", "Projects"], ["people", "Employees"]].concat(S.me.dept === "all" ? [] : [["today", "My day"]]);
   return t;
 }
 function render(){
@@ -312,7 +320,7 @@ function render(){
   document.getElementById("lo").onclick = function(){ api("/logout", {method: "POST"}).then(function(){ S.me = null; login(); }); };
   document.getElementById("pw").onclick = profile;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, mysheet: mySheet, sheet: sheetTeam, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 var V = function(){ return document.getElementById("view"); };
 function changePw(){
@@ -421,12 +429,91 @@ function personCalls(uid, date){
     if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
   }).catch(fail);
 }
-function agoShort(ms){ var m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now –" : m < 60 ? m + " min" : ago(ms); }
+function agoShort(ms){ var m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now" : (m < 60 ? m + " min" : ago(ms)) + " ago"; }
+/* ───────── the Google Sheet: every row with the person's name, grouped by tab ───────── */
+function colLetter(i){ var s = ""; for (i++; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; }
+function fieldName(r, i){ return (r.head[i] || "").replace(/:\s*$/, "") || "Column " + colLetter(i); }
+function linkOr(v){ v = String(v || ""); return /^https?:\/\/\S+$/.test(v) ? '<a href="' + esc(v) + '" target="_blank" rel="noopener">Open link</a>' : esc(v); }
+function rowCard(r, i){
+  var title = r.values[0] && r.col !== 0 ? r.values[0] : r.values.filter(function(v, k){ return v && k !== r.col; })[0] || "Row " + r.row;
+  var facts = r.values.map(function(v, k){ return v && v !== title ? "<dt" + (k === r.col ? ' class="me"' : "") + ">" + esc(fieldName(r, k)) + "</dt><dd>" + linkOr(v) + "</dd>" : ""; }).join("");
+  return '<div class="rcard"><div class="rtop"><b>' + esc(title) + '</b><span class="meta">Row ' + r.row + '</span><button class="btn ghost sm" data-edit="' + i + '">Edit</button></div><dl class="rfacts">' + facts + "</dl></div>";
+}
+function rowsHtml(list, q){
+  q = (q || "").toLowerCase();
+  var shown = list.map(function(r, i){ return {r: r, i: i}; }).filter(function(x){ return !q || x.r.values.join(" ").toLowerCase().indexOf(q) > -1 || x.r.tab.toLowerCase().indexOf(q) > -1; });
+  var tabs = {}, order = [];
+  shown.forEach(function(x){ if (!tabs[x.r.tab]){ tabs[x.r.tab] = []; order.push(x.r.tab); } tabs[x.r.tab].push(x); });
+  return order.map(function(t){
+    var secs = {}, so = [];
+    tabs[t].forEach(function(x){ var k = x.r.section || ""; if (!secs[k]){ secs[k] = []; so.push(k); } secs[k].push(x); });
+    return '<details class="rtab" open><summary><h3>' + esc(t) + ' <span class="meta">' + plural(tabs[t].length, "row") + "</span></h3></summary>" +
+      so.map(function(k){ return (k ? '<p class="month">' + esc(tidy(k)) + "</p>" : "") + '<div class="rgrid">' + secs[k].map(function(x){ return rowCard(x.r, x.i); }).join("") + "</div>"; }).join("") + "</details>";
+  }).join("") || '<p class="empty">' + (q ? "Nothing matches “" + esc(q) + "”." : "No rows with this name in the sheet yet.") + "</p>";
+}
+// edit one row: every column of the sheet row, written back to the same row
+function editRowDialog(d, i, done){
+  var r = d.rows[i], dlg = document.getElementById("rd"), width = Math.max(r.head.length, r.values.length);
+  var fields = ""; for (var k = 0; k < width; k++) fields += '<label for="rv' + k + '">' + esc(fieldName(r, k)) + (k === r.col ? ' <span class="meta">(your name)</span>' : "") + '</label><textarea id="rv' + k + '" rows="1" data-k="' + k + '">' + esc(r.values[k] || "") + "</textarea>";
+  dlg.innerHTML = '<div class="pd-head"><div><span class="pill">' + esc(r.tab) + " · row " + r.row + '</span><h2>Edit this row</h2></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div><p class="meta">Saved straight into the Google Sheet. HR can see every change.</p><form id="rf">' + fields + '<p class="err" id="rerr"></p><button class="btn">Save to the sheet</button></form>';
+  dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+  dlg.querySelectorAll("textarea").forEach(function(t){ t.style.minHeight = "40px"; t.style.height = Math.min(200, Math.max(40, t.scrollHeight)) + "px"; });
+  document.getElementById("rf").onsubmit = function(e){
+    e.preventDefault();
+    var vals = []; dlg.querySelectorAll("[data-k]").forEach(function(t){ vals[+t.dataset.k] = t.value; });
+    var b = e.target.querySelector("button"); b.disabled = true;
+    api("/sheet/rows", {method: "PUT", body: {uid: d.user.id, tab: r.tab, row: r.row, values: vals}}).then(function(){ dlg.close(); toast("Saved to the sheet"); done(); })
+      .catch(function(x){ b.disabled = false; document.getElementById("rerr").textContent = x.message; });
+  };
+  dlg.showModal();
+}
+function rowsPage(box, uid, title, back){
+  api("/sheet/rows" + (uid ? "?uid=" + uid : "")).then(function(d){
+    var tabsN = {}; d.rows.forEach(function(r){ tabsN[r.tab] = 1; });
+    box.innerHTML = (back ? '<button class="linkbtn" id="rback">← All people</button>' : "") + '<div class="hrtop"><div><h1 class="hrh">' + esc(title || "My sheet") + '</h1><p class="meta">' +
+      (!d.connected ? "The Google Sheet is not connected yet. HR connects it." : "Every row of the Google Sheet with " + (uid ? esc(d.user.name) + "’s" : "your") + " name in it – " + plural(d.rows.length, "row") + " in " + plural(Object.keys(tabsN).length, "tab") + (d.at ? ", read " + agoShort(d.at) : "") + ". Change a row here and it changes in the sheet; change it in the sheet and it shows here.") +
+      (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet</a>' : "") + '</p></div><input id="rq" type="search" placeholder="Search your rows…" aria-label="Search rows" style="max-width:260px"></div>' +
+      (d.rows.length || !d.connected ? "" : '<p class="hint">No rows have the name <b>' + esc(d.user.name) + "</b> yet. If the sheet writes it differently, " + (uid ? "set “Name in the sheet” under Employees." : "ask HR to set your “name in the sheet”.") + "</p>") +
+      '<div id="rbody">' + rowsHtml(d.rows, "") + "</div>" +
+      (d.edits.length ? '<section class="card" style="margin-top:1rem"><h2>Changes made from the dashboard</h2>' + d.edits.map(editLine).join("") + "</section>" : "") +
+      '<dialog id="rd" class="pd" aria-label="Edit row"></dialog>';
+    var rq = document.getElementById("rq"); rq.oninput = function(){ document.getElementById("rbody").innerHTML = rowsHtml(d.rows, rq.value); };
+    box.onclick = function(e){ if (e.target.id === "rback") { back(); return; } var b = e.target.closest("[data-edit]"); if (b) editRowDialog(d, +b.dataset.edit, function(){ rowsPage(box, uid, title, back); }); };
+  }).catch(fail);
+}
+function editLine(e){
+  return '<div class="fi"><span class="ai t-update"></span><div><div class="fh"><b>' + esc(e.by) + '</b> <span class="meta">' + when(e.at) + " · " + esc(e.tab) + " row " + e.row + (e.whose && e.whose !== e.by ? " · " + esc(e.whose) + "’s row" : "") + '</span></div><div class="ft">' +
+    e.changes.map(function(c){ return "<b>" + esc(c.field) + "</b>: " + (c.from ? '<s class="meta">' + esc(c.from) + "</s> → " : "") + esc(c.to || "(empty)"); }).join("<br>") + "</div></div></div>";
+}
+function mySheet(){ rowsPage(V()); }
+// HR / admin: connect the sheet, see whose rows are where, every change
+function sheetTeam(){
+  Promise.all([api("/sheet"), api("/sheet/team")]).then(function(r){
+    var s = r[0], d = r[1];
+    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Google Sheet</h1><p class="meta">Every tab, row and column is read; each row with an employee’s name goes to that person’s “My sheet”. Changes go both ways.</p></div></div>' +
+      '<div class="grid g2"><section class="card"><h2>' + (s.connected ? "Connected sheet" : "Connect your sheet") + "</h2>" +
+        (s.connected ? '<p id="sheetline2" class="meta"></p>' : "") +
+        '<form id="sc"><label for="sl">' + (s.connected ? "Use a different sheet" : "Paste the Google Sheet link") + '</label><input id="sl" required placeholder="https://docs.google.com/spreadsheets/d/…"><p class="err" id="serr2"></p><button class="btn">' + (s.connected ? "Switch sheet" : "Connect") + "</button></form>" +
+        '<p class="meta" style="margin-top:.8rem">In Google Sheets press <b>Share</b> and add ' + (s.shareWith ? "<b>" + esc(s.shareWith) + "</b>" : "the hub’s service account (set GOOGLE_SERVICE_ACCOUNT_FILE on the server)") + " as an <b>Editor</b>. Without it the dashboard cannot read or write the sheet.</p></section>" +
+      '<section class="card"><h2>Tabs</h2>' + (d.tabs.length ? '<div class="tw"><table><thead><tr><th>Tab</th><th>Rows</th><th>Rows with an employee</th></tr></thead><tbody>' + d.tabs.map(function(t){ return "<tr><td><b>" + esc(t.title) + "</b></td><td>" + t.rows + "</td><td>" + t.matched + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="meta">Nothing read yet.</p>') + "</section></div>" +
+      '<section class="card" style="margin-top:1rem"><h2>People</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Rows in the sheet</th><th>Where</th></tr></thead><tbody>' +
+        (d.people.map(function(p){ return '<tr data-sperson="' + p.id + '"><td><span class="av">' + initials(p.name) + "</span><b>" + esc(p.name) + '</b><div class="meta">' + esc(p.departments.join(", ") || "—") + (p.sheetName ? " · in sheet: " + esc(p.sheetName) : "") + "</div></td><td>" + (p.rows || '<span style="color:var(--warn)">0 – check the name</span>') + '</td><td class="meta" style="white-space:normal">' + Object.keys(p.tabs).map(function(k){ return esc(k) + " " + p.tabs[k]; }).join(" · ") + "</td></tr>"; }).join("") || '<tr><td colspan=3 class="empty">No employees yet.</td></tr>') +
+        '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see and edit their rows. Name written differently in the sheet? Set “Name in the sheet” under Employees.</p></section>' +
+      '<section class="card" style="margin-top:1rem"><h2>Changes made from the dashboard</h2>' + (d.edits.map(editLine).join("") || '<p class="meta">No changes yet.</p>') + "</section>";
+    var sl2 = document.getElementById("sheetline2"); if (sl2) sheetLine(sl2, true);
+    document.getElementById("sc").onsubmit = function(e){
+      e.preventDefault(); var b = e.target.querySelector("button"); b.disabled = true; b.textContent = "Connecting and reading…";
+      api("/sheet/connect", {method: "POST", body: {link: document.getElementById("sl").value}}).then(function(x){ toast(x.ok ? "Sheet connected" : x.error); sheetTeam(); })
+        .catch(function(x){ b.disabled = false; b.textContent = "Connect"; document.getElementById("serr2").textContent = x.message; });
+    };
+    V().querySelectorAll("[data-sperson]").forEach(function(tr){ tr.onclick = function(){ var p = d.people.find(function(x){ return x.id === tr.dataset.sperson; }); rowsPage(V(), p.id, p.name + " · sheet", sheetTeam); }; });
+  }).catch(fail);
+}
 // Google Sheet status line
 function sheetLine(el, withButton){
   api("/sheet").then(function(s){
-    var txt = !s.auto ? "Google Sheet not connected yet" : s.ok === false ? "Google Sheet: " + s.error : s.at ? "Google Sheet synced " + agoShort(s.at) + " ago" : "Google Sheet: first sync in a few minutes";
-    el.innerHTML = '<span class="pill ' + (s.ok === false || !s.auto ? "warn" : s.at ? "ok" : "") + '">' + esc(txt) + '</span> <a href="' + esc(s.url) + '" target="_blank" rel="noopener">Open sheet</a>' + (withButton ? ' · <button class="linkbtn" id="sync">Sync now</button>' : "");
+    var txt = !s.connected ? "No Google Sheet connected yet" : !s.auto ? "Google Sheet: the server has no Google key yet" : s.ok === false ? "Google Sheet: " + s.error : s.at ? "Google Sheet synced " + agoShort(s.at) : "Google Sheet: first sync in a few minutes";
+    el.innerHTML = '<span class="pill ' + (s.ok === false || !s.auto ? "warn" : s.at ? "ok" : "") + '">' + esc(txt) + '</span>' + (s.url ? ' <a href="' + esc(s.url) + '" target="_blank" rel="noopener">Open sheet</a>' : "") + (withButton && s.connected ? ' · <button class="linkbtn" id="sync">Sync now</button>' : "");
     var b = document.getElementById("sync");
     if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Syncing…"; api("/sheet/sync", {method: "POST"}).then(function(r){ toast(r.ok ? "Synced: " + r.pulled + " from the sheet, " + r.pushed + " to the sheet" : r.error); sheetLine(el, withButton); }).catch(function(e){ toast(e.message); sheetLine(el, withButton); }); };
   }).catch(function(){ el.innerHTML = ""; });
