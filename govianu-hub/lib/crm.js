@@ -554,7 +554,7 @@ router.get('/api/me', h((req) => ({
   people: req.mgr ? db.users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, departments: u.departments })) : undefined,
   // calls show for Sales and for anyone whose phone number is linked to MyOperator
   // My calls shows only for people whose calls come through the company MyOperator number (810); own-SIM phones are not visible to us
-  calls: { show: calls.identity(req.u).ids.size > 0, linked: calls.linked(req.u), sales: req.dept === 'sales' || (req.u.departments || []).includes('sales') },
+  calls: { show: isSales(req.u) && calls.identity(req.u).ids.size > 0, linked: isSales(req.u) && calls.linked(req.u), sales: isSales(req.u) },
 })));
 router.post('/api/password', h((req) => {
   if (!checkPw(req.body.old, req.u.pw)) throw err(400, 'Current password is wrong');
@@ -702,7 +702,9 @@ function applyDpr(r, u, manager) {
 
 // ───────── calls (MyOperator, through the hub) and the Google Sheet ─────────
 const calls = require('./crm-calls');
-const callsFor = (u, date) => { try { return calls.summary(u, date); } catch { return null; } };
+// calls belong to Sales only: nobody else gets a calls card, call numbers in the DPR email or in the sheet
+const isSales = (u) => Boolean(u && (u.departments || []).includes('sales'));
+const callsFor = (u, date) => { if (!isSales(u)) return null; try { return calls.summary(u, date); } catch { return null; } };
 const sheet = require('./crm-sheet').createSync({ db, save, uid, now, today, dayBefore: (d) => dayBefore(d), sheetId, DEPARTMENTS, DEPT, userById, nameKeys, keyOf, applyDpr, callsFor });
 let syncTimer;
 function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => sheet.sync().catch(() => {}), 5000); }
@@ -736,12 +738,13 @@ router.patch('/api/me', h((req) => {
 router.get('/api/calls', h((req) => {
   const u = userById(whoFor(req));
   if (!u) throw err(404, 'Not found');
+  if (!isSales(u)) throw err(403, 'Calls are only for the Sales team');
   return { user: { id: u.id, name: u.name, phone: u.phone || '' }, ...calls.summary(u, String(req.query.date || today()), String(req.query.to || req.query.date || today())) };
 }));
 // HR / admin: everyone's calls for a day
 router.get('/api/calls/team', mgr, h((req) => {
   const date = String(req.query.date || today());
-  const people = db.users.filter((u) => u.active !== false && u.role !== 'admin' && ((u.departments || []).includes('sales') || calls.linked(u)));
+  const people = db.users.filter((u) => u.active !== false && u.role !== 'admin' && isSales(u)); // only the Sales team is monitored
   const rows = people.map((u) => { const s = calls.summary(u, date); return { id: u.id, name: u.name, phone: u.phone || '', departments: deptsOf(u).map((k) => DEPT[k].name), linked: s.linked, ...s.totals, dpr: db.dprs.some((x) => x.uid === u.id && x.date === date) }; })
     .sort((a, b) => b.calls - a.calls || b.missed - a.missed || a.name.localeCompare(b.name));
   const sum = (k) => rows.reduce((n, r) => n + (r[k] || 0), 0);
@@ -749,6 +752,7 @@ router.get('/api/calls/team', mgr, h((req) => {
 }));
 // ▶ a call recording: MyOperator's link (only for your own calls, or HR / admin)
 router.get('/api/calls/:id/recording', h(async (req, res) => {
+  if (!req.mgr && !isSales(req.u)) throw err(403, 'Calls are only for the Sales team');
   const c = calls.canOpen(req.u, req.params.id, req.mgr);
   if (!c) throw err(404, 'Recording not found');
   const myop = require('./myop');

@@ -401,7 +401,7 @@ function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catc
 function tabsFor(){
   var t = [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["dept", "🏢 Department"]].concat(S.me.calls && S.me.calls.sales ? [["mycalls", "📞 Calls"]] : [], [["leave", "🌴 Leave & permission"], ["attendance", "🗓️ My attendance"]]);
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
-  if (S.me.manager) t = [["hr", "📊 Overview"], ["calls", "📞 Calls"], ["sheet", "📄 Sheet"], ["approvals", "✅ Approvals"], ["register", "🗓️ Attendance"], ["reports", "📝 DPR & tasks"], ["dept", "🏢 Projects"], ["people", "👥 Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["leave", "🌴 Leave"]]);
+  if (S.me.manager) t = [["hr", "📊 Overview"], ["calls", "📞 Sales calls"], ["sheet", "📄 Sheet"], ["approvals", "✅ Approvals"], ["register", "🗓️ Attendance"], ["reports", "📝 DPR & tasks"], ["dept", "🏢 Projects"], ["people", "👥 Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["leave", "🌴 Leave"]]);
   return t;
 }
 // India time, minutes since midnight
@@ -478,7 +478,7 @@ function callRow(c){
   var icon = c.part === "missed" ? "c-miss" : c.direction === "out" ? (c.connected ? "c-out" : "c-none") : "c-in";
   return '<li class="crow"><span class="cdot ' + icon + '" aria-hidden="true"></span><div class="cmain"><div><b>' + who + '</b></div><div class="meta">' + time(c.at) + " · " + esc(c.what) + (c.talkSec ? " · " + mins(c.talkSec) : "") + (c.brand ? " · " + (c.brand === "pmb" ? "PartnerMyBusiness" : "RentMySite") : "") + "</div></div>" +
     '<div class="cact">' + (c.hasRecording ? '<button class="btn ghost sm" data-play="' + esc(c.id) + '">▶ Play</button>' : "") +
-    (c.part === "missed" ? (c.calledBack ? '<span class="pill ok">Called back</span>' : '<a class="btn sm" href="tel:' + esc(telOf("+" + c.phone)) + '">Call back</a>') : "") + "</div></li>";
+    (c.part === "missed" ? (c.calledBack ? '<span class="pill ok">Called back</span>' : !(S.me.calls && S.me.calls.sales) ? '<span class="pill bad">Not called back</span>' : '<a class="btn sm" href="tel:' + esc(telOf("+" + c.phone)) + '">Call back</a>') : "") + "</div></li>";
 }
 function callList(list){
   var missed = list.filter(function(c){ return c.part === "missed" && !c.calledBack; });
@@ -525,7 +525,7 @@ function salesCalls(){
   var date = S.callDate || S.me.today;
   api("/calls/team?date=" + date).then(function(d){
     var t = d.totals;
-    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Calls</h1><p class="meta">Calls on the company number (810): who called, who picked up, missed calls and recordings.</p></div><div style="flex:0 0 180px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div>' +
+    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Sales calls</h1><p class="meta">Only the Sales team’s calls on the company number (810): who called, who picked up, missed calls not called back, and recordings.</p></div><div style="flex:0 0 180px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div>' +
       '<p class="lead">' + (t.calls || t.missed ? "The team had " + plural(t.calls, "call") + " " + dayWord(date) + " (" + t.callsOut + " made, " + t.callsIn + " answered) – " + t.connected + " connected, " + mins(t.talkSec) + " of talking. " + (t.missed ? plural(t.missed, "call") + " missed" + (t.missedNotCalledBack ? ", " + t.missedNotCalledBack + " not called back yet" : ", all called back") + ". " : "No missed calls. ") + plural(t.leadsApproached, "lead") + " reached." : "No calls " + dayWord(date) + " yet.") + "</p>" +
       callTiles(t) +
       '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls</th><th>Connected</th><th>Missed</th><th>Leads reached</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
