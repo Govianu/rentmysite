@@ -41,7 +41,7 @@ const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
 
 // ───────── store ─────────
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {} });
+const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {}, expected: [] });
 let db;
 try { db = { ...empty(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { db = empty(); }
 let timer;
@@ -80,8 +80,49 @@ function addUser({ name, email, phone, role = 'employee', departments = [], pass
   if (!['employee', 'hr', 'admin'].includes(role)) throw err(400, 'Role must be employee, hr or admin');
   const u = { id: uid(), name: String(name).trim(), email, phone: String(phone || ''), role, departments: departments.filter((d) => DEPT[d]), pw: hashPw(password), active: true, createdAt: now(), joinedAt: now() };
   db.users.push(u);
+  claimExpected(u);
   save();
   return u;
+}
+
+// ───────── people in the sheet who have no account yet ─────────
+// HR sees them as "not signed up yet". When they sign up (or HR adds them) with a matching name, they get the
+// departments and sheet spellings kept here, and the rows already found for them move to their dashboard.
+const aliasesOf = (x) => [x.name, ...String(x.sheetName || '').split(/[,/&]| and /i)].map(letters).filter((k) => k.length >= 3);
+function expectedFor(u) {
+  const list = db.expected || [], mine = new Set(aliasesOf(u));
+  let hit = list.filter((x) => aliasesOf(x).some((k) => mine.has(k)));
+  if (!hit.length) { const f = letters(String(u.name || '').trim().split(/\s+/)[0]); if (f.length >= 4) hit = list.filter((x) => aliasesOf(x).includes(f)); }
+  return hit.length === 1 ? hit[0] : null;
+}
+function claimExpected(u) {
+  const x = expectedFor(u);
+  if (!x) return null;
+  u.departments = [...new Set([...(u.departments || []), ...(x.departments || [])])].filter((d) => DEPT[d]);
+  const names = [...new Set([u.name, x.name, ...String(x.sheetName || '').split(',')].map((n) => String(n).trim()).filter(Boolean))];
+  if (names.length > 1 || x.sheetName) u.sheetName = names.join(', ');
+  const by = db.sheetRows?.byUser;
+  if (by?.['x:' + x.id]) { by[u.id] = [...(by[u.id] || []), ...by['x:' + x.id]]; delete by['x:' + x.id]; }
+  db.expected = db.expected.filter((y) => y !== x);
+  u.claimed = x.name;
+  if (typeof syncSoon === 'function' && db.settings?.sheetId) syncSoon();
+  return x;
+}
+function addExpected({ name, sheetName = '', departments = [] }) {
+  name = String(name || '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2) throw err(400, 'Enter the name as it is written in the sheet');
+  const probe = { name, sheetName };
+  const keys = new Set(aliasesOf(probe));
+  const user = db.users.find((u) => u.active !== false && aliasesOf(u).some((k) => keys.has(k)));
+  if (user) return { status: 'has-account', user: pub(user) };
+  db.expected ||= [];
+  let x = db.expected.find((y) => letters(y.name) === letters(name));
+  const status = x ? 'updated' : 'added';
+  if (!x) { x = { id: uid(), name, addedAt: now() }; db.expected.push(x); }
+  if (sheetName) x.sheetName = String(sheetName).trim();
+  x.departments = departments.filter((d) => DEPT[d]);
+  save();
+  return { status, expected: x };
 }
 
 // ───────── who handles a project ─────────
@@ -585,7 +626,12 @@ router.get('/api/sheet/team', mgr, h(() => {
     for (const r of rows) tabs[r.tab] = (tabs[r.tab] || 0) + 1;
     return { id: u.id, name: u.name, sheetName: u.sheetName || '', departments: deptsOf(u).map((k) => DEPT[k].name), rows: rows.length, tabs };
   }).sort((a, b) => b.rows - a.rows || a.name.localeCompare(b.name));
-  return { at: db.sheetRows?.at || null, tabs: db.sheetRows?.tabs || [], people, edits: (db.sheetEdits || []).slice(0, 100).map((e) => ({ ...e, whose: userById(e.uid)?.name || '' })) };
+  const waiting = (db.expected || []).map((x) => {
+    const rows = by['x:' + x.id] || [], tabs = {};
+    for (const r of rows) tabs[r.tab] = (tabs[r.tab] || 0) + 1;
+    return { id: x.id, name: x.name, sheetName: x.sheetName || '', departments: (x.departments || []).map((k) => DEPT[k]?.name).filter(Boolean), rows: rows.length, tabs };
+  }).sort((a, b) => b.rows - a.rows || a.name.localeCompare(b.name));
+  return { at: db.sheetRows?.at || null, tabs: db.sheetRows?.tabs || [], people, waiting, edits: (db.sheetEdits || []).slice(0, 100).map((e) => ({ ...e, whose: userById(e.uid)?.name || '' })) };
 }));
 router.post('/api/sheet/sync', mgr, h(async () => {
   const projects = await importFromSheet().catch((e) => ({ error: e.message }));
@@ -793,5 +839,7 @@ router.patch('/api/users/:id', mgr, h((req) => {
   return pub(u);
 }));
 router.post('/api/import', mgr, h(() => importFromSheet()));
+router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
+router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };
+module.exports = { router, addExpected, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };

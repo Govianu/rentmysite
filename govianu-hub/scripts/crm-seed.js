@@ -4,6 +4,8 @@
 //                 "sheetName": "Asha, Asha K" }]   (sheetName = every spelling of the name used in the sheet)
 // New people get a random first password, printed once here. They change it in "My profile".
 // People who already have an account keep their password; only their departments / sheet names are updated.
+// People with no email get no account: they go on HR's "Not signed up yet" list (Sheet page) with the rows found
+// for them. When they sign up with that name, the departments, sheet spellings and rows become theirs.
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), quiet: true });
 const fs = require('fs'), net = require('net'), crypto = require('crypto');
 
@@ -27,9 +29,14 @@ function run() {
   const crm = require('../lib/crm');
   const { sheetIdFrom } = require('../lib/crm-sheet');
   const roster = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const made = [], updated = [];
+  const made = [], updated = [], waiting = [], already = [];
   for (const p of roster) {
     const email = String(p.email || '').trim().toLowerCase();
+    if (!email) {
+      const r = crm.addExpected({ name: p.name, sheetName: p.sheetName, departments: p.departments || [] });
+      (r.status === 'has-account' ? already : waiting).push(p.name);
+      continue;
+    }
     const depts = (p.departments || []).filter((d) => crm.DEPARTMENTS.some((x) => x.key === d));
     let u = crm.db.users.find((x) => x.email === email);
     if (u) {
@@ -57,6 +64,8 @@ function run() {
     console.log(pad('Name', 16) + pad('Login email', 36) + pad('Role', 10) + 'First password');
     for (const [u, pw] of made) console.log(pad(u.name, 16) + pad(u.email, 36) + pad(u.role, 10) + pw);
   }
+  if (waiting.length) console.log(`\nNo email – listed for HR as "not signed up yet" (${waiting.length}): ${waiting.join(', ')}`);
+  if (already.length) console.log(`\nNo email but already signed up (left as they are): ${already.join(', ')}`);
   if (updated.length) console.log(`\nAlready had an account (password unchanged, details updated): ${updated.map((u) => u.name).join(', ')}`);
   if (sheetLink) console.log('\nSheet connected. Share it with the service account (Editor) – the email is shown on the Sheet page.');
   console.log('\nNow start the hub: pm2 start govianu-hub');

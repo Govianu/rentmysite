@@ -487,6 +487,7 @@ function editLine(e){
 }
 function mySheet(){ rowsPage(V()); }
 // HR / admin: connect the sheet, see whose rows are where, every change
+function deptChecks(sel, prefix){ return '<div class="row" style="gap:.3rem .9rem">' + S.me.departments.map(function(x){ return '<label style="flex:0 0 auto;font-weight:500;margin:.2rem 0"><input type="checkbox" style="width:auto" name="' + prefix + '" value="' + x.key + '"' + ((sel || []).indexOf(x.key) > -1 ? " checked" : "") + "> " + esc(x.name) + "</label>"; }).join("") + "</div>"; }
 function sheetTeam(){
   Promise.all([api("/sheet"), api("/sheet/team")]).then(function(r){
     var s = r[0], d = r[1];
@@ -499,6 +500,9 @@ function sheetTeam(){
       '<section class="card" style="margin-top:1rem"><h2>People</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Rows in the sheet</th><th>Where</th></tr></thead><tbody>' +
         (d.people.map(function(p){ return '<tr data-sperson="' + p.id + '"><td><span class="av">' + initials(p.name) + "</span><b>" + esc(p.name) + '</b><div class="meta">' + esc(p.departments.join(", ") || "—") + (p.sheetName ? " · in sheet: " + esc(p.sheetName) : "") + "</div></td><td>" + (p.rows || '<span style="color:var(--warn)">0 – check the name</span>') + '</td><td class="meta" style="white-space:normal">' + Object.keys(p.tabs).map(function(k){ return esc(k) + " " + p.tabs[k]; }).join(" · ") + "</td></tr>"; }).join("") || '<tr><td colspan=3 class="empty">No employees yet.</td></tr>') +
         '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see and edit their rows. Name written differently in the sheet? Set “Name in the sheet” under Employees.</p></section>' +
+      '<section class="card" style="margin-top:1rem"><h2>Not signed up yet' + (d.waiting.length ? " (" + d.waiting.length + ")" : "") + '</h2><p class="meta">These people are in the sheet but have no account. Ask them to sign up at <b>' + esc(location.origin + location.pathname) + '</b> with this name and their own email. Their department and rows move to them automatically and keep syncing.</p>' +
+        (d.waiting.length ? '<div class="tw"><table><thead><tr><th>Name</th><th>Rows waiting</th><th>Where</th><th></th></tr></thead><tbody>' + d.waiting.map(function(p){ return "<tr><td><b>" + esc(p.name) + '</b><div class="meta">' + esc(p.departments.join(", ") || "—") + (p.sheetName ? " · in sheet: " + esc(p.sheetName) : "") + "</div></td><td>" + p.rows + '</td><td class="meta" style="white-space:normal">' + Object.keys(p.tabs).map(function(k){ return esc(k) + " " + p.tabs[k]; }).join(" · ") + '</td><td><button class="btn ghost sm" data-xdel="' + p.id + '">Remove</button></td></tr>'; }).join("") + "</tbody></table></div>" : '<p class="meta">Everyone in the list has signed up.</p>') +
+        '<form id="xadd" style="margin-top:.8rem"><label for="xn">Add someone who is in the sheet</label><input id="xn" required placeholder="Name as written in the sheet"><input id="xs" placeholder="Other spellings in the sheet, comma separated (optional)" style="margin-top:.4rem"><label>Departments</label>' + deptChecks([], "xd") + '<button class="btn" style="margin-top:.6rem">Add to the list</button></form></section>' +
       '<section class="card" style="margin-top:1rem"><h2>Changes made from the dashboard</h2>' + (d.edits.map(editLine).join("") || '<p class="meta">No changes yet.</p>') + "</section>";
     var sl2 = document.getElementById("sheetline2"); if (sl2) sheetLine(sl2, true);
     document.getElementById("sc").onsubmit = function(e){
@@ -507,6 +511,12 @@ function sheetTeam(){
         .catch(function(x){ b.disabled = false; b.textContent = "Connect"; document.getElementById("serr2").textContent = x.message; });
     };
     V().querySelectorAll("[data-sperson]").forEach(function(tr){ tr.onclick = function(){ var p = d.people.find(function(x){ return x.id === tr.dataset.sperson; }); rowsPage(V(), p.id, p.name + " · sheet", sheetTeam); }; });
+    V().querySelectorAll("[data-xdel]").forEach(function(b){ b.onclick = function(){ if (!confirm("Remove from the not-signed-up list?")) return; api("/expected/" + b.dataset.xdel, {method: "DELETE"}).then(function(){ toast("Removed"); sheetTeam(); }).catch(fail); }; });
+    document.getElementById("xadd").onsubmit = function(e){
+      e.preventDefault();
+      api("/expected", {method: "POST", body: {name: document.getElementById("xn").value, sheetName: document.getElementById("xs").value, departments: Array.prototype.map.call(V().querySelectorAll('input[name="xd"]:checked'), function(c){ return c.value; })}})
+        .then(function(r){ toast(r.status === "has-account" ? r.user.name + " already has an account" : "Added – rows appear after the next sync"); sheetTeam(); }).catch(fail);
+    };
   }).catch(fail);
 }
 // Google Sheet status line
@@ -881,7 +891,7 @@ function reports(){
 }
 function people(){
   api("/users").then(function(d){
-    var m = S.me, deptChecks = function(sel, prefix){ return '<div class="row" style="gap:.3rem .9rem">' + m.departments.map(function(x){ return '<label style="flex:0 0 auto;font-weight:500;margin:.2rem 0"><input type="checkbox" style="width:auto" name="' + prefix + '" value="' + x.key + '"' + ((sel || []).indexOf(x.key) > -1 ? " checked" : "") + "> " + esc(x.name) + "</label>"; }).join("") + "</div>"; };
+    var m = S.me;
     var dn = function(keys){ return keys.map(function(k){ var x = m.departments.find(function(y){ return y.key === k; }); return x ? x.name : k; }).join(", "); };
     V().innerHTML = '<div class="card"><h2>Add an employee</h2><p class="meta">Give them their email and the first password; they can change it after logging in.</p><form id="uf"><div class="row"><div><label for="un">Name</label><input id="un" required></div><div><label for="ue">Email</label><input id="ue" type="email" required></div><div><label for="uph">Phone</label><input id="uph"></div><div><label for="ur">Role</label><select id="ur"><option value="employee">Employee</option><option value="hr">HR</option>' + (m.me.role === "admin" ? '<option value="admin">Admin</option>' : "") + '</select></div><div><label for="up">First password</label><input id="up" required minlength="6"></div></div><label>Departments</label>' + deptChecks([], "nd") + '<button class="btn" style="margin-top:.6rem">Add employee</button></form></div>' +
       '<div class="card" style="margin-top:1rem"><h2>Employees (' + d.users.length + ')</h2><div class="tw"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Departments</th><th>Last login</th><th></th></tr></thead><tbody>' +

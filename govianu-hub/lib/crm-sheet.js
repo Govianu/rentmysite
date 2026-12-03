@@ -126,6 +126,14 @@ function createSync(ctx) {
       if (first(u).trim().length >= 4 && count[first(u)] === 1) p.add(first(u));
       out.set(u.id, [...p].filter((x) => x.trim().length >= 3));
     }
+    // people in the sheet without an account yet (HR's "not signed up" list), so their rows are ready when they join
+    const taken = new Set([...out.values()].flat());
+    for (const x of db.expected || []) {
+      const p = new Set([norm(x.name)]);
+      for (const y of String(x.sheetName || '').split(/[,/&]| and /i)) if (norm(y).trim().length >= 3) p.add(norm(y));
+      const list = [...p].filter((y) => y.trim().length >= 3 && !taken.has(y));
+      if (list.length) out.set('x:' + x.id, list);
+    }
     return out;
   }
   const hasName = (cell, phrases) => { const c = norm(cell); return phrases.some((p) => c.includes(p)); };
