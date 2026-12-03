@@ -34,6 +34,7 @@ const DEPARTMENTS = [
   { key: 'legal', name: 'Legal', tab: 'LEGAL.2027', drive: [F('Govianu.legal', '1UqFYS8PY81ciBH2h_5Hg-ljTfQPsljPW'), F('2027 legal projects', '1GioXGe8liAZcn74Vn5yF9zo6UA121scg'), F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P'), F('2027 Govt works', '1SrWSXsjeNpunUyYHp_UKpS0IHHBOgvvq'), F('2026 Legal team', '1Mxb_UG_Fn61OS2-sBBiGkZwM9RkSS5uM'), F('Empanelled associates', '1Fd8c8M--MXO5DwLnKxV8JFBWNBKNoIA3')] },
   { key: 'digital', name: 'Digital', tab: 'DIGITAL.2027', drive: [F('2027 digital govianu', '16uI9-FfGHHeiEjwLXYcPHOfFjhk4gm_c'), F('Govianu.Digitalmarketing', '1AEnSPaZJCK67YcV6JjDvkx1uGz_14H77'), F('2026 Digital marketing', '1c1tk1d71GQzg-r8fARYvEbZXsHDryXOu')] },
   { key: 'architecture', name: 'Architecture', tab: 'ARCHITECTS', drive: [F('2027 Govianu.Architect', '1CzKnjxcR3Lp-jVhKkIiPMokbntW-_PAq'), F('2027 projects', '1PGU5I6nw6qirOLkYYdpvWKxc-5_hy8YG'), F('Onboarded', '1bGwPFshDaJCb_ooKKldiymt2YoQxeXSC'), F('2027 Architect', '1svb3CdH42-9IYwn4HOX_tAhSK8jqd7MI')] },
+  { key: 'accounts', name: 'Accounts', tab: 'FUNDS.2027', drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
 ];
 const ALL_DEPT_FOLDER = F('2027 ALL DEPT (all departments)', process.env.CRM_DRIVE_FOLDER || '1PEx6rPZ4Zb48G53EaTN9SdxsYD9XttKh');
 const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
@@ -776,6 +777,12 @@ router.patch('/api/users/:id', mgr, h((req) => {
   if (!u) throw err(404, 'Not found');
   if ((u.role === 'admin' || req.body.role === 'admin') && req.u.role !== 'admin') throw err(403, 'Only an admin can change an admin');
   if (req.body.name) u.name = String(req.body.name);
+  if (req.body.email !== undefined) {
+    const e = String(req.body.email).trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(e)) throw err(400, 'Enter a valid email');
+    if (db.users.some((x) => x !== u && x.email === e)) throw err(400, 'An employee with this email already exists');
+    u.email = e;
+  }
   if (req.body.sheetName !== undefined) u.sheetName = String(req.body.sheetName).trim();
   if (req.body.phone !== undefined) u.phone = String(req.body.phone);
   if (req.body.role && ['employee', 'hr', 'admin'].includes(req.body.role)) u.role = req.body.role;
