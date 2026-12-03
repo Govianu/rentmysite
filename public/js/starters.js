@@ -10,14 +10,15 @@
   var COSTS = 0.45, SELF = 0.5, PARTNER = 0.25;
   var ROAD = { main: 1, inner: 0.75, outskirts: 0.55 };
   var RATES = {
+    // Set so a 60×40 ft main-road plot earns the owner about ₹50,000 a month at 50% (Govianu's figures, 3 Dec 2026)
     sqftPerCar: 400,           // a car with room to move: 300–500 sq ft
-    carPerMonth: 2500,         // monthly parking pass per car, main road
-    parkingSetup: [40000, 5000], // lights, signboard, a small cabin and barrier: base + per car
-    eventsPerMonth: 4,         // one-day events: birthdays, small functions, pop-up stalls, mostly weekends
-    eventFee: [[3000, 8000], [10000, 15000], [25000, 30000], [Infinity, 50000]], // [up to sq ft, ₹ per day]
+    carPerMonth: 9000,         // pay-and-park by the hour plus monthly passes, per car space, main road (about ₹300 a day)
+    parkingSetup: [40000, 5000], // lights, signboard, a small cabin, barrier and ticketing: base + per car
+    eventsPerMonth: 6,         // one-day events: birthdays, small functions, pop-up stalls, mostly weekends
+    eventFee: [[3000, 15000], [10000, 25000], [25000, 50000], [Infinity, 80000]], // [up to sq ft, ₹ per day]
     eventSetup: [100000, 10],  // lights, power points and a shade: base + per sq ft (as the report's markets setup)
-    hoarding: [[10000, 15000], [Infinity, 30000]], // [up to sq ft, ₹ a month]; the advertiser puts it up
-    shootDays: 2, shootFee: 8000 // photo and film shoots off the main road: production houses pay per day
+    hoarding: [[10000, 35000], [Infinity, 50000]], // [up to sq ft, ₹ a month]; the advertiser puts it up
+    shootDays: 3, shootFee: 15000 // photo and film shoots off the main road: production houses pay per day
   };
   var band = function (list, size) { for (var i = 0; i < list.length; i++) if (size <= list[i][0]) return list[i][1]; return list[list.length - 1][1]; };
   var r100 = function (n) { return Math.round(n / 100) * 100; };
@@ -36,7 +37,7 @@
     road = ROAD[road] ? road : 'main';
     var f = ROAD[road], list = [];
     var cars = Math.max(1, Math.floor(size / RATES.sqftPerCar));
-    list.push(item('parking', 'Car parking', cars + ' car' + (cars > 1 ? 's' : '') + ' on monthly passes',
+    list.push(item('parking', 'Car parking', cars + ' car' + (cars > 1 ? 's' : '') + ' on pay-and-park and monthly passes',
       RATES.parkingSetup[0] + RATES.parkingSetup[1] * cars, cars * RATES.carPerMonth * f));
     list.push(item('events', 'One-day events', 'Birthdays, small functions and pop-up stalls, about ' + RATES.eventsPerMonth + ' days a month',
       RATES.eventSetup[0] + RATES.eventSetup[1] * size, RATES.eventsPerMonth * band(RATES.eventFee, size) * f));

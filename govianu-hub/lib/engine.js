@@ -628,7 +628,7 @@ async function feasibilityText(lead, timeline) {
   const startLines = st ? [
     'START SMALL – lead with these (small investment, money back fast, far more than rent):',
     ...st.items.map((i) => `- ${i.name} (${i.how}): setup ${i.invest ? 'about ' + S.money(i.invest) : 'no cost to the owner'}; about ${S.money(i.own)} a month to the owner if they invest (50%), about ${S.money(i.partner)} if our partner invests (25%)`),
-    `- Together: invest about ${S.money(st.invest)}, get about ${S.money(st.own)} a month, money back in ${S.months(st.backMonths)} (about ${st.returnPct}% a year on what they put in, against 2–3% from plain rent)`,
+    `- Together: invest about ${S.money(st.invest)}, get about ${S.money(st.own)} a month, money back in ${S.months(st.backMonths)}, against 2–3% a year from plain rent`,
   ] : [];
   if (!sp.type || sp.type === 'Other') return startLines.join('\n');
   const f = require('../../utils/feasibility').feasibilityFor({ space: { type: sp.type, size: sp.sizeSqft, road: sp.road === 'unknown' ? 'main' : sp.road, location: sp.place } });
