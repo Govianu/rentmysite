@@ -469,5 +469,6 @@ const PORT = Number(process.env.PORT || 4100);
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`Govianu Hub on http://localhost:${PORT}${BASE}/ ${myop.DRY_RUN ? '(MYOP_DRY_RUN – nothing is sent to MyOperator)' : ''}`);
   engine.startEngine();
+  if (crm.startSheetSync()) console.log('[crm] Google Sheet sync on (DAILY REPORTS tab and department tabs)');
 });
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => (flush(), process.exit(0)));
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => (flush(), crm.flush(), process.exit(0)));

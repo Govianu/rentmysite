@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Govianu CRM</title>
+<title>Govianu Employee Dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -135,6 +135,17 @@ th{font-size:.8rem;font-weight:600;color:var(--muted)}
 .mystats div{padding:.55rem 0 0}.mystats b{display:block;font:400 1.45rem/1.2 "Libre Caslon Text",Georgia,serif}
 .byp td,.byp th{font-size:.86rem;padding:.45rem .45rem}
 .byp tr[data-who]{cursor:pointer}.byp tr[data-who]:hover td,.byp tr.sel td{background:var(--brand-soft)}
+/* calls */
+.lead{font-size:1.05rem;margin:.2rem 0 .4rem;max-width:70ch}
+.ctiles{margin:.4rem 0 .6rem}.ctiles .badv b{color:var(--bad)}
+.clist{list-style:none;margin:0;padding:0}
+.crow{display:flex;gap:.7rem;align-items:center;padding:.55rem 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.crow:last-child{border-bottom:0}
+.cmain{flex:1 1 220px}.cact{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
+.cdot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.c-out,.c-in{background:var(--ok)}.c-none{background:transparent;border:1.5px solid var(--muted)}.c-miss{background:var(--bad)}
+.crec{height:36px;max-width:100%;width:280px}
+.ptable tr[data-cperson]{cursor:pointer}.ptable tr[data-cperson]:hover td{background:var(--wash)}
 /* department board */
 .dhead{margin-bottom:1rem}
 .dtitle{display:flex;gap:1rem;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
@@ -226,7 +237,7 @@ function login(mode){
       '<label for="vp2">Type it again</label><input id="vp2" type="password" autocomplete="new-password" minlength="8" required>' +
       '<p class="err" id="verr"></p><button class="btn" style="width:100%;justify-content:center">' + (mode === "join" ? "Create my account" : "Save new password") + "</button></form>" +
       '<div class="alt"><button class="linkbtn" data-mode="login">← Back to log in</button></div>';
-    app.innerHTML = '<div class="login"><div class="card"><div class="logo" style="font-size:1.4rem">Govianu <span>CRM</span></div><h1 class="lh">' + (mode === "join" ? "Create your account" : mode === "reset" ? "Reset your password" : "Employee login") + "</h1>" + body + "</div></div>";
+    app.innerHTML = '<div class="login"><div class="card"><div class="logo" style="font-size:1.4rem">Govianu <span>Employees</span></div><h1 class="lh">' + (mode === "join" ? "Create your account" : mode === "reset" ? "Reset your password" : "Employee login") + "</h1>" + body + "</div></div>";
     app.querySelectorAll("[data-mode]").forEach(function(b){ b.onclick = function(){ login(b.dataset.mode); }; });
     if (mode === "login") {
       if (last) document.getElementById("ld").value = last;
@@ -259,7 +270,7 @@ function login(mode){
       var p = document.getElementById("vp").value;
       if (p !== document.getElementById("vp2").value) { document.getElementById("verr").textContent = "The two passwords are not the same"; return; }
       api("/code/verify", {method: "POST", body: {kind: mode, email: email, code: document.getElementById("vc").value, password: p}})
-        .then(function(r){ try { localStorage.setItem("crm_dept", r.dept); } catch (e) {} toast(mode === "join" ? "Welcome to Govianu CRM" : "Password saved"); start(); })
+        .then(function(r){ try { localStorage.setItem("crm_dept", r.dept); } catch (e) {} toast(mode === "join" ? "Welcome to the Govianu employee dashboard" : "Password saved"); start(); })
         .catch(function(e){ document.getElementById("verr").textContent = e.message; });
     };
   });
@@ -267,25 +278,136 @@ function login(mode){
 function start(){ api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
 function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["leave", "Leave & comp-off"], ["attendance", "My attendance"]];
-  if (S.me.manager) t = [["hr", "Overview"], ["approvals", "Approvals"], ["register", "Attendance register"], ["reports", "DPR & tasks"], ["dept", "Projects"], ["people", "Employees"]].concat(S.me.dept === "all" ? [] : [["today", "My day"]]);
+  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Calls"], ["approvals", "Approvals"], ["register", "Attendance register"], ["reports", "DPR & tasks"], ["dept", "Projects"], ["people", "Employees"]].concat(S.me.dept === "all" ? [] : [["today", "My day"]]);
   return t;
 }
 function render(){
   if (!S.me) return login();
   var m = S.me;
-  app.innerHTML = '<header class="top"><div class="wrap"><div class="logo">Govianu <span>CRM</span></div><span class="pill">' + esc(m.deptName) + '</span>' +
-    '<div class="who"><span>' + esc(m.me.name) + " · " + esc(m.me.role) + '</span><button class="btn ghost sm" id="pw">Password</button><button class="btn ghost sm" id="lo">Log out</button></div></div>' +
-    '<div class="wrap"><nav class="tabs" role="tablist">' + tabsFor().map(function(t){ return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + '</nav></div></header><main class="wrap" id="view"></main>';
+  app.innerHTML = '<header class="top"><div class="wrap"><div class="logo">Govianu <span>Employees</span></div><span class="pill">' + esc(m.deptName) + '</span>' +
+    '<div class="who"><span>' + esc(m.me.name) + " · " + esc(m.me.role) + '</span><button class="btn ghost sm" id="pw">My profile</button><button class="btn ghost sm" id="lo">Log out</button></div></div>' +
+    '<div class="wrap"><nav class="tabs" role="tablist">' + tabsFor().map(function(t){ return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + '</nav></div></header><main class="wrap" id="view"></main><dialog id="pf" class="pd" aria-label="My profile"></dialog>';
   document.getElementById("lo").onclick = function(){ api("/logout", {method: "POST"}).then(function(){ S.me = null; login(); }); };
-  document.getElementById("pw").onclick = changePw;
+  document.getElementById("pw").onclick = profile;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 var V = function(){ return document.getElementById("view"); };
 function changePw(){
   var o = prompt("Current password"); if (!o) return;
   var n = prompt("New password (at least 6 characters)"); if (!n) return;
   api("/password", {method: "POST", body: {old: o, new: n}}).then(function(){ toast("Password changed"); }).catch(fail);
+}
+/* my profile: name and the phone number MyOperator rings (that is how calls find their owner) */
+function profile(){
+  var u = S.me.me, dlg = document.getElementById("pf");
+  dlg.innerHTML = '<div class="pd-head"><div><h2 style="margin:0">My profile</h2><p class="meta" style="margin:.2rem 0 0">' + esc(u.email) + '</p></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
+    '<form id="pff"><label for="pfn">Your name</label><input id="pfn" required minlength="2" autocomplete="name" value="' + esc(u.name) + '">' +
+    '<label for="pfp">Your calling number</label><input id="pfp" type="tel" autocomplete="tel" placeholder="e.g. 98765 43210" value="' + esc(u.phone) + '">' +
+    '<p class="meta" style="margin:.3rem 0 0">The mobile number MyOperator rings when a customer calls. Your calls, missed calls and recordings show up from this number.</p>' +
+    '<p class="err" id="pfe"></p><div class="row" style="align-items:center"><button class="btn" style="flex:0 0 auto">Save</button><button type="button" class="linkbtn" id="pfpw" style="flex:0 0 auto">Change password</button></div></form>';
+  dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+  dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
+  document.getElementById("pfpw").onclick = function(){ dlg.close(); changePw(); };
+  document.getElementById("pff").onsubmit = function(e){
+    e.preventDefault();
+    api("/me", {method: "PATCH", body: {name: document.getElementById("pfn").value, phone: document.getElementById("pfp").value}})
+      .then(function(){ dlg.close(); toast("Profile saved"); start(); })
+      .catch(function(x){ document.getElementById("pfe").textContent = x.message; });
+  };
+  dlg.showModal();
+}
+
+/* ───────── calls (MyOperator) ───────── */
+function mins(sec){ sec = sec || 0; return sec < 60 ? (sec ? sec + " sec" : "0 min") : Math.round(sec / 60) + " min"; }
+function plural(n, one, many){ return n + " " + (n === 1 ? one : (many || one + "s")); }
+function telOf(p){ return String(p || "").replace(/[^\d+]/g, ""); }
+function showPhone(p){ return String(p || "").replace(/^91(\d{5})(\d{5})$/, "+91 $1 $2"); }
+function dayWord(date){ return date === S.me.today ? "today" : "on " + new Date(date + "T00:00:00").toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short"}); }
+// one sentence a person can read in two seconds
+function callSentence(t, date, you){
+  if (!t.calls && !t.missed && !t.leadsApproached) return (you ? "No calls " : "No calls ") + dayWord(date) + " yet.";
+  var s = plural(t.calls, "call") + " " + dayWord(date) + (t.calls ? " (" + t.callsOut + (you ? " you made, " : " made, ") + t.callsIn + " answered) – " + t.connected + " connected, " + mins(t.talkSec) + " of talking" : "") + ".";
+  if (t.missed) s += " " + plural(t.missed, "call") + " rang and " + (t.missed === 1 ? "was" : "were") + " missed" + (t.missedNotCalledBack ? " – " + t.missedNotCalledBack + " still to call back" : ", all called back") + ".";
+  s += " " + (you ? "You reached " : "") + plural(t.leadsApproached, "lead") + (you ? "." : " reached.");
+  return s;
+}
+function callTiles(t){
+  var tile = function(label, v, cls){ return '<div' + (cls ? ' class="' + cls + '"' : "") + '><span class="meta">' + label + "</span><b>" + v + "</b></div>"; };
+  return '<div class="mystats ctiles">' + tile("Calls made", t.callsOut) + tile("Calls answered", t.callsIn) + tile("Connected", t.connected) + tile("Missed", t.missed, t.missedNotCalledBack ? "badv" : "") + tile("Leads reached", t.leadsApproached) + tile("Talk time", mins(t.talkSec)) + tile("Recordings", t.recordings) + "</div>";
+}
+function callRow(c){
+  var who = c.name ? esc(c.name) + ' <span class="meta">' + esc(showPhone(c.phone)) + "</span>" : esc(showPhone(c.phone));
+  var icon = c.part === "missed" ? "c-miss" : c.direction === "out" ? (c.connected ? "c-out" : "c-none") : "c-in";
+  return '<li class="crow"><span class="cdot ' + icon + '" aria-hidden="true"></span><div class="cmain"><div><b>' + who + '</b></div><div class="meta">' + time(c.at) + " · " + esc(c.what) + (c.talkSec ? " · " + mins(c.talkSec) : "") + (c.brand ? " · " + (c.brand === "pmb" ? "PartnerMyBusiness" : "RentMySite") : "") + "</div></div>" +
+    '<div class="cact">' + (c.hasRecording ? '<button class="btn ghost sm" data-play="' + esc(c.id) + '">▶ Play</button>' : "") +
+    (c.part === "missed" ? (c.calledBack ? '<span class="pill ok">Called back</span>' : '<a class="btn sm" href="tel:' + esc(telOf("+" + c.phone)) + '">Call back</a>') : "") + "</div></li>";
+}
+function callList(list){
+  var missed = list.filter(function(c){ return c.part === "missed" && !c.calledBack; });
+  return (missed.length ? '<h3>Call these people back</h3><ul class="clist">' + missed.map(callRow).join("") + "</ul>" : "") +
+    "<h3>All calls</h3>" + (list.length ? '<ul class="clist">' + list.map(callRow).join("") + "</ul>" : '<p class="meta">No calls on this day.</p>');
+}
+function wirePlay(root){
+  root.querySelectorAll("[data-play]").forEach(function(b){ b.onclick = function(){
+    var src = API + "/calls/" + encodeURIComponent(b.dataset.play) + "/recording", a = document.createElement("audio");
+    a.controls = true; a.autoplay = true; a.preload = "none"; a.src = src; a.className = "crec";
+    a.onerror = function(){ fetch(src, {credentials: "same-origin"}).then(function(r){ return r.json(); }).then(function(j){ toast(j.error || "Could not play this recording"); }).catch(function(){ window.open(src, "_blank", "noopener"); }); };
+    b.replaceWith(a);
+  }; });
+}
+// "My calls" card on My day
+function myCalls(box){
+  var m = S.me, date = S.callDate || m.today;
+  if (!m.me.phone && !m.calls.linked) {
+    box.innerHTML = '<div class="card"><h2>My calls</h2><p>Add the mobile number MyOperator rings when customers call. Then your calls, missed calls and recordings show here every day.</p><form id="cpf" class="row"><div><label for="cpn">Your calling number</label><input id="cpn" type="tel" required placeholder="e.g. 98765 43210"></div><div style="flex:0"><button class="btn">Save</button></div></form><p class="err" id="cpe"></p></div>';
+    document.getElementById("cpf").onsubmit = function(e){ e.preventDefault(); api("/me", {method: "PATCH", body: {phone: document.getElementById("cpn").value}}).then(function(){ toast("Saved. Your calls will show here."); start(); }).catch(function(x){ document.getElementById("cpe").textContent = x.message; }); };
+    return;
+  }
+  api("/calls?date=" + date).then(function(d){
+    var t = d.totals;
+    box.innerHTML = '<div class="card"><div class="sechead"><h2>My calls</h2><input id="cdt" type="date" aria-label="Day" value="' + date + '" max="' + m.today + '" style="max-width:170px"></div>' +
+      '<p class="lead">' + esc(callSentence(t, date, true)) + "</p>" + callTiles(t) + callList(d.calls) +
+      (d.linked ? "" : '<p class="meta">No calls are linked to ' + esc(m.me.phone) + ' yet. If MyOperator rings a different number for you, change it in My profile.</p>') + "</div>";
+    document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || m.today; myCalls(box); };
+    wirePlay(box);
+  }).catch(function(e){ box.innerHTML = '<div class="card"><h2>My calls</h2><p class="meta">' + esc(e.message) + "</p></div>"; });
+}
+// HR / admin: everyone's calls for a day
+function salesCalls(){
+  var date = S.callDate || S.me.today;
+  api("/calls/team?date=" + date).then(function(d){
+    var t = d.totals;
+    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Calls</h1><p class="meta">Every MyOperator call by the team: who called, who picked up, missed calls and recordings.</p></div><div style="flex:0 0 180px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div>' +
+      '<p class="lead">' + (t.calls || t.missed ? "The team had " + plural(t.calls, "call") + " " + dayWord(date) + " (" + t.callsOut + " made, " + t.callsIn + " answered) – " + t.connected + " connected, " + mins(t.talkSec) + " of talking. " + (t.missed ? plural(t.missed, "call") + " missed" + (t.missedNotCalledBack ? ", " + t.missedNotCalledBack + " not called back yet" : ", all called back") + ". " : "No missed calls. ") + plural(t.leadsApproached, "lead") + " reached." : "No calls " + dayWord(date) + " yet.") + "</p>" +
+      callTiles(t) +
+      '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls</th><th>Connected</th><th>Missed</th><th>Leads reached</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
+      (d.rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no calling number yet</span>') + "</div></td><td>" + r.calls + (r.calls ? ' <span class="meta">(' + r.callsOut + " out, " + r.callsIn + " in)</span>" : "") + "</td><td>" + r.connected + "</td><td>" + (r.missed ? (r.missedNotCalledBack ? '<span class="pill bad">' + r.missed + " · " + r.missedNotCalledBack + " to call back</span>" : r.missed + ' <span class="meta">all called back</span>') : "0") + "</td><td>" + r.leadsApproached + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
+      '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
+    document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
+    V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });
+  }).catch(fail);
+}
+function personCalls(uid, date){
+  api("/calls?uid=" + uid + "&date=" + date).then(function(d){
+    var dlg = document.getElementById("cd");
+    dlg.innerHTML = '<div class="pd-head"><div style="display:flex;gap:.7rem;align-items:center"><span class="av big">' + initials(d.user.name) + '</span><div><h2 style="margin:0">' + esc(d.user.name) + '</h2><span class="meta">' + (d.user.phone ? esc(d.user.phone) + " · " : "") + esc(dayWord(date)) + '</span></div></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
+      '<p class="lead">' + esc(callSentence(d.totals, date, false)) + "</p>" + callTiles(d.totals) + callList(d.calls);
+    dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+    dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
+    wirePlay(dlg);
+    if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
+  }).catch(fail);
+}
+function agoShort(ms){ var m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now –" : m < 60 ? m + " min" : ago(ms); }
+// Google Sheet status line
+function sheetLine(el, withButton){
+  api("/sheet").then(function(s){
+    var txt = !s.auto ? "Google Sheet not connected yet" : s.ok === false ? "Google Sheet: " + s.error : s.at ? "Google Sheet synced " + agoShort(s.at) + " ago" : "Google Sheet: first sync in a few minutes";
+    el.innerHTML = '<span class="pill ' + (s.ok === false || !s.auto ? "warn" : s.at ? "ok" : "") + '">' + esc(txt) + '</span> <a href="' + esc(s.url) + '" target="_blank" rel="noopener">Open sheet</a>' + (withButton ? ' · <button class="linkbtn" id="sync">Sync now</button>' : "");
+    var b = document.getElementById("sync");
+    if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Syncing…"; api("/sheet/sync", {method: "POST"}).then(function(r){ toast(r.ok ? "Synced: " + r.pulled + " from the sheet, " + r.pushed + " to the sheet" : r.error); sheetLine(el, withButton); }).catch(function(e){ toast(e.message); sheetLine(el, withButton); }); };
+  }).catch(function(){ el.innerHTML = ""; });
 }
 
 /* ───────── employee: my day ───────── */
@@ -294,14 +416,14 @@ function today(){
   Promise.all([api("/attendance"), api("/tasks"), api("/dpr?date=" + m.today), m.dept !== "all" ? api("/dept/" + m.dept) : Promise.resolve({projects: []})]).then(function(r){
     var att = r[0].rows.find(function(a){ return a.date === m.today; }), tasks = r[1].tasks, dpr = r[2].dprs[0], projects = r[3].projects;
     var open = tasks.filter(function(t){ return !t.doneAt; }), done = tasks.filter(function(t){ return t.doneAt; }).slice(0, 10);
-    V().innerHTML = '<div class="grid g3"><div class="grid">' +
+    V().innerHTML = (m.calls && m.calls.show ? '<div id="mycalls" style="margin-bottom:1rem"></div>' : "") + '<div class="grid g3"><div class="grid">' +
       '<div class="card"><h2>Attendance · ' + dmy(m.today) + '</h2>' +
         (att && att.in ? '<p>Checked in at <b>' + time(att.in) + "</b>" + (att.out ? " · out at <b>" + time(att.out) + "</b> · " + hrs(att) : "") + "</p>" : '<p class="meta">Not checked in yet.</p>') +
         (!att || !att.in ? '<button class="btn ok" id="cin">Check in</button>' : !att.out ? '<button class="btn" id="cout">Check out</button>' : '<span class="pill ok">Day complete</span>') + "</div>" +
       '<div class="card"><h2>Daily progress report (DPR)</h2><p class="meta">What you did today. Lines about a project are added to that project\'s history for the whole department.</p>' +
         '<label for="ds">Summary of the day</label><textarea id="ds" placeholder="Calls made, visits, documents, follow-ups…">' + esc(dpr ? dpr.summary : "") + "</textarea>" +
         '<div id="items"></div><button class="btn ghost sm" id="addi" type="button">+ Add a project update</button>' +
-        '<div style="margin-top:.8rem"><button class="btn" id="sdpr">' + (dpr ? "Update today's DPR" : "Submit DPR") + "</button> " + (dpr ? '<span class="pill ok">Submitted ' + time(dpr.at) + "</span>" : "") + "</div></div></div>" +
+        '<p class="meta" style="margin:.7rem 0 0">Saved to the <b>DAILY REPORTS</b> tab of the Google Sheet too – you can also write it there, it comes back here.</p><div style="margin-top:.8rem"><button class="btn" id="sdpr">' + (dpr ? "Update today's DPR" : "Submit DPR") + "</button> " + (dpr ? '<span class="pill ok">Submitted ' + time(dpr.at) + "</span>" : "") + "</div></div></div>" +
       '<div class="card"><h2>My 5 priority tasks</h2><p class="meta">Done by the completion time = ★★★★★. Late lowers the rating. ' + open.length + " of " + m.maxTasks + ' open.</p>' +
         (open.map(taskRow).join("") || '<p class="empty">No open tasks. Add your priorities for today.</p>') +
         (open.length < m.maxTasks ? '<form id="tf" class="row" style="margin-top:.6rem"><div style="flex:2"><label for="tt">Task</label><input id="tt" required placeholder="e.g. Submit Khata papers for Parkview"></div><div><label for="tp">Project</label><select id="tp"><option value="">—</option>' + projects.map(function(p){ return "<option>" + esc(p.name) + "</option>"; }).join("") + '</select></div><div><label for="td">Complete by</label><input id="td" type="datetime-local" required></div><div style="flex:0"><button class="btn">Add</button></div></form>' : "") +
@@ -319,6 +441,7 @@ function today(){
     if (tf) { var d = new Date(); d.setHours(18, 0, 0, 0); document.getElementById("td").value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
       tf.onsubmit = function(e){ e.preventDefault(); api("/tasks", {method: "POST", body: {title: document.getElementById("tt").value, project: document.getElementById("tp").value, dueAt: new Date(document.getElementById("td").value).toISOString()}}).then(function(){ toast("Task added"); today(); }).catch(fail); }; }
     wireTasks(today);
+    var mc = document.getElementById("mycalls"); if (mc) myCalls(mc);
   }).catch(fail);
 }
 function taskRow(t){
@@ -519,7 +642,7 @@ function hrHome(){
     var k = d.kpi, hour = new Date().getHours(), hi = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
     var tile = function(label, val, sub, cls, go){ return '<button class="kpi' + (cls ? " " + cls : "") + '"' + (go ? ' data-go="' + go + '"' : "") + '><span class="meta">' + label + "</span><b>" + val + "</b>" + (sub ? '<span class="meta">' + sub + "</span>" : "") + "</button>"; };
     V().innerHTML =
-      '<div class="hrtop"><div><h1 class="hrh">' + hi + ", " + esc(S.me.me.name.replace(/\s*\(.*\)$/, "").split(" ")[0]) + '</h1><p class="meta">' + new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + " · what is happening across Govianu</p></div>" +
+      '<div class="hrtop"><div><h1 class="hrh">' + hi + ", " + esc(S.me.me.name.replace(/\s*\(.*\)$/, "").split(" ")[0]) + '</h1><p class="meta">' + new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + " · what is happening across Govianu</p><p class=\"meta\" id=\"sheetline\" style=\"margin:.3rem 0 0\"></p></div>" +
         '<div class="chips" role="tablist" aria-label="Period">' + [[1, "Today"], [7, "7 days"], [30, "30 days"]].map(function(x){ return '<button data-days="' + x[0] + '" aria-selected="' + (days === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div></div>" +
       '<div class="kpis">' +
         tile("Present today", k.present + '<small> / ' + k.staff + "</small>", k.onLeave ? k.onLeave + " on leave" : "", "", "people") +
@@ -535,6 +658,7 @@ function hrHome(){
       '<section class="card" id="feed" style="margin-top:1rem"><div class="sechead"><h2>Work done' + (days === 1 ? " today" : " · last " + days + " days") + '</h2><div class="ffilters"><select id="fd" aria-label="Department"><option value="">All departments</option>' + d.depts.map(function(x){ return '<option value="' + x.key + '">' + esc(x.name) + "</option>"; }).join("") + '</select><select id="fp" aria-label="Person"><option value="">Everyone</option>' + d.people.map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + "</option>"; }).join("") + '</select><select id="ft" aria-label="Type"><option value="">Everything</option><option value="task">Tasks completed</option><option value="update">Project updates (DPR)</option><option value="sheet">From the task sheet</option><option value="dpr">DPR summaries</option></select></div></div><div id="fbody"></div></section>' +
       '<dialog id="hd" class="pd" aria-label="Person"></dialog>';
     feedRender();
+    sheetLine(document.getElementById("sheetline"), true);
     var at = document.querySelector('[data-tab="approvals"]'); if (at) at.innerHTML = "Approvals" + (k.waiting ? ' <span class="badge">' + k.waiting + "</span>" : "");
     V().querySelectorAll("[data-days]").forEach(function(b){ b.onclick = function(){ S.hrDays = +b.dataset.days; hrHome(); }; });
     V().querySelectorAll("[data-go]").forEach(function(b){ b.onclick = function(){ var g = b.dataset.go; if (g === "approvals"){ S.tab = "approvals"; render(); return; } document.getElementById(g).scrollIntoView({behavior: "smooth", block: "start"}); }; });

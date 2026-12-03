@@ -1,0 +1,98 @@
+// Calls for the Govianu CRM: each employee's MyOperator calls, missed calls, leads approached and recordings,
+// day by day. The calls come from the hub (lib/store.js, filled by the MyOperator webhook). A CRM employee is
+// matched to them by the phone number they add on their profile (the number MyOperator rings) or by their email.
+const IST = 'Asia/Kolkata';
+const hub = () => require('./store');
+const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: IST });
+const startOf = (date) => new Date(date + 'T00:00:00+05:30').getTime();
+const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+
+// Phone numbers and hub team members that belong to this CRM employee
+function identity(u) {
+  const { db, normPhone } = hub();
+  const phones = new Set([u.phone, ...(u.phones || [])].map(normPhone).filter(Boolean));
+  const email = String(u.email || '').toLowerCase();
+  const ids = new Set(db.employees.filter((e) => (email && String(e.email || '').toLowerCase() === email) || (phones.size && phones.has(normPhone(e.phone)))).map((e) => e.id));
+  for (const e of db.employees) if (ids.has(e.id) && normPhone(e.phone)) phones.add(normPhone(e.phone));
+  return { phones, ids };
+}
+const linked = (u) => { const x = identity(u); return x.phones.size > 0 || x.ids.size > 0; };
+
+// How this person was part of a call: 'talked' (they spoke to the customer), 'missed' (it rang on their phone and
+// they did not pick up) or null (not theirs)
+function partIn(c, me) {
+  const { normPhone } = hub();
+  const legs = (c.legs || []).filter((l) => l.type === 'agent');
+  const mine = (l) => (l.agent?.contact && me.phones.has(normPhone(l.agent.contact))) || (l.phone && me.phones.has(normPhone(l.phone)));
+  if (me.ids.has(c.employeeId) || legs.some((l) => mine(l) && l.result === 'answered')) return 'talked';
+  if (c.direction === 'outgoing' && legs.some(mine)) return 'talked';
+  if ((c.missedByIds || []).some((id) => me.ids.has(id)) || legs.some((l) => mine(l) && l.result !== 'answered')) return 'missed';
+  return null;
+}
+
+function callOut(c, part) {
+  const { db } = hub();
+  const lead = db.leads[c.phone];
+  const out = c.direction === 'outgoing', connected = c.status === 'bridged';
+  return {
+    id: c.id, at: c.startedAt || c.createdAt, direction: out ? 'out' : 'in', part, connected,
+    // in plain words, for the list
+    what: out ? (connected ? 'You called – they picked up' : 'You called – no answer') : part === 'missed' ? 'Rang on your phone – missed' : 'They called – you answered',
+    talkSec: part === 'talked' ? Number(c.talk) || 0 : 0,
+    phone: c.phone, name: lead?.name || '', brand: c.brand || lead?.brand || '', stage: lead?.stage || '',
+    hasRecording: Boolean(c.recording_filename) && part === 'talked',
+    calledBack: part === 'missed' ? calledBackAfter(c) : undefined,
+  };
+}
+// Did anyone call this customer back after the missed call?
+function calledBackAfter(c) {
+  const { db } = hub();
+  const at = c.startedAt || c.createdAt;
+  return Object.values(db.calls).some((x) => x.phone === c.phone && x.id !== c.id && (x.startedAt || x.createdAt) > at && (x.direction === 'outgoing' || x.status === 'bridged'));
+}
+
+// One person's day (or days): the numbers and every call
+function summary(u, from, to = from) {
+  if (!isDate(from) || !isDate(to)) throw Object.assign(new Error('Choose a date'), { status: 400 });
+  const { db } = hub();
+  const me = identity(u), a = startOf(from), b = startOf(to) + 86_400_000;
+  const calls = [];
+  for (const c of Object.values(db.calls)) {
+    const at = c.startedAt || c.createdAt;
+    if (!(at >= a && at < b)) continue;
+    const part = partIn(c, me);
+    if (part) calls.push(callOut(c, part));
+  }
+  calls.sort((x, y) => y.at - x.at);
+  // leads approached: everyone they called or answered, and everyone they sent a WhatsApp message to
+  const approached = new Set(calls.filter((c) => c.part === 'talked').map((c) => c.phone));
+  for (const m of db.messages) if (m.dir === 'out' && !m.internal && me.ids.has(m.by) && m.at >= a && m.at < b) approached.add(m.phone);
+  const firstContacts = Object.values(db.leads).filter((l) => me.ids.has(l.contactedBy) && (l.contactedAt || 0) >= a && l.contactedAt < b).length;
+  const talked = calls.filter((c) => c.part === 'talked'), missed = calls.filter((c) => c.part === 'missed');
+  return {
+    from, to, linked: me.phones.size > 0 || me.ids.size > 0,
+    totals: {
+      calls: talked.length,
+      callsOut: talked.filter((c) => c.direction === 'out').length,
+      callsIn: talked.filter((c) => c.direction === 'in').length,
+      connected: talked.filter((c) => c.connected).length,
+      notPicked: talked.filter((c) => c.direction === 'out' && !c.connected).length,
+      missed: missed.length,
+      missedNotCalledBack: missed.filter((c) => !c.calledBack).length,
+      talkSec: talked.reduce((s, c) => s + c.talkSec, 0),
+      recordings: talked.filter((c) => c.hasRecording).length,
+      leadsApproached: approached.size,
+      newLeads: firstContacts,
+    },
+    calls,
+  };
+}
+
+// Can this CRM user open this call (theirs, or HR / admin)?
+function canOpen(u, callId, manager) {
+  const c = hub().db.calls[callId];
+  if (!c) return null;
+  return manager || partIn(c, identity(u)) === 'talked' ? c : null;
+}
+
+module.exports = { summary, linked, identity, canOpen, dayOf, isDate };

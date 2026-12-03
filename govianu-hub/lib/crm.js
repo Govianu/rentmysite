@@ -205,7 +205,17 @@ function importTab(deptKey, rows) {
     if (!cur) { cur = { id: uid(), updates: [] }; dept.projects.push(cur); }
     const keep = cur.updates || [];
     Object.assign(cur, { ...p, updates: keep });
-    for (const u of p.updates) if (!keep.some((k) => k.source === 'sheet' && k.date === u.date && k.text === u.text)) { keep.push({ id: uid(), at: now(), ...u }); added++; }
+    for (const u of p.updates) {
+      // the CRM writes DPR project updates into the sheet ("old text | DPR text"): do not bring those back twice
+      const fromDpr = keep.filter((k) => k.source === 'dpr' && k.date === u.date).map((k) => k.text.trim());
+      const text = u.text.split(' | ').filter((part) => !fromDpr.includes(part.trim())).join(' | ').trim();
+      if (!text) continue;
+      if (keep.some((k) => k.source === 'sheet' && k.date === u.date && k.text === text)) continue;
+      // the same day's sheet cell was edited: replace the earlier copy instead of adding another
+      const old = keep.find((k) => k.source === 'sheet' && k.date === u.date && (text.startsWith(k.text) || k.text.startsWith(text)));
+      if (old) { old.text = text; continue; }
+      keep.push({ id: uid(), at: now(), ...u, text }); added++;
+    }
   }
   dept.importedAt = now();
   save();
@@ -345,6 +355,8 @@ router.get('/api/me', h((req) => ({
   compoffBalance: compoffBalance(req.u.id), maxTasks: MAX_TASKS,
   departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })),
   people: req.mgr ? db.users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, departments: u.departments })) : undefined,
+  // calls show for Sales and for anyone whose phone number is linked to MyOperator
+  calls: { show: (req.u.departments || []).includes('sales') || req.dept === 'sales' || calls.linked(req.u), linked: calls.linked(req.u) },
 })));
 router.post('/api/password', h((req) => {
   if (!checkPw(req.body.old, req.u.pw)) throw err(400, 'Current password is wrong');
@@ -437,16 +449,85 @@ router.post('/api/dpr', h((req) => {
   const d = today();
   let r = db.dprs.find((x) => x.uid === req.u.id && x.date === d && x.dept === dept);
   if (!r) { r = { id: uid(), uid: req.u.id, date: d, dept }; db.dprs.push(r); }
-  Object.assign(r, { summary, items: items.map((i) => ({ projectId: String(i.projectId || ''), text: String(i.text).trim() })), at: now() });
-  const projects = db.depts[dept]?.projects || [];
-  for (const p of projects) p.updates = (p.updates || []).filter((u) => u.dprId !== r.id);
-  for (const i of r.items) {
+  Object.assign(r, { summary, items: items.map((i) => ({ projectId: String(i.projectId || ''), text: String(i.text).trim() })), at: now(), source: 'dashboard' });
+  applyDpr(r, req.u, req.mgr);
+  save();
+  syncSoon();
+  return r;
+}));
+// A DPR's project lines become updates in those projects' history (replacing what the same DPR said before)
+function applyDpr(r, u, manager) {
+  const projects = db.depts[r.dept]?.projects || [];
+  for (const p of projects) p.updates = (p.updates || []).filter((x) => x.dprId !== r.id);
+  for (const i of r.items || []) {
     const p = projects.find((x) => x.id === i.projectId);
-    if (p && DEPT[dept].own && !req.mgr && !handledBy(p, DEPT[dept].own, req.u)) continue;
-    if (p) p.updates.push({ id: uid(), date: d, at: now(), text: i.text, by: req.u.name, source: 'dpr', dprId: r.id });
+    if (!p || (DEPT[r.dept]?.own && !manager && !handledBy(p, DEPT[r.dept].own, u))) continue;
+    p.updates.push({ id: uid(), date: r.date, at: now(), text: i.text, by: u.name, source: 'dpr', dprId: r.id });
+  }
+}
+
+// ───────── calls (MyOperator, through the hub) and the Google Sheet ─────────
+const calls = require('./crm-calls');
+const callsFor = (u, date) => { try { return calls.summary(u, date); } catch { return null; } };
+const sheet = require('./crm-sheet').createSync({ db, save, uid, now, today, dayBefore: (d) => dayBefore(d), SHEET_ID, DEPARTMENTS, DEPT, userById, nameKeys, keyOf, applyDpr, callsFor });
+let syncTimer;
+function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => sheet.sync().catch(() => {}), 5000); }
+// Every few minutes: department tabs -> project history, then the DAILY REPORTS tab both ways
+function startSheetSync() {
+  const min = Math.max(2, Number(process.env.CRM_SHEET_SYNC_MIN) || 10);
+  if (!process.env.GOOGLE_SERVICE_ACCOUNT_FILE || String(process.env.CRM_SHEET_SYNC || 'on').toLowerCase() === 'off') return false;
+  const run = async () => { await importFromSheet().catch((e) => console.error('[crm import]', e.message)); await sheet.sync().catch(() => {}); };
+  setTimeout(run, 20_000);
+  setInterval(run, min * 60_000).unref();
+  return true;
+}
+
+const fmtPhone = (p) => String(p || '').replace(/^91(\d{5})(\d{5})$/, '+91 $1 $2');
+// Profile: everyone sets their own name and the phone number MyOperator rings (so their calls show up)
+router.patch('/api/me', h((req) => {
+  const name = req.body.name !== undefined ? String(req.body.name).trim().replace(/\s+/g, ' ') : null;
+  if (name !== null) { if (name.length < 2) throw err(400, 'Enter your full name'); req.u.name = name; }
+  if (req.body.phone !== undefined) {
+    const raw = String(req.body.phone || '').trim();
+    const p = require('./store').normPhone(raw);
+    if (raw && !p) throw err(400, 'Enter a 10-digit Indian mobile number');
+    if (p && db.users.some((x) => x !== req.u && x.active !== false && require('./store').normPhone(x.phone) === p)) throw err(400, 'Another employee already uses this number');
+    req.u.phone = p ? fmtPhone(p) : '';
   }
   save();
-  return r;
+  return pub(req.u);
+}));
+
+// Calls: my day (or ?uid= for HR / admin)
+router.get('/api/calls', h((req) => {
+  const u = userById(whoFor(req));
+  if (!u) throw err(404, 'Not found');
+  return { user: { id: u.id, name: u.name, phone: u.phone || '' }, ...calls.summary(u, String(req.query.date || today()), String(req.query.to || req.query.date || today())) };
+}));
+// HR / admin: everyone's calls for a day
+router.get('/api/calls/team', mgr, h((req) => {
+  const date = String(req.query.date || today());
+  const people = db.users.filter((u) => u.active !== false && u.role !== 'admin' && ((u.departments || []).includes('sales') || calls.linked(u)));
+  const rows = people.map((u) => { const s = calls.summary(u, date); return { id: u.id, name: u.name, phone: u.phone || '', departments: deptsOf(u).map((k) => DEPT[k].name), linked: s.linked, ...s.totals, dpr: db.dprs.some((x) => x.uid === u.id && x.date === date) }; })
+    .sort((a, b) => b.calls - a.calls || b.missed - a.missed || a.name.localeCompare(b.name));
+  const sum = (k) => rows.reduce((n, r) => n + (r[k] || 0), 0);
+  return { date, rows, totals: Object.fromEntries(['calls', 'callsOut', 'callsIn', 'connected', 'notPicked', 'missed', 'missedNotCalledBack', 'talkSec', 'recordings', 'leadsApproached', 'newLeads'].map((k) => [k, sum(k)])) };
+}));
+// ▶ a call recording: MyOperator's link (only for your own calls, or HR / admin)
+router.get('/api/calls/:id/recording', h(async (req, res) => {
+  const c = calls.canOpen(req.u, req.params.id, req.mgr);
+  if (!c) throw err(404, 'Recording not found');
+  const myop = require('./myop');
+  if (!c.recording_filename) throw err(404, 'This call has no recording');
+  if (!myop.callingConfigured()) throw err(503, 'Recordings are not switched on yet: set MYOP_CALL_TOKEN in the hub .env');
+  res.redirect(await myop.recordingLink(c.recording_filename));
+}));
+
+// Google Sheet: status, and "Sync now" for HR / admin
+router.get('/api/sheet', h(() => ({ ...sheet.state(), tab: sheet.TAB, url: `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`, auto: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE) })));
+router.post('/api/sheet/sync', mgr, h(async () => {
+  const projects = await importFromSheet().catch((e) => ({ error: e.message }));
+  return { ...(await sheet.sync()), projects };
 }));
 
 // Department knowledge: projects and every update, newest first
@@ -645,4 +726,4 @@ router.patch('/api/users/:id', mgr, h((req) => {
 }));
 router.post('/api/import', mgr, h(() => importFromSheet()));
 
-module.exports = { router, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importFromSheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };
+module.exports = { router, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };

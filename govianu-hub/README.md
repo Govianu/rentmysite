@@ -89,3 +89,9 @@ This folder lives inside the rentmysite repo, so `git pull` in the rentmysite fo
 - `lib/leads.js`: imports, assignment, DND/skip rules
 - `public/index.html`: the dashboard
 - `data/hub-data.json`: all data (back it up; keep one PM2 instance)
+
+## Govianu Employee Dashboard (hub.govianu.com/crm)
+
+- **Calls (Sales):** each employee adds their name and the mobile number MyOperator rings (My profile). Their MyOperator calls are matched by that number (or their email), and *My day → My calls* shows the day's calls made and answered, connected, missed (with "Call back"), leads reached, talk time and recordings (▶ Play needs `MYOP_CALL_TOKEN`). HR and admin see everyone under **Calls**.
+- **Google Sheet, both ways:** the CRM keeps a **DAILY REPORTS** tab in the ALL DEPT TASKS sheet (it makes the tab if it's missing): one row per person, per day, per department. A DPR saved in the dashboard goes to its row. A row typed or edited in the sheet becomes the DPR in the dashboard (if both changed, the dashboard wins). Sales rows also get the day's call numbers. Project lines from a DPR are written into the project's row in the department tab, under today's date column, and the department tabs are imported back into project history.
+- Setup: `GOOGLE_SERVICE_ACCOUNT_FILE` in `.env`, and the sheet shared with that service account's email as an **Editor** (read-only isn't enough any more). It syncs every `CRM_SHEET_SYNC_MIN` minutes (default 10; `CRM_SHEET_SYNC=off` stops it). HR can also press **Sync now** on the Overview.
