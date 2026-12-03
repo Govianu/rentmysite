@@ -653,10 +653,32 @@ function myDrive(){
 function mySheet(){ rowsPage(V()); }
 // HR / admin: connect the sheet, see whose rows are where, every change
 function deptChecks(sel, prefix){ return '<div class="row" style="gap:.3rem .9rem">' + S.me.departments.map(function(x){ return '<label style="flex:0 0 auto;font-weight:500;margin:.2rem 0"><input type="checkbox" style="width:auto" name="' + prefix + '" value="' + x.key + '"' + ((sel || []).indexOf(x.key) > -1 ? " checked" : "") + "> " + esc(x.name) + "</label>"; }).join("") + "</div>"; }
+// upload the .xlsx in pieces under 1 MB, then show what was imported
+function importFile(){
+  var f = document.getElementById("xf").files[0], e = document.getElementById("xe"), b = document.getElementById("xi");
+  e.textContent = "";
+  if (!f){ e.textContent = "Choose the .xlsx file first (Google Sheets: File → Download → Microsoft Excel)."; return; }
+  var size = 700 * 1024, parts = Math.max(1, Math.ceil(f.size / size)), id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), i = 0;
+  b.disabled = true;
+  function send(){
+    b.textContent = parts > 1 ? "Uploading " + Math.round(i / parts * 100) + "%…" : "Importing…";
+    return fetch(API + "/import/file?id=" + id + "&part=" + i + "&parts=" + parts + "&name=" + encodeURIComponent(f.name), {method: "POST", credentials: "same-origin", headers: {"content-type": "application/octet-stream"}, body: f.slice(i * size, (i + 1) * size)})
+      .then(function(res){ return res.json().catch(function(){ return {error: "Upload failed (" + res.status + ")"}; }).then(function(j){ if (!res.ok || j.error) throw new Error(j.error || "Upload failed"); return j; }); })
+      .then(function(j){ i++; if (i < parts) return send(); return j; });
+  }
+  send().then(function(j){
+    toast("Sheet imported");
+    S.xres = "<b>Imported just now.</b> " + S.me.departments.map(function(d){ var o = j.departments[d.key] || {}, n = Object.keys(o.tables || {}).length; return esc(d.name) + ": " + (o.error ? esc(o.error) : o.projects + " projects" + (n ? " + " + n + " tab" + (n === 1 ? "" : "s") : "")); }).join(" · ") + (j.people ? " · rows found for " + j.people + " people" : "") + (j.missing && j.missing.length ? "<br>Not in this file: " + esc(j.missing.join(", ")) : "");
+    sheetTeam(); // refresh the Tabs and People lists below
+  }).catch(function(x){ e.textContent = x.message; }).then(function(){ b.disabled = false; b.textContent = "Import"; });
+}
 function sheetTeam(){
   Promise.all([api("/sheet"), api("/sheet/team")]).then(function(r){
     var s = r[0], d = r[1];
     V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Google Sheet</h1><p class="meta">Every tab, row and column is read; each row with an employee’s name goes to that person’s “My sheet”. Changes go both ways.</p></div></div>' +
+      '<section class="card soon" style="margin-bottom:1rem"><h2>📥 Import / 📤 export with a file</h2><p>No Google setup needed. In Google Sheets choose <b>File → Download → Microsoft Excel (.xlsx)</b>, then pick that file here and press Import. Every department’s projects, its other tabs and each person’s rows are updated. Upload a fresh download whenever the sheet changes.</p>' +
+        '<div class="row" style="align-items:flex-end;flex-wrap:wrap"><div style="min-width:220px"><label for="xf">Sheet file (.xlsx)</label><input id="xf" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div><div style="flex:0"><button class="btn" id="xi" type="button">Import</button></div></div>' +
+        '<p class="err" id="xe"></p><p class="meta" id="xr" style="margin:.4rem 0 0">' + (S.xres ? S.xres : s.fileImport ? "Last imported " + when(s.fileImport.at) + " by " + esc(s.fileImport.by) + (s.fileImport.name ? " · " + esc(s.fileImport.name) : "") : "") + '</p><p style="margin:.9rem 0 0"><a class="btn ghost" href="' + API + '/export" download>📤 Download everything (.xlsx)</a> <span class="meta">projects per department, every update, DPRs, attendance, priority tasks and leave</span></p></section>' +
       '<div class="grid g2"><section class="card"><h2>' + (s.connected ? "Connected sheet" : "Connect your sheet") + "</h2>" +
         (s.connected ? '<p id="sheetline2" class="meta"></p>' : "") +
         '<form id="sc"><label for="sl">' + (s.connected ? "Use a different sheet" : "Paste the Google Sheet link") + '</label><input id="sl" required placeholder="https://docs.google.com/spreadsheets/d/…"><p class="err" id="serr2"></p><button class="btn">' + (s.connected ? "Switch sheet" : "Connect") + "</button></form>" +
@@ -670,6 +692,7 @@ function sheetTeam(){
         '<form id="xadd" style="margin-top:.8rem"><label for="xn">Add someone who is in the sheet</label><input id="xn" required placeholder="Name as written in the sheet"><input id="xs" placeholder="Other spellings in the sheet, comma separated (optional)" style="margin-top:.4rem"><label>Departments</label>' + deptChecks([], "xd") + '<button class="btn" style="margin-top:.6rem">Add to the list</button></form></section>' +
       '<section class="card" style="margin-top:1rem"><h2>Changes made from the dashboard</h2>' + (d.edits.map(editLine).join("") || '<p class="meta">No changes yet.</p>') + "</section>";
     var sl2 = document.getElementById("sheetline2"); if (sl2) sheetLine(sl2, true);
+    document.getElementById("xi").onclick = importFile;
     document.getElementById("sc").onsubmit = function(e){
       e.preventDefault(); var b = e.target.querySelector("button"); b.disabled = true; b.textContent = "Connecting and reading…";
       api("/sheet/connect", {method: "POST", body: {link: document.getElementById("sl").value}}).then(function(x){ toast(x.ok ? "Sheet connected" : x.error); sheetTeam(); })

@@ -275,7 +275,14 @@ function createSync(ctx) {
     })().finally(() => { running = null; });
     return running;
   }
-  return { sync, state, editRow, TAB, HEAD };
+  // an uploaded .xlsx instead of the Google API: find each person's rows the same way (read-only)
+  async function scanTabs(tabs) {
+    const nameOf = (range) => { const m = String(range).match(/^'((?:[^']|'')*)'!/); return m ? m[1].replace(/''/g, "'") : ''; };
+    await scan({ titles: async () => Object.keys(tabs), get: async (range) => tabs[nameOf(range)] || [] });
+    save();
+    return db.sheetRows;
+  }
+  return { sync, state, editRow, scanTabs, TAB, HEAD };
 }
 
 // The email the sheet must be shared with (the service account's own address, from its key file)
