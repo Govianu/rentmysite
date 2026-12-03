@@ -770,7 +770,7 @@ router.get('/api/calls/:id/recording', h(async (req, res) => {
 
 // Google Sheet: status, and "Sync now" for HR / admin
 const sheetLib = require('./crm-sheet');
-router.get('/api/sheet', h((req) => ({ ...sheet.state(), keySet: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE && fs.existsSync(process.env.GOOGLE_SERVICE_ACCOUNT_FILE)), fileImport: req.mgr ? db.settings.fileImport || null : undefined, tab: sheet.TAB, url: sheetUrl(), connected: Boolean(sheetId()), auto: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE), shareWith: req.mgr ? sheetLib.serviceEmail() : undefined, tabs: req.mgr ? db.sheetRows?.tabs || [] : undefined, scannedAt: db.sheetRows?.at || null })));
+router.get('/api/sheet', h((req) => ({ ...sheet.state(), keySet: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE && fs.existsSync(process.env.GOOGLE_SERVICE_ACCOUNT_FILE)), tab: sheet.TAB, url: sheetUrl(), connected: Boolean(sheetId()), auto: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE), shareWith: req.mgr ? sheetLib.serviceEmail() : undefined, tabs: req.mgr ? db.sheetRows?.tabs || [] : undefined, scannedAt: db.sheetRows?.at || null })));
 // HR / admin connects the sheet by pasting its link
 router.post('/api/sheet/connect', mgr, h(async (req) => {
   const id = sheetLib.sheetIdFrom(req.body.link);
@@ -1088,55 +1088,6 @@ router.post('/api/google-key', mgr, h((req) => {
   startSheetSync();
   return { ok: true, email: k.client_email };
 }));
-// No Google setup needed: HR uploads the sheet as .xlsx (Google Sheets: File → Download → Microsoft Excel)
-// The browser sends the file in pieces of under 1 MB (?id=&part=&parts=), so a proxy's upload limit does not matter.
-const uploads = new Map();
-router.post('/api/import/file', mgr, express.raw({ type: () => true, limit: '2mb' }), h(async (req) => {
-  if (!Buffer.isBuffer(req.body) || !req.body.length) throw err(400, 'Choose the .xlsx file first');
-  const id = String(req.query.id || '').replace(/[^\w-]/g, '').slice(0, 40), part = Number(req.query.part) || 0, parts = Math.min(Number(req.query.parts) || 1, 60);
-  for (const [k, v] of uploads) if (now() - v.at > 10 * 60_000) uploads.delete(k);
-  const up = uploads.get(id) || { at: now(), bufs: [] };
-  up.bufs[part] = req.body; up.at = now(); uploads.set(id, up);
-  if (up.bufs.filter(Boolean).length < parts) return { received: part + 1, parts };
-  uploads.delete(id);
-  const tabs = require('./xlsx').readXlsx(Buffer.concat(up.bufs));
-  for (const k of Object.keys(tabs)) if (SECRET_TAB.test(k)) delete tabs[k]; // never keep a passwords tab
-  const out = importAll(tabs);
-  const rows = await sheet.scanTabs(tabs).catch((e) => { console.error('[crm file scan]', e.message); return null; });
-  db.settings.fileImport = { at: now(), by: req.u.name, name: String(req.query.name || '').slice(0, 120), tabs: Object.keys(tabs).length };
-  save();
-  const missing = [...new Set(DEPARTMENTS.flatMap((d) => [d.tab, ...(d.more || []), ...(d.tables || [])]))].filter((t) => !tabs[t]);
-  return { departments: out, people: rows ? Object.keys(rows.byUser || {}).filter((k) => !k.startsWith('x:')).length : 0, missing };
-}));
-// Everything in the dashboard as one .xlsx: projects per department, every update, DPRs, attendance, tasks, leave
-router.get('/api/export', mgr, (req, res) => {
-  const ist = (t) => (t ? new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
-  const tm = (t) => (t ? new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '');
-  const dmy = (d) => (d ? d.split('-').reverse().join('-') : '');
-  const nm = (id) => userById(id)?.name || '';
-  const sheets = {};
-  const allUpd = [['Department', 'Project', 'Date', 'From', 'By', 'Update']];
-  for (const d of DEPARTMENTS) {
-    const list = db.depts[d.key]?.projects || [];
-    const rows = [['Status', 'Project', 'Revenue (Cr)', 'Details', 'Sheet tabs', 'Last update date', 'Last update', 'Updates', 'Map', 'Other columns']];
-    for (const p of list) {
-      const ups = [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-      rows.push([p.section || '', p.name, p.revenue || '', p.details || '', (p.tabs || []).join(', '), dmy(ups[0]?.date), ups[0]?.text || '', ups.length, p.pin || '', Object.entries(p.fields || {}).map(([k, v]) => k + ': ' + v).join(' | ')]);
-      for (const u of ups) allUpd.push([d.name, p.name, dmy(u.date), u.source === 'dpr' ? 'DPR' : u.tab || tabLabel(d.tab), u.by || '', u.text]);
-    }
-    sheets['Projects – ' + d.name] = rows;
-  }
-  sheets['Project updates'] = allUpd;
-  const projName = (dk, id) => (db.depts[dk]?.projects || []).find((p) => p.id === id)?.name || '';
-  sheets['DAILY REPORTS'] = [['Date', 'Name', 'Department', 'Summary of the day', 'Project updates', 'Saved']].concat([...db.dprs].sort((a, b) => b.date.localeCompare(a.date)).map((r) => [dmy(r.date), nm(r.uid), DEPT[r.dept]?.name || r.dept || '', r.summary || '', (r.items || []).map((i) => (i.projectId && projName(r.dept, i.projectId) ? projName(r.dept, i.projectId) + ': ' : '') + i.text).join('\n'), ist(r.updatedAt || r.at)]));
-  sheets['Attendance'] = [['Date', 'Name', 'In', 'Out', 'Late (min)', 'Late allowed', 'Early (min)', 'Early allowed']].concat([...db.attendance].sort((a, b) => b.date.localeCompare(a.date)).map((a) => { const f = rules.withFlags(a); return [dmy(a.date), nm(a.uid), tm(a.in), tm(a.out), f.late || '', f.late ? (f.lateOk ? 'yes' : 'no') : '', f.early || '', f.early ? (f.earlyOk ? 'yes' : 'no') : '']; }));
-  sheets['Priority tasks'] = [['Created', 'Name', 'Task', 'Project', 'Due', 'Done', 'Rating']].concat([...db.tasks].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((t) => [ist(t.createdAt), nm(t.uid), t.title, t.project || '', ist(t.dueAt), ist(t.doneAt), ratingFor(t) ?? '']));
-  sheets['Leave'] = [['Name', 'From', 'To', 'Type', 'Status', 'Reason']].concat(db.leaves.map((l) => [nm(l.uid), dmy(l.from), dmy(l.to), l.type, l.status, l.reason || '']));
-  sheets['Permissions'] = [['Name', 'Date', 'Kind', 'Status', 'Reason']].concat((db.permissions || []).map((x) => [nm(x.uid), dmy(x.date), x.kind, x.status, x.reason || '']));
-  const buf = require('./xlsx').writeXlsx(sheets);
-  res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="govianu-dashboard-${today()}.xlsx"`, 'Cache-Control': 'no-store' });
-  res.send(buf);
-});
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 

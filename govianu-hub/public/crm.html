@@ -401,7 +401,7 @@ function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catc
 function tabsFor(){
   var t = [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["dept", "🏢 Department"]].concat(S.me.calls && S.me.calls.sales ? [["mycalls", "📞 Calls"]] : [], [["leave", "🌴 Leave & permission"], ["attendance", "🗓️ My attendance"]]);
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
-  if (S.me.manager) t = [["hr", "📊 Overview"], ["calls", "📞 Sales calls"], ["sheet", "📄 Sheet"], ["approvals", "✅ Approvals"], ["register", "🗓️ Attendance"], ["reports", "📝 DPR & tasks"], ["dept", "🏢 Projects"], ["people", "👥 Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["leave", "🌴 Leave"]]);
+  if (S.me.manager) t = [["hr", "📊 Overview"], ["calls", "📞 Sales calls"], ["approvals", "✅ Approvals"], ["register", "🗓️ Attendance"], ["reports", "📝 DPR & tasks"], ["dept", "🏢 Projects"], ["people", "👥 Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["leave", "🌴 Leave"]]);
   return t;
 }
 // India time, minutes since midnight
@@ -421,7 +421,7 @@ function render(){
   };
   document.getElementById("pw").onclick = profile;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, sheet: sheetTeam, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 // end the working day (check out); before office closing time it warns first
 function endDay(after){
@@ -653,68 +653,47 @@ function myDrive(){
 function mySheet(){ rowsPage(V()); }
 // HR / admin: connect the sheet, see whose rows are where, every change
 function deptChecks(sel, prefix){ return '<div class="row" style="gap:.3rem .9rem">' + S.me.departments.map(function(x){ return '<label style="flex:0 0 auto;font-weight:500;margin:.2rem 0"><input type="checkbox" style="width:auto" name="' + prefix + '" value="' + x.key + '"' + ((sel || []).indexOf(x.key) > -1 ? " checked" : "") + "> " + esc(x.name) + "</label>"; }).join("") + "</div>"; }
-// upload the .xlsx in pieces under 1 MB, then show what was imported
-function importFile(){
-  var f = document.getElementById("xf").files[0], e = document.getElementById("xe"), b = document.getElementById("xi");
-  e.textContent = "";
-  if (!f){ e.textContent = "Choose the .xlsx file first (Google Sheets: File → Download → Microsoft Excel)."; return; }
-  var size = 700 * 1024, parts = Math.max(1, Math.ceil(f.size / size)), id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), i = 0;
-  b.disabled = true;
-  function send(){
-    b.textContent = parts > 1 ? "Uploading " + Math.round(i / parts * 100) + "%…" : "Importing…";
-    return fetch(API + "/import/file?id=" + id + "&part=" + i + "&parts=" + parts + "&name=" + encodeURIComponent(f.name), {method: "POST", credentials: "same-origin", headers: {"content-type": "application/octet-stream"}, body: f.slice(i * size, (i + 1) * size)})
-      .then(function(res){ return res.json().catch(function(){ return {error: "Upload failed (" + res.status + ")"}; }).then(function(j){ if (!res.ok || j.error) throw new Error(j.error || "Upload failed"); return j; }); })
-      .then(function(j){ i++; if (i < parts) return send(); return j; });
-  }
-  send().then(function(j){
-    toast("Sheet imported");
-    S.xres = "<b>Imported just now.</b> " + S.me.departments.map(function(d){ var o = j.departments[d.key] || {}, n = Object.keys(o.tables || {}).length; return esc(d.name) + ": " + (o.error ? esc(o.error) : o.projects + " projects" + (n ? " + " + n + " tab" + (n === 1 ? "" : "s") : "")); }).join(" · ") + (j.people ? " · rows found for " + j.people + " people" : "") + (j.missing && j.missing.length ? "<br>Not in this file: " + esc(j.missing.join(", ")) : "");
-    sheetTeam(); // refresh the Tabs and People lists below
-  }).catch(function(x){ e.textContent = x.message; }).then(function(){ b.disabled = false; b.textContent = "Import"; });
-}
-function sheetTeam(){
-  Promise.all([api("/sheet"), api("/sheet/team")]).then(function(r){
-    var s = r[0], d = r[1];
-    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Google Sheet</h1><p class="meta">Every tab, row and column is read; each row with an employee’s name goes to that person’s “My sheet”. Changes go both ways.</p></div></div>' +
-      (S.me.me.role === "admin" ? '<section class="card" style="margin-bottom:1rem"><h2>🔑 Google key</h2>' + (s.keySet && s.shareWith ? '<p><span class="pill ok">Connected</span> The dashboard uses <b>' + esc(s.shareWith) + "</b>. Share the sheet with it as <b>Editor</b> and the 2027 ALL DEPT Drive folder as <b>Viewer</b>, then press Sync now.</p>" : "<p>Paste the service-account key once (the .json file from Google Cloud: open it in Notepad, copy everything). It is saved on the server only – never in git – and the sheet then syncs every 10 minutes for everyone.</p>") +
-        '<details' + (s.keySet ? "" : " open") + '><summary class="meta" style="cursor:pointer">' + (s.keySet ? "Replace the key" : "Paste the key") + '</summary><textarea id="gk" rows="5" spellcheck="false" autocomplete="off" placeholder="{ &quot;type&quot;: &quot;service_account&quot;, … }" style="font-family:monospace;font-size:.8rem;margin-top:.5rem"></textarea><button class="btn" id="gks" type="button" style="margin-top:.5rem">Save key</button><p class="err" id="gke"></p></details></section>' : "") +
-      '<section class="card soon" style="margin-bottom:1rem"><h2>📥 Import / 📤 export with a file</h2><p>No Google setup needed. In Google Sheets choose <b>File → Download → Microsoft Excel (.xlsx)</b>, then pick that file here and press Import. Every department’s projects, its other tabs and each person’s rows are updated. Upload a fresh download whenever the sheet changes.</p>' +
-        '<div class="row" style="align-items:flex-end;flex-wrap:wrap"><div style="min-width:220px"><label for="xf">Sheet file (.xlsx)</label><input id="xf" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div><div style="flex:0"><button class="btn" id="xi" type="button">Import</button></div></div>' +
-        '<p class="err" id="xe"></p><p class="meta" id="xr" style="margin:.4rem 0 0">' + (S.xres ? S.xres : s.fileImport ? "Last imported " + when(s.fileImport.at) + " by " + esc(s.fileImport.by) + (s.fileImport.name ? " · " + esc(s.fileImport.name) : "") : "") + '</p><p style="margin:.9rem 0 0"><a class="btn ghost" href="' + API + '/export" download>📤 Download everything (.xlsx)</a> <span class="meta">projects per department, every update, DPRs, attendance, priority tasks and leave</span></p></section>' +
-      '<div class="grid g2"><section class="card"><h2>' + (s.connected ? "Connected sheet" : "Connect your sheet") + "</h2>" +
-        (s.connected ? '<p id="sheetline2" class="meta"></p>' : "") +
-        '<form id="sc"><label for="sl">' + (s.connected ? "Use a different sheet" : "Paste the Google Sheet link") + '</label><input id="sl" required placeholder="https://docs.google.com/spreadsheets/d/…"><p class="err" id="serr2"></p><button class="btn">' + (s.connected ? "Switch sheet" : "Connect") + "</button></form>" +
-        '<p class="meta" style="margin-top:.8rem">In Google Sheets press <b>Share</b> and add ' + (s.shareWith ? "<b>" + esc(s.shareWith) + "</b>" : "the hub’s service account (set GOOGLE_SERVICE_ACCOUNT_FILE on the server)") + " as an <b>Editor</b>. Without it the dashboard cannot read or write the sheet.</p></section>" +
-      '<section class="card"><h2>Tabs</h2>' + (d.tabs.length ? '<div class="tw"><table><thead><tr><th>Tab</th><th>Rows</th><th>Rows with an employee</th></tr></thead><tbody>' + d.tabs.map(function(t){ return "<tr><td><b>" + esc(t.title) + "</b></td><td>" + t.rows + "</td><td>" + t.matched + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="meta">Nothing read yet.</p>') + "</section></div>" +
-      '<section class="card" style="margin-top:1rem"><h2>People</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Rows in the sheet</th><th>Where</th></tr></thead><tbody>' +
-        (d.people.map(function(p){ return '<tr data-sperson="' + p.id + '"><td><span class="av">' + initials(p.name) + "</span><b>" + esc(p.name) + '</b><div class="meta">' + esc(p.departments.join(", ") || "—") + (p.sheetName ? " · in sheet: " + esc(p.sheetName) : "") + "</div></td><td>" + (p.rows || '<span style="color:var(--warn)">0 – check the name</span>') + '</td><td class="meta" style="white-space:normal">' + Object.keys(p.tabs).map(function(k){ return esc(k) + " " + p.tabs[k]; }).join(" · ") + "</td></tr>"; }).join("") || '<tr><td colspan=3 class="empty">No employees yet.</td></tr>') +
-        '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see and edit their rows. Name written differently in the sheet? Set “Name in the sheet” under Employees.</p></section>' +
+// HR / admin: people who are in the sheet but have no account yet (shown on Employees)
+function waitingCard(box){
+  api("/sheet/team").then(function(d){
+    box.innerHTML =
       '<section class="card" style="margin-top:1rem"><h2>Not signed up yet' + (d.waiting.length ? " (" + d.waiting.length + ")" : "") + '</h2><p class="meta">These people are in the sheet but have no account. Ask them to sign up at <b>' + esc(location.origin + location.pathname) + '</b> with this name and their own email. Their department and rows move to them automatically and keep syncing.</p>' +
         (d.waiting.length ? '<div class="tw"><table><thead><tr><th>Name</th><th>Rows waiting</th><th>Where</th><th></th></tr></thead><tbody>' + d.waiting.map(function(p){ return "<tr><td><b>" + esc(p.name) + '</b><div class="meta">' + esc(p.departments.join(", ") || "—") + (p.sheetName ? " · in sheet: " + esc(p.sheetName) : "") + "</div></td><td>" + p.rows + '</td><td class="meta" style="white-space:normal">' + Object.keys(p.tabs).map(function(k){ return esc(k) + " " + p.tabs[k]; }).join(" · ") + '</td><td><button class="btn ghost sm" data-xdel="' + p.id + '">Remove</button></td></tr>'; }).join("") + "</tbody></table></div>" : '<p class="meta">Everyone in the list has signed up.</p>') +
-        '<form id="xadd" style="margin-top:.8rem"><label for="xn">Add someone who is in the sheet</label><input id="xn" required placeholder="Name as written in the sheet"><input id="xs" placeholder="Other spellings in the sheet, comma separated (optional)" style="margin-top:.4rem"><label>Departments</label>' + deptChecks([], "xd") + '<button class="btn" style="margin-top:.6rem">Add to the list</button></form></section>' +
-      '<section class="card" style="margin-top:1rem"><h2>Changes made from the dashboard</h2>' + (d.edits.map(editLine).join("") || '<p class="meta">No changes yet.</p>') + "</section>";
-    var sl2 = document.getElementById("sheetline2"); if (sl2) sheetLine(sl2, true);
-    document.getElementById("xi").onclick = importFile;
-    var gks = document.getElementById("gks"); if (gks) gks.onclick = function(){ var t = document.getElementById("gk"); document.getElementById("gke").textContent = ""; api("/google-key", {method: "POST", body: {key: t.value}}).then(function(r){ t.value = ""; toast("Google key saved – share the sheet with " + r.email); sheetTeam(); }).catch(function(x){ document.getElementById("gke").textContent = x.message; }); };
-    document.getElementById("sc").onsubmit = function(e){
-      e.preventDefault(); var b = e.target.querySelector("button"); b.disabled = true; b.textContent = "Connecting and reading…";
-      api("/sheet/connect", {method: "POST", body: {link: document.getElementById("sl").value}}).then(function(x){ toast(x.ok ? "Sheet connected" : x.error); sheetTeam(); })
-        .catch(function(x){ b.disabled = false; b.textContent = "Connect"; document.getElementById("serr2").textContent = x.message; });
-    };
-    V().querySelectorAll("[data-sperson]").forEach(function(tr){ tr.onclick = function(){ var p = d.people.find(function(x){ return x.id === tr.dataset.sperson; }); rowsPage(V(), p.id, p.name + " · sheet", sheetTeam); }; });
-    V().querySelectorAll("[data-xdel]").forEach(function(b){ b.onclick = function(){ if (!confirm("Remove from the not-signed-up list?")) return; api("/expected/" + b.dataset.xdel, {method: "DELETE"}).then(function(){ toast("Removed"); sheetTeam(); }).catch(fail); }; });
+        '<form id="xadd" style="margin-top:.8rem"><label for="xn">Add someone who is in the sheet</label><input id="xn" required placeholder="Name as written in the sheet"><input id="xs" placeholder="Other spellings in the sheet, comma separated (optional)" style="margin-top:.4rem"><label>Departments</label>' + deptChecks([], "xd") + '<button class="btn" style="margin-top:.6rem">Add to the list</button></form></section>';
+    box.querySelectorAll("[data-xdel]").forEach(function(b){ b.onclick = function(){ if (!confirm("Remove from the not-signed-up list?")) return; api("/expected/" + b.dataset.xdel, {method: "DELETE"}).then(function(){ toast("Removed"); waitingCard(box); }).catch(fail); }; });
     document.getElementById("xadd").onsubmit = function(e){
       e.preventDefault();
-      api("/expected", {method: "POST", body: {name: document.getElementById("xn").value, sheetName: document.getElementById("xs").value, departments: Array.prototype.map.call(V().querySelectorAll('input[name="xd"]:checked'), function(c){ return c.value; })}})
-        .then(function(r){ toast(r.status === "has-account" ? r.user.name + " already has an account" : "Added – rows appear after the next sync"); sheetTeam(); }).catch(fail);
+      api("/expected", {method: "POST", body: {name: document.getElementById("xn").value, sheetName: document.getElementById("xs").value, departments: Array.prototype.map.call(box.querySelectorAll('input[name="xd"]:checked'), function(c){ return c.value; })}})
+        .then(function(r){ toast(r.status === "has-account" ? r.user.name + " already has an account" : "Added – rows appear after the next sync"); waitingCard(box); }).catch(fail);
     };
+  }).catch(function(){ box.innerHTML = ""; });
+}
+// admin only, behind the small ⚙️ next to "Sync now": the sheet link and the Google key
+function sheetSettings(){
+  var dlg = document.getElementById("ssd");
+  if (!dlg){ dlg = document.createElement("dialog"); dlg.id = "ssd"; dlg.className = "pd"; dlg.setAttribute("aria-label", "Sheet settings"); document.body.appendChild(dlg); }
+  api("/sheet").then(function(s){
+    dlg.innerHTML = '<div class="pd-head"><div><h2>Sheet settings</h2></div><button class="btn ghost sm" id="ssx" aria-label="Close">✕</button></div>' +
+      '<form id="sc"><label for="sl">Google Sheet link</label><input id="sl" required value="' + esc(s.url || "") + '" placeholder="https://docs.google.com/spreadsheets/d/…"><p class="err" id="serr2"></p><button class="btn">' + (s.connected ? "Save link" : "Connect") + "</button></form>" +
+      '<label for="gk" style="margin-top:1.2rem">Google key ' + (s.keySet && s.shareWith ? '<span class="pill ok">' + esc(s.shareWith) + "</span>" : '<span class="pill warn">not set</span>') + '</label><textarea id="gk" rows="4" spellcheck="false" autocomplete="off" placeholder="Paste the .json key here only to set or replace it" style="font-family:monospace;font-size:.8rem"></textarea><button class="btn ghost" id="gks" type="button" style="margin-top:.5rem">Save key</button><p class="err" id="gke"></p>' +
+      '<p class="meta">Share the sheet with ' + (s.shareWith ? "<b>" + esc(s.shareWith) + "</b>" : "the key’s email") + " as Editor, and the 2027 ALL DEPT Drive folder as Viewer.</p>";
+    document.getElementById("ssx").onclick = function(){ dlg.close(); };
+    document.getElementById("sc").onsubmit = function(e){
+      e.preventDefault(); var b = e.target.querySelector("button"); b.disabled = true; b.textContent = "Connecting…";
+      api("/sheet/connect", {method: "POST", body: {link: document.getElementById("sl").value}}).then(function(x){ toast(x.ok ? "Sheet connected" : x.error); dlg.close(); render(); })
+        .catch(function(x){ b.disabled = false; b.textContent = "Connect"; document.getElementById("serr2").textContent = x.message; });
+    };
+    document.getElementById("gks").onclick = function(){ var t = document.getElementById("gk"); document.getElementById("gke").textContent = ""; api("/google-key", {method: "POST", body: {key: t.value}}).then(function(r){ t.value = ""; toast("Google key saved – " + r.email); sheetSettings(); }).catch(function(x){ document.getElementById("gke").textContent = x.message; }); };
+    if (!dlg.open) dlg.showModal();
   }).catch(fail);
 }
+
 // Google Sheet status line
 function sheetLine(el, withButton){
   api("/sheet").then(function(s){
     var txt = !s.connected ? "No Google Sheet connected yet" : !s.auto ? "Google Sheet: the server has no Google key yet" : s.ok === false ? "Google Sheet: " + s.error : s.at ? "Google Sheet synced " + agoShort(s.at) : "Google Sheet: first sync in a few minutes";
-    el.innerHTML = '<span class="pill ' + (s.ok === false || !s.auto ? "warn" : s.at ? "ok" : "") + '">' + esc(txt) + '</span>' + (s.url ? ' <a href="' + esc(s.url) + '" target="_blank" rel="noopener">Open sheet</a>' : "") + (withButton && s.connected ? ' · <button class="linkbtn" id="sync">Sync now</button>' : "");
+    el.innerHTML = '<span class="pill ' + (s.ok === false || !s.auto ? "warn" : s.at ? "ok" : "") + '">' + esc(txt) + '</span>' + (s.url ? ' <a href="' + esc(s.url) + '" target="_blank" rel="noopener">Open sheet</a>' : "") + (withButton && s.connected ? ' · <button class="linkbtn" id="sync">🔄 Sync now</button>' : "") + (withButton && S.me.me.role === "admin" ? ' · <button class="linkbtn" id="sset" title="Sheet link and Google key">⚙️</button>' : "");
+    var ss = document.getElementById("sset"); if (ss) ss.onclick = sheetSettings;
     var b = document.getElementById("sync");
     if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Syncing…"; api("/sheet/sync", {method: "POST"}).then(function(r){ toast(r.ok ? "Synced: " + r.pulled + " from the sheet, " + r.pushed + " to the sheet" : r.error); sheetLine(el, withButton); }).catch(function(e){ toast(e.message); sheetLine(el, withButton); }); };
   }).catch(function(){ el.innerHTML = ""; });
@@ -1168,6 +1147,7 @@ function people(){
     V().innerHTML = '<div class="card"><h2>Add an employee</h2><p class="meta">Give them their email and the first password; they can change it after logging in.</p><form id="uf"><div class="row"><div><label for="un">Name</label><input id="un" required></div><div><label for="ue">Email</label><input id="ue" type="email" required></div><div><label for="uph">Phone</label><input id="uph"></div><div><label for="ur">Role</label><select id="ur"><option value="employee">Employee</option><option value="hr">HR</option>' + (m.me.role === "admin" ? '<option value="admin">Admin</option>' : "") + '</select></div><div><label for="up">First password</label><input id="up" required minlength="6"></div></div><label>Departments</label>' + deptChecks([], "nd") + '<button class="btn" style="margin-top:.6rem">Add employee</button></form></div>' +
       '<div class="card" style="margin-top:1rem"><h2>Employees (' + d.users.length + ')</h2><div class="tw"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Departments</th><th>Last login</th><th></th></tr></thead><tbody>' +
       d.users.map(function(u){ return "<tr" + (u.active ? "" : ' style="opacity:.5"') + "><td><b>" + esc(u.name) + '</b><div class="meta">' + esc(u.phone) + "</div></td><td>" + esc(u.email) + "</td><td>" + esc(u.role) + "</td><td>" + esc(dn(u.departments)) + (u.sheetName ? '<div class="meta">In sheet: ' + esc(u.sheetName) + "</div>" : "") + '</td><td class="meta">' + when(u.lastLoginAt) + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + u.id + '">Edit</button> <button class="btn ghost sm" data-rp="' + u.id + '">Reset password</button> <button class="btn ghost sm" data-ac="' + u.id + '" data-on="' + !u.active + '">' + (u.active ? "Deactivate" : "Activate") + "</button></td></tr>"; }).join("") + "</tbody></table></div></div><div id='edbox'></div>";
+    var wb = document.createElement("div"); V().appendChild(wb); waitingCard(wb);
     document.getElementById("uf").onsubmit = function(e){ e.preventDefault(); var deps = Array.prototype.map.call(V().querySelectorAll('input[name="nd"]:checked'), function(c){ return c.value; });
       api("/users", {method: "POST", body: {name: un.value, email: ue.value, phone: uph.value, role: ur.value, password: up.value, departments: deps}}).then(function(){ toast("Employee added"); people(); }).catch(fail); };
     V().querySelectorAll("[data-rp]").forEach(function(b){ b.onclick = function(){ var p = prompt("New password for this employee (at least 6 characters)"); if (p) api("/users/" + b.dataset.rp, {method: "PATCH", body: {password: p}}).then(function(){ toast("Password reset – tell the employee"); }).catch(fail); }; });
