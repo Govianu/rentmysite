@@ -15,6 +15,10 @@ const jwt = require('jsonwebtoken');
 
 const DATA_DIR = path.resolve(__dirname, '..', process.env.DATA_DIR || 'data');
 const FILE = path.join(DATA_DIR, 'crm.json');
+// The Google service-account key: GOOGLE_SERVICE_ACCOUNT_FILE in .env, or pasted once by an admin on the Sheet page
+// (saved as data/google-sa.json – data/ is never in git).
+const KEY_FILE = path.join(DATA_DIR, 'google-sa.json');
+if (!process.env.GOOGLE_SERVICE_ACCOUNT_FILE && fs.existsSync(KEY_FILE)) process.env.GOOGLE_SERVICE_ACCOUNT_FILE = KEY_FILE;
 const SECRET = process.env.JWT_SECRET || 'dev-only-secret-change-me';
 const COOKIE = 'crm_session';
 // The Google Sheet: HR or admin pastes its link in the dashboard (Sheet page); CRM_SHEET_ID in .env is the fallback
@@ -709,10 +713,13 @@ const sheet = require('./crm-sheet').createSync({ db, save, uid, now, today, day
 let syncTimer;
 function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => sheet.sync().catch(() => {}), 5000); }
 // Every few minutes: department tabs -> project history, then the DAILY REPORTS tab both ways
+let syncStarted = false;
 function startSheetSync() {
+  if (syncStarted) return true;
   const min = Math.max(2, Number(process.env.CRM_SHEET_SYNC_MIN) || 10);
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_FILE || String(process.env.CRM_SHEET_SYNC || 'on').toLowerCase() === 'off') return false;
   const run = async () => { await importFromSheet().catch((e) => console.error('[crm import]', e.message)); await sheet.sync().catch(() => {}); };
+  syncStarted = true;
   setTimeout(run, 20_000);
   setInterval(run, min * 60_000).unref();
   return true;
@@ -763,7 +770,7 @@ router.get('/api/calls/:id/recording', h(async (req, res) => {
 
 // Google Sheet: status, and "Sync now" for HR / admin
 const sheetLib = require('./crm-sheet');
-router.get('/api/sheet', h((req) => ({ ...sheet.state(), fileImport: req.mgr ? db.settings.fileImport || null : undefined, tab: sheet.TAB, url: sheetUrl(), connected: Boolean(sheetId()), auto: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE), shareWith: req.mgr ? sheetLib.serviceEmail() : undefined, tabs: req.mgr ? db.sheetRows?.tabs || [] : undefined, scannedAt: db.sheetRows?.at || null })));
+router.get('/api/sheet', h((req) => ({ ...sheet.state(), keySet: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE && fs.existsSync(process.env.GOOGLE_SERVICE_ACCOUNT_FILE)), fileImport: req.mgr ? db.settings.fileImport || null : undefined, tab: sheet.TAB, url: sheetUrl(), connected: Boolean(sheetId()), auto: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE), shareWith: req.mgr ? sheetLib.serviceEmail() : undefined, tabs: req.mgr ? db.sheetRows?.tabs || [] : undefined, scannedAt: db.sheetRows?.at || null })));
 // HR / admin connects the sheet by pasting its link
 router.post('/api/sheet/connect', mgr, h(async (req) => {
   const id = sheetLib.sheetIdFrom(req.body.link);
@@ -1067,6 +1074,20 @@ router.patch('/api/users/:id', mgr, h((req) => {
   return pub(u);
 }));
 router.post('/api/import', mgr, h(() => importFromSheet()));
+// Admin pastes the service-account key (the .json from Google Cloud) once; it is saved on the server only
+router.post('/api/google-key', mgr, h((req) => {
+  if (req.u.role !== 'admin') throw err(403, 'Only an admin can set the Google key');
+  let k;
+  try { k = typeof req.body.key === 'string' ? JSON.parse(req.body.key) : req.body.key; } catch { throw err(400, 'That is not the .json key file – open it in Notepad, copy everything and paste it'); }
+  if (!k || k.type !== 'service_account' || !/@.+\.iam\.gserviceaccount\.com$/.test(k.client_email || '') || !/BEGIN PRIVATE KEY/.test(k.private_key || '')) throw err(400, 'This is not a service-account key. In Google Cloud: IAM & Admin → Service Accounts → your account → Keys → Add key → JSON.');
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(KEY_FILE, JSON.stringify(k), { mode: 0o600 });
+  try { fs.chmodSync(KEY_FILE, 0o600); } catch {}
+  if (!process.env.GOOGLE_SERVICE_ACCOUNT_FILE || process.env.GOOGLE_SERVICE_ACCOUNT_FILE === KEY_FILE || !fs.existsSync(process.env.GOOGLE_SERVICE_ACCOUNT_FILE)) process.env.GOOGLE_SERVICE_ACCOUNT_FILE = KEY_FILE;
+  driveClient = null; for (const x of Object.keys(driveCache)) delete driveCache[x]; driveMemo.clear();
+  startSheetSync();
+  return { ok: true, email: k.client_email };
+}));
 // No Google setup needed: HR uploads the sheet as .xlsx (Google Sheets: File → Download → Microsoft Excel)
 // The browser sends the file in pieces of under 1 MB (?id=&part=&parts=), so a proxy's upload limit does not matter.
 const uploads = new Map();
