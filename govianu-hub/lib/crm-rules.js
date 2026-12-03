@@ -1,0 +1,162 @@
+// Office rules for the employee dashboard: office hours, late login / early logout, the morning "you have not logged
+// in" email, the evening DPR + priority-task check, and the DPR email to support.
+//   CRM_IN_TIME=09:15  CRM_OUT_TIME=18:00          office hours (India time)
+//   CRM_NOLOGIN_AT=09:30                            "you have not logged in today" email to the person, list to HR
+//   CRM_DPR_CHECK_AT=18:30                          HR gets the list of people with no DPR / no priority task today
+//   CRM_WEEK_OFF=0                                  days with no rules (0 = Sunday; "0,6" = Sunday and Saturday)
+//   CRM_DPR_TO=support@govianu.com  CRM_DPR_CC=maheshgovianu@gmail.com
+// A person on leave (approved, or ticked "On leave" by HR) gets no emails and HR gets none about them. A late login or
+// early logout with HR's permission is fine; without it, it shows in red and HR is emailed.
+const hm = (s, d) => { const m = String(s || d).match(/^(\d{1,2}):(\d{2})$/) || String(d).match(/^(\d{1,2}):(\d{2})$/); return +m[1] * 60 + +m[2]; };
+const IN = hm(process.env.CRM_IN_TIME, '09:15');
+const OUT = hm(process.env.CRM_OUT_TIME, '18:00');
+const NOLOGIN_AT = hm(process.env.CRM_NOLOGIN_AT, '09:30');
+const DPR_CHECK_AT = hm(process.env.CRM_DPR_CHECK_AT, '18:30');
+const WEEK_OFF = String(process.env.CRM_WEEK_OFF ?? '0').split(',').map((x) => x.trim()).filter(Boolean).map(Number);
+const DPR_TO = process.env.CRM_DPR_TO || 'support@govianu.com';
+const DPR_CC = process.env.CRM_DPR_CC || 'maheshgovianu@gmail.com';
+const HUB_URL = process.env.CRM_URL || 'https://hub.govianu.com/crm';
+
+// minutes since midnight, India time
+const minOf = (ms) => { const p = new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false, hour: '2-digit', minute: '2-digit' }).split(':'); return (+p[0] % 24) * 60 + +p[1]; };
+const clock = (min) => { const h = Math.floor(min / 60), m = min % 60; return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const longDate = (d) => new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
+const plural = (n, w) => (w === 'person' ? `${n} ${n === 1 ? 'person' : 'people'}` : `${n} ${w}${n === 1 ? '' : 's'}`);
+
+function createRules(ctx) {
+  const { db, save, now, today, uid, onLeave, DEPT } = ctx;
+  const mail = (...a) => Promise.resolve(ctx.mailer()(...a)).catch((e) => console.error('[crm rules] mail:', e.message));
+  db.permissions ||= [];
+  db.notices ||= {};
+  db.settings ||= {};
+
+  const isHoliday = (date) => (db.settings.holidays || []).includes(date);
+  const workingDay = (date) => !WEEK_OFF.includes(new Date(date + 'T12:00:00+05:30').getUTCDay()) && !isHoliday(date);
+  // everyone the rules apply to: active people except admins
+  const staff = () => db.users.filter((u) => u.active !== false && u.role !== 'admin');
+  const permitted = (id, date, kind) => db.permissions.some((p) => p.uid === id && p.date === date && p.status === 'approved' && (p.kind === kind || p.kind === 'both'));
+  const pendingPerm = (id, date, kind) => db.permissions.some((p) => p.uid === id && p.date === date && p.status === 'pending' && (p.kind === kind || p.kind === 'both'));
+  const once = (key) => { if (db.notices[key]) return false; db.notices[key] = now(); return true; };
+
+  // late / early for one attendance row, and whether it is allowed
+  function flags(a) {
+    if (!a) return {};
+    const late = a.in ? Math.max(0, minOf(a.in) - IN) : 0, early = a.out ? Math.max(0, OUT - minOf(a.out)) : 0;
+    // the day someone's account is made does not count (they were not on the dashboard yet)
+    const joined = ctx.userById?.(a.uid)?.createdAt, first = joined && dayOf(joined) === a.date;
+    const leave = onLeave(a.uid, a.date) || first, work = workingDay(a.date);
+    return {
+      late, early,
+      lateOk: !late || leave || !work || permitted(a.uid, a.date, 'late'),
+      earlyOk: !early || leave || !work || permitted(a.uid, a.date, 'early'),
+      latePending: Boolean(late) && pendingPerm(a.uid, a.date, 'late'),
+      earlyPending: Boolean(early) && pendingPerm(a.uid, a.date, 'early'),
+    };
+  }
+  const withFlags = (a) => (a ? { ...a, ...flags(a) } : a);
+
+  // the first visit of the day checks the person in (before office closing time only)
+  function autoCheckIn(u, dept) {
+    if (!u || u.role === 'admin') return null;
+    const d = today();
+    let a = db.attendance.find((x) => x.uid === u.id && x.date === d);
+    if (a?.in || minOf(now()) >= OUT) return a || null;
+    if (!a) { a = { id: uid(), uid: u.id, date: d }; db.attendance.push(a); }
+    a.in = now(); a.auto = true; a.dept = dept && dept !== 'all' ? dept : '';
+    save();
+    afterCheckIn(u, a);
+    return a;
+  }
+  function afterCheckIn(u, a) {
+    const f = flags(a);
+    if (!f.late || f.lateOk || !once(`${a.date}|late|${u.id}`)) return;
+    save();
+    mail(ctx.HR_EMAIL, `Late login: ${u.name} at ${clock(minOf(a.in))} (${f.late} min late)`,
+      `${u.name} logged in at ${clock(minOf(a.in))} today, ${f.late} minutes after ${clock(IN)}.\n\n` +
+      (f.latePending ? 'They have asked for permission – approve or reject it under Approvals.\n' : 'No permission was approved for today. It shows in red on the dashboard until you approve it under Approvals.\n') +
+      `\n${HUB_URL}`);
+  }
+  function afterCheckOut(u, a) {
+    const f = flags(a);
+    if (!f.early || f.earlyOk || !once(`${a.date}|early|${u.id}`)) return;
+    save();
+    mail(ctx.HR_EMAIL, `Early logout: ${u.name} at ${clock(minOf(a.out))} (${f.early} min early)`,
+      `${u.name} ended the day at ${clock(minOf(a.out))}, ${f.early} minutes before ${clock(OUT)}.\n\n` +
+      (f.earlyPending ? 'They have asked for permission – approve or reject it under Approvals.\n' : 'No permission was approved for today. It shows in red on the dashboard until you approve it under Approvals.\n') +
+      `\n${HUB_URL}`);
+  }
+
+  // what a person still owes today
+  const dprToday = (id, d) => db.dprs.some((x) => x.uid === id && x.date === d);
+  const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const tasksToday = (id, d) => db.tasks.some((t) => t.uid === id && (dayOf(t.createdAt || 0) === d || dayOf(t.dueAt || 0) === d || (t.doneAt && dayOf(t.doneAt) === d)));
+
+  // runs every minute
+  function tick() {
+    const d = today(), m = minOf(now());
+    if (!workingDay(d)) return;
+    let changed = false;
+    if (m >= NOLOGIN_AT && m < OUT && once(`${d}|nologin-run`)) {
+      changed = true;
+      const missing = staff().filter((u) => !onLeave(u.id, d) && !db.attendance.some((a) => a.uid === u.id && a.date === d && a.in));
+      for (const u of missing) {
+        db.notices[`${d}|nologin|${u.id}`] = now();
+        mail(u.email, 'You have not logged in today',
+          `Hi ${u.name.split(' ')[0]},\n\nYou have not logged in to the Govianu employee dashboard today (${longDate(d)}). Office starts at ${clock(IN)}.\n\n` +
+          `Log in here: ${HUB_URL}\n\nOn leave or out on work? Tell HR so they can mark it – then these emails stop.\n\nGovianu HR`);
+      }
+      if (missing.length) mail(ctx.HR_EMAIL, `Not logged in by ${clock(NOLOGIN_AT)}: ${plural(missing.length, 'person')}`,
+        `These people have not logged in today (${longDate(d)}):\n\n${missing.map((u) => '• ' + u.name + deptText(u)).join('\n')}\n\n` +
+        `Each of them got a "you have not logged in" email. If someone is on leave, tick "On leave" for them on the dashboard Overview – they will not be emailed again today.\n\n${HUB_URL}`);
+    }
+    if (m >= DPR_CHECK_AT && once(`${d}|dpr-run`)) {
+      changed = true;
+      const rows = staff().filter((u) => !onLeave(u.id, d)).map((u) => {
+        const here = db.attendance.some((a) => a.uid === u.id && a.date === d && a.in);
+        const miss = [!dprToday(u.id, d) && 'DPR', !tasksToday(u.id, d) && 'priority task'].filter(Boolean);
+        return { u, here, miss };
+      }).filter((r) => r.miss.length);
+      if (rows.length) mail(ctx.HR_EMAIL, `Not done today: DPR / priority task – ${plural(rows.length, 'person')}`,
+        `By ${clock(DPR_CHECK_AT)} today (${longDate(d)}) these people have not sent:\n\n` +
+        rows.map((r) => `• ${r.u.name}${deptText(r.u)} – no ${r.miss.join(' and no ')}${r.here ? '' : ' (did not log in today)'}`).join('\n') +
+        `\n\n${HUB_URL}`);
+    }
+    // forget notices older than two weeks
+    const cut = now() - 14 * 86_400_000;
+    for (const [k, v] of Object.entries(db.notices)) if (v < cut) { delete db.notices[k]; changed = true; }
+    if (changed) save();
+  }
+  const deptText = (u) => { const n = (u.departments || []).map((k) => DEPT[k]?.name).filter(Boolean); return n.length ? ` (${n.join(', ')})` : ''; };
+
+  // The DPR goes by email to support, copy to Mahesh. It is sent by the dashboard's mailbox on the person's behalf:
+  // their name is the sender name and replies go to their own email.
+  function dprMail(r, u, again) {
+    const d = r.date, a = db.attendance.find((x) => x.uid === u.id && x.date === d);
+    const projName = (id) => (db.depts[r.dept]?.projects || []).find((p) => p.id === id)?.name?.replace(/\s+/g, ' ').trim() || '';
+    const tasks = db.tasks.filter((t) => t.uid === u.id && (dayOf(t.createdAt || 0) === d || dayOf(t.dueAt || 0) === d || (t.doneAt && dayOf(t.doneAt) === d)));
+    const calls = ctx.callsFor ? ctx.callsFor(u, d) : null;
+    const lines = [
+      `Daily progress report – ${u.name}`, `${DEPT[r.dept]?.name || ''} · ${longDate(d)}`, '',
+      'Summary of the day', r.summary || '—', '',
+    ];
+    if ((r.items || []).length) lines.push('Project updates', ...r.items.map((i) => `• ${projName(i.projectId) ? projName(i.projectId) + ': ' : ''}${i.text}`), '');
+    if (tasks.length) lines.push('Priority tasks', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? 'done ' + clock(minOf(t.doneAt)) + (t.doneAt > t.dueAt ? ' (late)' : '') : 'open, due ' + clock(minOf(t.dueAt))}`), '');
+    if (a?.in) lines.push(`Logged in ${clock(minOf(a.in))}${a.out ? ' · logged out ' + clock(minOf(a.out)) : ''}`);
+    if (calls?.totals?.calls || calls?.totals?.missed) lines.push(`Calls: ${calls.totals.calls} (${calls.totals.connected} connected), missed ${calls.totals.missed}, leads reached ${calls.totals.leadsApproached}`);
+    lines.push('', `Sent from the Govianu employee dashboard by ${u.name} <${u.email}>.`);
+    const real = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email);
+    return mail(DPR_TO, `${again ? 'DPR (updated)' : 'DPR'} · ${u.name} · ${DEPT[r.dept]?.name || ''} · ${new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}`,
+      lines.join('\n'), { cc: DPR_CC, replyTo: real ? u.email : undefined, fromName: `${u.name} (Govianu)` });
+  }
+
+  let timer;
+  function start() { clearInterval(timer); timer = setInterval(() => { try { tick(); } catch (e) { console.error('[crm rules]', e.message); } }, 60_000); timer.unref?.(); }
+
+  return {
+    IN, OUT, NOLOGIN_AT, DPR_CHECK_AT, DPR_TO, DPR_CC, clock, minOf, flags, withFlags, workingDay, isHoliday, permitted,
+    autoCheckIn, afterCheckIn, afterCheckOut, tick, start, dprMail, dprToday, tasksToday, staff,
+    info: () => ({ inMin: IN, outMin: OUT, inTime: clock(IN), outTime: clock(OUT), noLoginAt: clock(NOLOGIN_AT), dprCheckAt: clock(DPR_CHECK_AT), weekOff: WEEK_OFF, dprTo: DPR_TO, dprCc: DPR_CC }),
+  };
+}
+
+module.exports = { createRules, minOf, clock };

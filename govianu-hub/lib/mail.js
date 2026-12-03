@@ -28,16 +28,21 @@ function mailConfigured(brand) {
   return Boolean(s.host && s.user && s.pass);
 }
 
-async function sendMail(to, subject, text, brand) {
-  const s = settings(brand);
+// opts: a brand string ('pmb'), or { brand, cc, replyTo, fromName } – fromName shows as the sender's name
+// (the address stays the mailbox's own, so the mail is not rejected as spoofed)
+async function sendMail(to, subject, text, opts) {
+  const o = typeof opts === 'object' && opts ? opts : { brand: opts };
+  const s = settings(o.brand);
   if (!(s.host && s.user && s.pass)) {
     const dir = path.join(DATA_DIR, 'outbox');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${Date.now()}-${String(to).replace(/[^\w.@-]/g, '_')}.txt`), `To: ${to}\nSubject: ${subject}\n\n${text}`);
+    fs.writeFileSync(path.join(dir, `${Date.now()}-${String(to).replace(/[^\w.@-]/g, '_')}.txt`), `To: ${to}\n${o.cc ? 'Cc: ' + o.cc + '\n' : ''}${o.replyTo ? 'Reply-To: ' + o.replyTo + '\n' : ''}Subject: ${subject}\n\n${text}`);
     return;
   }
   transports[s.key] ||= nodemailer.createTransport({ host: s.host, port: s.port, secure: s.port === 465, auth: { user: s.user, pass: s.pass } });
-  await transports[s.key].sendMail({ from: s.from, to, subject, text });
+  const addr = (String(s.from).match(/<([^>]+)>/) || [null, s.from])[1];
+  const from = o.fromName ? { name: String(o.fromName).replace(/["<>]/g, ''), address: addr } : s.from;
+  await transports[s.key].sendMail({ from, to, cc: o.cc, replyTo: o.replyTo, subject, text });
 }
 
 module.exports = { sendMail, mailConfigured };

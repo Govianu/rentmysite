@@ -41,7 +41,7 @@ const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
 
 // ───────── store ─────────
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {}, expected: [] });
+const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {}, expected: [], permissions: [], notices: {} });
 let db;
 try { db = { ...empty(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { db = empty(); }
 let timer;
@@ -286,6 +286,46 @@ async function driveFiles(key) {
   if (files) driveCache[key] = { at: Date.now(), files };
   return files;
 }
+// ───────── My drive: each person's own Drive folders, read through the service account ─────────
+// The person shares their folder with the service account (Viewer) and pastes its link once. We also list the files
+// they own anywhere the service account can see (the shared "2027 ALL DEPT" folder), newest first.
+let driveClient = null;
+let driveSearch = async (q) => {
+  const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
+  if (!f || !fs.existsSync(f)) return null;
+  if (!driveClient) { const { GoogleAuth } = require('google-auth-library'); driveClient = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/drive.readonly'] }).getClient(); }
+  const r = await driveClient.request({ url: `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=folder,modifiedTime%20desc&pageSize=100&fields=files(id,name,mimeType,modifiedTime,webViewLink,iconLink)&supportsAllDrives=true&includeItemsFromAllDrives=true` });
+  return (r.data.files || []).map((x) => ({ id: x.id, name: x.name, folder: x.mimeType === 'application/vnd.google-apps.folder', type: x.mimeType, modified: x.modifiedTime, url: x.webViewLink }));
+};
+const driveMemo = new Map();
+async function driveQuery(q) {
+  const hit = driveMemo.get(q);
+  if (hit && Date.now() - hit.at < 3 * 60_000) return hit.files;
+  const files = await driveSearch(q);
+  if (files) driveMemo.set(q, { at: Date.now(), files });
+  return files;
+}
+const driveIdFrom = (link) => { const s = String(link || '').trim(); const m = s.match(/\/folders\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/) || s.match(/^([\w-]{20,})$/); return m ? m[1] : ''; };
+const driveSeen = new Map(); // user id -> folder ids they may open (their folders and what is inside them)
+const seen = (u) => { if (!driveSeen.has(u.id)) driveSeen.set(u.id, new Set((u.driveFolders || []).map((f) => f.id))); return driveSeen.get(u.id); };
+async function myDrive(u) {
+  const ok = Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_FILE) || driveSearchSet;
+  const shareWith = require('./crm-sheet').serviceEmail();
+  const folders = [];
+  for (const f of u.driveFolders || []) {
+    const files = await driveQuery(`'${f.id}' in parents and trashed = false`).catch((e) => ({ error: e.message }));
+    if (Array.isArray(files)) files.filter((x) => x.folder).forEach((x) => seen(u).add(x.id));
+    folders.push({ ...f, files: Array.isArray(files) ? files : null, error: files?.error ? 'Could not open this folder – share it with ' + (shareWith || 'the service account') + ' as a Viewer.' : '' });
+  }
+  let owned = null;
+  if (/^[^@\s']+@[^@\s']+\.[^@\s']+$/.test(u.email)) {
+    owned = await driveQuery(`'${u.email}' in owners and trashed = false`).catch(() => null);
+    if (owned) owned.filter((x) => x.folder).forEach((x) => seen(u).add(x.id));
+  }
+  return { ready: ok, shareWith, folders, owned, at: now() };
+}
+let driveSearchSet = false;
+
 async function importFromSheet() {
   const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
   if (!f || !fs.existsSync(f)) throw err(400, 'GOOGLE_SERVICE_ACCOUNT_FILE is not set in .env – share the sheet with the service account, or use scripts/crm-import.js --file');
@@ -322,12 +362,15 @@ router.post('/api/login', h((req, res) => {
   if (dept === 'all' ? !isManager(u) : !DEPT[dept] || (!isManager(u) && !(u.departments || []).includes(dept))) throw err(403, dept === 'all' ? 'Only HR and admin can open all departments' : 'You are not in this department. Choose your department, or ask HR to add you.');
   u.lastLoginAt = now();
   save();
+  rules.autoCheckIn(u, dept);
   res.cookie(COOKIE, jwt.sign({ uid: u.id, dept }, SECRET, { expiresIn: '12h' }), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 12 * 3600_000, path: '/' });
   return { ok: true };
 }));
 
 // Sign-up / forgot password. The code is emailed to HR, who checks the person works at Govianu and passes it on.
-let mailer = async (to, subject, text) => require('./mail').sendMail(to, subject, text);
+let mailer = async (to, subject, text, opts) => require('./mail').sendMail(to, subject, text, opts);
+// office hours, late / early, "not logged in" and "no DPR" emails, the DPR email to support
+const rules = require('./crm-rules').createRules({ db, save, now, today, uid, onLeave, DEPT, HR_EMAIL, userById, mailer: () => mailer, callsFor: (u, d) => callsFor(u, d) });
 const mask = (e) => e.replace(/^(.{2}).*(@.*)$/, '$1•••$2');
 const codeTries = new Map();
 router.post('/api/code', h(async (req) => {
@@ -421,6 +464,10 @@ const inDept = (req, list) => (req.dept === 'all' ? list : list.filter((x) => !x
 
 router.get('/api/me', h((req) => ({
   me: pub(req.u), dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
+  // opening the dashboard is the day's login: the first visit checks the person in
+  attendance: rules.withFlags(rules.autoCheckIn(req.u, req.dept) || db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
+  onLeave: onLeave(req.u.id, today()), workingDay: rules.workingDay(today()), office: rules.info(),
+  dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()),
   compoffBalance: compoffBalance(req.u.id), maxTasks: MAX_TASKS,
   departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })),
   people: req.mgr ? db.users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, departments: u.departments })) : undefined,
@@ -441,20 +488,52 @@ router.post('/api/attendance/in', h((req) => {
   if (a?.in) throw err(400, 'Already checked in today');
   if (!a) { a = { id: uid(), uid: req.u.id, date: d }; db.attendance.push(a); }
   a.in = now(); a.dept = req.dept === 'all' ? '' : req.dept; save();
-  return a;
+  rules.afterCheckIn(req.u, a);
+  return rules.withFlags(a);
 }));
 router.post('/api/attendance/out', h((req) => {
   const a = db.attendance.find((x) => x.uid === req.u.id && x.date === today());
   if (!a?.in) throw err(400, 'Check in first');
   a.out = now(); save();
-  return a;
+  rules.afterCheckOut(req.u, a);
+  return rules.withFlags(a);
 }));
 router.get('/api/attendance', h((req) => {
   const month = String(req.query.month || today().slice(0, 7));
   const all = req.mgr && req.query.all;
-  const rows = db.attendance.filter((a) => a.date.startsWith(month) && (all || a.uid === whoFor(req)));
+  const rows = db.attendance.filter((a) => a.date.startsWith(month) && (all || a.uid === whoFor(req))).map(rules.withFlags);
   const leaves = db.leaves.filter((l) => l.status === 'approved' && (all || l.uid === whoFor(req)) && (l.from.startsWith(month) || l.to.startsWith(month)));
-  return { month, rows, leaves };
+  return { month, rows, leaves, holidays: (db.settings.holidays || []).filter((d) => d.startsWith(month)), office: rules.info() };
+}));
+// Permission to come late / leave early on a day (HR approves it under Approvals)
+router.post('/api/permissions', h((req) => {
+  const { date, kind = 'late', reason = '' } = req.body;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw err(400, 'Choose the day');
+  if (!['late', 'early', 'both'].includes(kind)) throw err(400, 'Late coming, early leaving or both');
+  if (!String(reason).trim()) throw err(400, 'Write the reason');
+  const p = { id: uid(), uid: req.u.id, date, kind, reason: String(reason).trim(), status: 'pending', at: now() };
+  db.permissions.push(p); save();
+  mailer(HR_EMAIL, `Permission asked: ${req.u.name} – ${kind === 'late' ? 'late coming' : kind === 'early' ? 'early leaving' : 'late coming and early leaving'} on ${date.split('-').reverse().join('-')}`,
+    `${req.u.name}: ${p.reason}\n\nApprove or reject it on the dashboard under Approvals.`).catch((e) => console.error('[crm] permission mail:', e.message));
+  return p;
+}));
+// HR ticks "On leave" for someone today (or another day): no emails for that day, and it counts as leave
+router.post('/api/leaves/mark', mgr, h((req) => {
+  const who = userById(req.body.uid), date = String(req.body.date || today());
+  if (!who || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw err(400, 'Choose the employee and the day');
+  db.leaves = db.leaves.filter((l) => !(l.uid === who.id && l.source === 'hr' && l.from === date));
+  if (req.body.on) db.leaves.push({ id: uid(), uid: who.id, from: date, to: date, type: String(req.body.type || 'leave'), reason: 'Marked by ' + req.u.name, status: 'approved', source: 'hr', decidedBy: req.u.name, decidedAt: now(), at: now() });
+  save();
+  return { ok: true, onLeave: onLeave(who.id, date) };
+}));
+// HR marks a day as an office holiday: no reminders, no late / absent marks
+router.post('/api/holiday', mgr, h((req) => {
+  const date = String(req.body.date || today());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw err(400, 'Choose the day');
+  const set = new Set(db.settings.holidays || []);
+  if (req.body.on) set.add(date); else set.delete(date);
+  db.settings.holidays = [...set].sort(); save();
+  return { ok: true, holidays: db.settings.holidays };
 }));
 // HR fixes a day (forgot to check out, worked from site, absent…)
 router.post('/api/attendance/fix', mgr, h((req) => {
@@ -518,10 +597,14 @@ router.post('/api/dpr', h((req) => {
   if (!summary && !items.length) throw err(400, 'Write what you did today');
   const d = today();
   let r = db.dprs.find((x) => x.uid === req.u.id && x.date === d && x.dept === dept);
+  const again = Boolean(r?.mailedAt);
   if (!r) { r = { id: uid(), uid: req.u.id, date: d, dept }; db.dprs.push(r); }
   Object.assign(r, { summary, items: items.map((i) => ({ projectId: String(i.projectId || ''), text: String(i.text).trim() })), at: now(), source: 'dashboard' });
   applyDpr(r, req.u, req.mgr);
+  // the DPR is emailed to support (copy to Mahesh) every time it is sent
+  r.mailedAt = now(); r.mailedTo = rules.DPR_TO; r.mailedCc = rules.DPR_CC;
   save();
+  rules.dprMail(r, req.u, again);
   syncSoon();
   return r;
 }));
@@ -648,7 +731,13 @@ router.get('/api/dept/:key', h(async (req) => {
   let projects = d.projects;
   let mine = null, byPerson = null;
   const stats = (list) => ({ projects: list.length, potentials: list.reduce((s, p) => s + num(p.fields?.['Daily New Potentials']), 0), visits: list.reduce((s, p) => s + num(p.fields?.['Total Visits']), 0), meetings: list.reduce((s, p) => s + num(p.fields?.['Total Meetings']), 0) });
-  if (own && !req.mgr) { projects = projects.filter((p) => handledBy(p, own, req.u)); mine = stats(projects); }
+  let showingAll = false;
+  if (own && !req.mgr) {
+    const handled = projects.filter((p) => handledBy(p, own, req.u));
+    mine = stats(handled);
+    // not named in the sheet yet: show the whole department's projects, so the person still sees what is going on
+    if (handled.length) projects = handled; else showingAll = true;
+  }
   if (own && req.mgr) {
     const m = new Map();
     for (const p of projects) for (const n of handlers(p, own)) { const k = letters(n); if (!m.has(k)) m.set(k, { name: n, list: [] }); m.get(k).list.push(p); }
@@ -657,7 +746,43 @@ router.get('/api/dept/:key', h(async (req) => {
   }
   const members = db.users.filter((u) => (u.departments || []).includes(key) && u.active !== false).map((u) => ({ name: u.name, role: u.role }));
   const drive = { folders: DEPT[key].drive || [], all: ALL_DEPT_FOLDER, sheet: sheetUrl(), tab: DEPT[key].tab, files: await driveFiles(key) };
-  return { key, name: DEPT[key].name, own: Boolean(own), mine, byPerson, importedAt: d.importedAt || null, members, drive, projects: projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
+  const status = {}; for (const p of d.projects) { const k = statusKey(p); if (k !== 'people') status[k] = (status[k] || 0) + 1; }
+  return { key, name: DEPT[key].name, own: Boolean(own), mine, showingAll, status, byPerson, importedAt: d.importedAt || null, members, drive, projects: projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
+}));
+
+// My drive
+router.get('/api/drive', h(async (req) => {
+  const u = userById(whoFor(req));
+  if (!u) throw err(404, 'Not found');
+  return { user: { id: u.id, name: u.name }, ...(await myDrive(u)) };
+}));
+router.get('/api/drive/folder/:id', h(async (req) => {
+  const u = userById(whoFor(req));
+  if (!u || !/^[\w-]{10,}$/.test(req.params.id) || !(seen(u).has(req.params.id) || req.mgr)) throw err(404, 'Folder not found');
+  const files = await driveQuery(`'${req.params.id}' in parents and trashed = false`);
+  if (!files) throw err(400, 'Google Drive is not connected on the server');
+  files.filter((x) => x.folder).forEach((x) => seen(u).add(x.id));
+  return { files };
+}));
+router.post('/api/drive', h(async (req) => {
+  const u = req.mgr && req.body.uid ? userById(req.body.uid) : req.u;
+  if (!u) throw err(404, 'Not found');
+  const id = driveIdFrom(req.body.link);
+  if (!id) throw err(400, 'Paste the link of a Google Drive folder (it has /folders/ in it)');
+  u.driveFolders ||= [];
+  if (u.driveFolders.some((f) => f.id === id)) throw err(400, 'This folder is already connected');
+  if (u.driveFolders.length >= 8) throw err(400, 'Up to 8 folders – remove one first');
+  const files = await driveSearch(`'${id}' in parents and trashed = false`).catch(() => undefined);
+  if (files === undefined) throw err(400, `Could not open this folder. In Google Drive, share it with ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then try again.`);
+  u.driveFolders.push({ id, name: String(req.body.name || '').trim().slice(0, 60) || 'My folder', url: 'https://drive.google.com/drive/folders/' + id, at: now() });
+  seen(u).add(id); driveMemo.clear(); save();
+  return { ok: true, folders: u.driveFolders };
+}));
+router.delete('/api/drive/:id', h((req) => {
+  const u = req.mgr && req.query.uid ? userById(req.query.uid) : req.u;
+  if (!u) throw err(404, 'Not found');
+  u.driveFolders = (u.driveFolders || []).filter((f) => f.id !== req.params.id); save();
+  return { ok: true };
 }));
 
 // Leave and comp-off
@@ -665,7 +790,7 @@ router.get('/api/leaves', h((req) => {
   const all = req.mgr && req.query.all;
   const mine = (x) => all || x.uid === whoFor(req);
   const name = (x) => ({ ...x, userName: userById(x.uid)?.name || '' });
-  return { leaves: db.leaves.filter(mine).sort((a, b) => b.at - a.at).map(name), compoffs: db.compoffs.filter(mine).sort((a, b) => b.at - a.at).map(name), balance: compoffBalance(whoFor(req)) };
+  return { leaves: db.leaves.filter(mine).sort((a, b) => b.at - a.at).map(name), compoffs: db.compoffs.filter(mine).sort((a, b) => b.at - a.at).map(name), permissions: db.permissions.filter(mine).sort((a, b) => b.at - a.at).slice(0, 200).map(name), balance: compoffBalance(whoFor(req)) };
 }));
 router.post('/api/leaves', h((req) => {
   const { from, to = from, type = 'casual', reason = '' } = req.body;
@@ -685,7 +810,7 @@ router.post('/api/compoffs', h((req) => {
   return c;
 }));
 router.patch('/api/leaves/:id', mgr, h((req) => {
-  const l = db.leaves.find((x) => x.id === req.params.id) || db.compoffs.find((x) => x.id === req.params.id);
+  const l = db.leaves.find((x) => x.id === req.params.id) || db.compoffs.find((x) => x.id === req.params.id) || db.permissions.find((x) => x.id === req.params.id);
   if (!l) throw err(404, 'Not found');
   if (!['approved', 'rejected'].includes(req.body.status)) throw err(400, 'approved or rejected');
   Object.assign(l, { status: req.body.status, decidedBy: req.u.name, decidedAt: now(), note: String(req.body.note || '') }); save();
@@ -745,6 +870,7 @@ router.get('/api/hr', mgr, h((req) => {
     return {
       id: u.id, name: u.name, role: u.role, departments: deptsOf(u).map((k) => DEPT[k].name), deptKeys: deptsOf(u),
       today: onLeave(u.id, d) ? 'leave' : a?.in ? (a.out ? 'out' : 'in') : 'absent', in: a?.in || null, out: a?.out || null,
+      flags: a ? rules.flags(a) : {}, markedLeave: db.leaves.some((l) => l.uid === u.id && l.source === 'hr' && l.from === d), tasksToday: rules.tasksToday(u.id, d),
       dprToday: db.dprs.some((x) => x.uid === u.id && x.date === d), lastDpr: lastDpr?.date || null,
       open: ts.filter((t) => !t.doneAt).length, overdue: ts.filter((t) => !t.doneAt && now() > t.dueAt).length,
       done: done.length, onTime: done.filter((t) => t.doneAt <= t.dueAt).length, rating: avg(done.map(ratingFor)),
@@ -756,11 +882,15 @@ router.get('/api/hr', mgr, h((req) => {
   const attention = [];
   for (const t of db.tasks) if (!t.doneAt && now() > t.dueAt) attention.push({ kind: 'overdue', uid: t.uid, who: name(t.uid), text: t.title, project: t.project || '', since: t.dueAt });
   for (const u of staff) {
+    const t = att(u, d), f = t ? rules.flags(t) : {};
+    if (f.late && !f.lateOk) attention.push({ kind: 'late', uid: u.id, who: u.name, text: `Logged in ${f.late} min late today${f.latePending ? ' – permission asked' : ' – no permission'}`, since: t.in });
+    if (f.early && !f.earlyOk) attention.push({ kind: 'early', uid: u.id, who: u.name, text: `Logged out ${f.early} min early today${f.earlyPending ? ' – permission asked' : ' – no permission'}`, since: t.out });
     const y = att(u, yest);
     if (y?.in && !y.out) attention.push({ kind: 'nocheckout', uid: u.id, who: u.name, text: 'Did not check out yesterday', since: y.in });
     if (y?.in && !db.dprs.some((x) => x.uid === u.id && x.date === yest)) attention.push({ kind: 'nodpr', uid: u.id, who: u.name, text: 'Worked yesterday but sent no DPR' });
   }
-  attention.sort((a, b) => ['overdue', 'nodpr', 'nocheckout'].indexOf(a.kind) - ['overdue', 'nodpr', 'nocheckout'].indexOf(b.kind) || (a.since || 0) - (b.since || 0));
+  const order = ['late', 'early', 'overdue', 'nodpr', 'nocheckout'];
+  attention.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.since || 0) - (b.since || 0));
   const depts = DEPARTMENTS.map((x) => {
     const ps = (db.depts[x.key]?.projects || []).filter((p) => statusKey(p) !== 'people'), mem = people.filter((p) => p.deptKeys.includes(x.key));
     const status = {}; for (const p of ps) { const k = statusKey(p); status[k] = (status[k] || 0) + 1; }
@@ -775,11 +905,13 @@ router.get('/api/hr', mgr, h((req) => {
   const codes = (db.codes || []).filter((c) => c.exp > now()).length;
   return {
     date: d, days: range, from, people, attention: attention.slice(0, 40), depts, feed: feed.slice(0, 300),
+    office: rules.info(), holiday: rules.isHoliday(d), workingDay: rules.workingDay(d),
     kpi: {
       staff: people.length, present: people.filter((p) => p.today === 'in' || p.today === 'out').length, onLeave: people.filter((p) => p.today === 'leave').length,
       dprToday: people.filter((p) => p.dprToday).length, overdue: people.reduce((n, p) => n + p.overdue, 0), done: feed.filter((f) => f.type === 'task').length,
       updates: feed.filter((f) => f.type === 'update' || f.type === 'sheet').length,
-      waiting: db.leaves.filter((l) => l.status === 'pending').length + db.compoffs.filter((c) => c.status === 'pending').length + codes, codes,
+      waiting: db.leaves.filter((l) => l.status === 'pending').length + db.compoffs.filter((c) => c.status === 'pending').length + db.permissions.filter((p) => p.status === 'pending').length + codes, codes,
+      late: people.filter((p) => (p.flags.late && !p.flags.lateOk) || (p.flags.early && !p.flags.earlyOk)).length,
     },
   };
 }));
@@ -790,7 +922,7 @@ router.get('/api/hr/person/:id', mgr, h((req) => {
   const d = today(), from = dayBefore(d, 29);
   const ts = db.tasks.filter((t) => t.uid === u.id).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || (b.doneAt || b.dueAt) - (a.doneAt || a.dueAt)).slice(0, 40).map(taskOut);
   const done = ts.filter((t) => t.doneAt);
-  const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day); days.push({ date: day, in: a?.in || null, out: a?.out || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day) }); }
+  const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day), f = a ? rules.flags(a) : {}; days.push({ date: day, in: a?.in || null, out: a?.out || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day), red: Boolean((f.late && !f.lateOk) || (f.early && !f.earlyOk)), off: !rules.workingDay(day) }); }
   const projects = [];
   for (const k of Object.keys(db.depts)) {
     if (!DEPT[k]) continue;
@@ -842,4 +974,4 @@ router.post('/api/import', mgr, h(() => importFromSheet()));
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };
+module.exports = { router, addExpected, rules, startRules: () => rules.start(), setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };
