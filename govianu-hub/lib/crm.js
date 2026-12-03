@@ -315,6 +315,30 @@ router.post('/api/code', h(async (req) => {
     .catch((e) => { console.error('[crm] code mail:', e.message); });
   return { ok: true, sentTo: mask(HR_EMAIL), hours: CODE_HOURS };
 }));
+// First time: the employee creates their own account and password and is signed in straight away.
+// HR gets an email for every new account (and sees it under Employees) so anyone who is not staff can be deactivated.
+const signupTries = new Map();
+router.post('/api/signup', h(async (req, res) => {
+  const ip = req.ip || '', t = signupTries.get(ip) || { n: 0, at: now() };
+  if (now() - t.at > 3600_000) { t.n = 0; t.at = now(); }
+  if (++t.n > 5) throw err(429, 'Too many accounts from here. Try again in an hour, or ask HR.');
+  signupTries.set(ip, t);
+  const name = String(req.body.name || '').trim().replace(/\s+/g, ' '), dept = String(req.body.dept || ''), phone = String(req.body.phone || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase(), pw = String(req.body.password || '');
+  if (name.length < 2) throw err(400, 'Enter your full name');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw err(400, 'Enter your own email address');
+  if (!DEPT[dept]) throw err(400, 'Choose your department');
+  if (pw.length < 8) throw err(400, 'Choose a password of at least 8 characters');
+  if (db.users.some((u) => u.email === email)) throw err(400, 'You already have an account. Log in, or use "Forgot password".');
+  const p = require('./store').normPhone(phone);
+  const u = addUser({ name, email, phone: p ? fmtPhone(p) : phone, departments: [dept], password: pw });
+  u.selfSignup = true; u.lastLoginAt = now(); save();
+  mailer(HR_EMAIL, `New employee on the Govianu dashboard: ${u.name} (${DEPT[dept].name})`,
+    `${u.name} created their account on the Govianu employee dashboard.\n\nEmail: ${email}\nPhone: ${u.phone || '—'}\nDepartment: ${DEPT[dept].name}\n\nIf this person does not work with Govianu, open the dashboard → Employees and press Deactivate.`)
+    .catch((e) => console.error('[crm] signup mail:', e.message));
+  res.cookie(COOKIE, jwt.sign({ uid: u.id, dept }, SECRET, { expiresIn: '12h' }), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 12 * 3600_000, path: '/' });
+  return { ok: true, dept };
+}));
 router.post('/api/code/verify', h((req, res) => {
   const kind = req.body.kind === 'reset' ? 'reset' : 'join';
   const email = String(req.body.email || '').trim().toLowerCase();

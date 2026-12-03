@@ -226,8 +226,18 @@ function login(mode){
       '<label for="ld">Department</label><select id="ld">' + depts + '<option value="all">All departments (HR / admin)</option></select>' +
       '<p class="err" id="lerr"></p><button class="btn" style="width:100%;justify-content:center">Log in</button></form>' +
       '<div class="alt"><button class="linkbtn" data-mode="join">New employee? Create your account</button><button class="linkbtn" data-mode="reset">Forgot password?</button></div>';
+    else if (mode === "join") body =
+      '<p class="meta">First time here? Create your account with your own name and email, and choose your password. Next time, just log in.</p>' +
+      '<form id="sf"><label for="sn">Full name</label><input id="sn" autocomplete="name" required minlength="2">' +
+      '<label for="se">Your email</label><input id="se" type="email" autocomplete="email" required>' +
+      '<label for="sph">Phone <span class="meta" style="font-weight:400">(Sales: the number MyOperator rings)</span></label><input id="sph" type="tel" autocomplete="tel" placeholder="e.g. 98765 43210">' +
+      '<label for="sd">Department</label><select id="sd">' + depts + "</select>" +
+      '<label for="sp">Choose a password</label><input id="sp" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters">' +
+      '<label for="sp2">Type it again</label><input id="sp2" type="password" autocomplete="new-password" minlength="8" required>' +
+      '<p class="err" id="serr"></p><button class="btn" style="width:100%;justify-content:center">Create my account</button></form>' +
+      '<div class="alt"><button class="linkbtn" data-mode="login">← I already have an account</button></div>';
     else body =
-      '<p class="meta">' + (mode === "join" ? "Create your account with your own name and email. We send a one-time code to HR – ask HR for it, then set your password." : "We send a one-time code to HR – ask HR for it, then choose a new password.") + "</p>" +
+      '<p class="meta">We send a one-time code to HR – ask HR for it, then choose a new password.</p>' +
       '<form id="cf">' + (mode === "join" ? '<label for="cn">Full name</label><input id="cn" autocomplete="name" required minlength="2">' : "") +
       '<label for="ce">Your email</label><input id="ce" type="email" autocomplete="email" required>' +
       (mode === "join" ? '<label for="cph">Phone</label><input id="cph" type="tel" autocomplete="tel"><label for="cd">Department</label><select id="cd">' + depts + "</select>" : "") +
@@ -250,7 +260,19 @@ function login(mode){
       };
       return;
     }
-    if (mode === "join" && last && last !== "all") document.getElementById("cd").value = last;
+    if (mode === "join") {
+      if (last && last !== "all") document.getElementById("sd").value = last;
+      document.getElementById("sf").onsubmit = function(ev){
+        ev.preventDefault();
+        var p = document.getElementById("sp").value, er = document.getElementById("serr");
+        if (p !== document.getElementById("sp2").value) { er.textContent = "The two passwords are not the same"; return; }
+        var btn = ev.target.querySelector("button"); btn.disabled = true;
+        api("/signup", {method: "POST", body: {name: document.getElementById("sn").value, email: document.getElementById("se").value, phone: document.getElementById("sph").value, dept: document.getElementById("sd").value, password: p}})
+          .then(function(r){ try { localStorage.setItem("crm_dept", r.dept); } catch (e) {} toast("Welcome to the Govianu employee dashboard"); start(); })
+          .catch(function(e){ btn.disabled = false; er.textContent = e.message; });
+      };
+      return;
+    }
     var email = "";
     document.getElementById("cf").onsubmit = function(ev){
       ev.preventDefault();
