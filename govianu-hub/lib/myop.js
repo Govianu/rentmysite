@@ -113,13 +113,42 @@ async function listTemplates() {
 }
 
 // ---- Calling APIs (need the separate "Calling API token": Developer API → Calling APIs) ----
+// Several MyOperator accounts (one number each). In .env, comma separated, "number:brand:calling-token":
+//   MYOP_LINES=918047136491:govianu:<token>,918103990990:rentmysite:<token>,91XXXXXXXXXX:pmb:<token>
+// brand: rentmysite or pmb (shown in that website's dashboard) or any other word, e.g. govianu (employee dashboard
+// only). The token (Developer API → Calling APIs of that account) plays its recordings; leave it out to use
+// MYOP_CALL_TOKEN. A MyOperator company id works in place of the number.
+function lines() {
+  return String(process.env.MYOP_LINES || '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+    const [id, brand, ...rest] = s.split(':').map((x) => (x || '').trim());
+    return { id, digits: id.replace(/\D/g, '').slice(-10), brand: (brand || '').toLowerCase(), token: rest.join(':') };
+  }).filter((l) => l.id);
+}
+// which line a call event came through (MyOperator puts the number / account in different fields)
+const unknownLines = new Set();
+function lineOf(ev) {
+  const p = ev?.payload || {};
+  const cands = [ev?.system_identifier, p.did, p.did_number, p.display_number, p.virtual_number, p.company_number, p.public_number, ev?.company_id, p.company_id]
+    .filter((x) => x != null && x !== '' && typeof x !== 'object').map(String);
+  const ls = lines();
+  for (const c of cands) {
+    const d = c.replace(/\D/g, '').slice(-10);
+    const hit = ls.find((l) => l.id === c || (d.length === 10 && l.digits === d));
+    if (hit) return hit;
+  }
+  const key = cands.join(' | ');
+  if (key && ls.length && !unknownLines.has(key)) { unknownLines.add(key); console.log('[call] MyOperator line not in MYOP_LINES:', key); }
+  return null;
+}
+const tokenFor = (lineId) => lines().find((l) => l.id === lineId)?.token || process.env.MYOP_CALL_TOKEN || '';
 function callingConfigured() {
-  return Boolean(process.env.MYOP_CALL_TOKEN);
+  return Boolean(process.env.MYOP_CALL_TOKEN || lines().some((l) => l.token));
 }
 
-async function recordingLink(file) {
-  if (!callingConfigured()) throw new Error('Set MYOP_CALL_TOKEN (Developer API → Calling APIs) to play recordings');
-  const url = `${CALL_BASE}/search/recordings/link?token=${encodeURIComponent(process.env.MYOP_CALL_TOKEN)}&file=${encodeURIComponent(file)}`;
+async function recordingLink(file, lineId) {
+  const token = tokenFor(lineId);
+  if (!token) throw new Error('Set MYOP_CALL_TOKEN, or this line\'s token in MYOP_LINES (Developer API → Calling APIs), to play recordings');
+  const url = `${CALL_BASE}/search/recordings/link?token=${encodeURIComponent(token)}&file=${encodeURIComponent(file)}`;
   const res = await fetch(url);
   const text = await res.text();
   // Response shape isn't documented beyond "returns a recording link": take the first https URL in it.
@@ -221,4 +250,4 @@ async function clickToCall({ customer, userId, agentPhone, reference }) {
   return json;
 }
 
-module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, DRY_RUN };
+module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN };

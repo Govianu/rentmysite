@@ -74,7 +74,8 @@ This folder lives inside the rentmysite repo, so `git pull` in the rentmysite fo
    - Events: **Call events** (call.end, call.summary, disposition) and **WhatsApp events** (all)
 5. Each team member opens **WhatsApp & Calls** in the site dashboard once, which adds them to the Hub. Then they enter their WhatsApp number on the Hub profile, so alerts reach them.
 6. Send one WhatsApp message to 810 from any phone. The Hub learns the WhatsApp `phone_number_id` from it, and Settings shows it. Then use **Campaign → Send test to this number** before queueing real leads.
-7. For call recordings: MyOperator → Developer API → **Calling APIs** → copy the token into `MYOP_CALL_TOKEN`, then restart the hub (`pm2 restart govianu-hub`).
+7. **Several MyOperator accounts:** add the same webhook (step 4) in every account, and list the numbers in `.env`: `MYOP_LINES=918047136491:govianu:<calling token>,91XXXXXXXXXX:rentmysite:<token>,91XXXXXXXXXX:pmb:<token>`. Each call is labelled by its number: `rentmysite` / `pmb` calls show in that website's dashboard only; every call shows on the employee dashboard for the Sales person on it. Recordings use that account's token. A number not in the list is logged as `[call] MyOperator line not in MYOP_LINES: …`.
+8. For call recordings: MyOperator → Developer API → **Calling APIs** → copy the token into `MYOP_CALL_TOKEN`, then restart the hub (`pm2 restart govianu-hub`).
 
 ## WhatsApp rules (Meta)
 

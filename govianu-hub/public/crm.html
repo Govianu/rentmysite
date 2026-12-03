@@ -476,7 +476,7 @@ function callTiles(t){
 function callRow(c){
   var who = c.name ? esc(c.name) + ' <span class="meta">' + esc(showPhone(c.phone)) + "</span>" : esc(showPhone(c.phone));
   var icon = c.part === "missed" ? "c-miss" : c.direction === "out" ? (c.connected ? "c-out" : "c-none") : "c-in";
-  return '<li class="crow"><span class="cdot ' + icon + '" aria-hidden="true"></span><div class="cmain"><div><b>' + who + '</b></div><div class="meta">' + time(c.at) + " · " + esc(c.what) + (c.talkSec ? " · " + mins(c.talkSec) : "") + (c.brand ? " · " + (c.brand === "pmb" ? "PartnerMyBusiness" : "RentMySite") : "") + "</div></div>" +
+  return '<li class="crow"><span class="cdot ' + icon + '" aria-hidden="true"></span><div class="cmain"><div><b>' + who + '</b></div><div class="meta">' + time(c.at) + " · " + esc(c.what) + (c.talkSec ? " · " + mins(c.talkSec) : "") + (c.brand ? " · " + (c.brand === "pmb" ? "PartnerMyBusiness" : c.brand === "rentmysite" ? "RentMySite" : c.brand.charAt(0).toUpperCase() + c.brand.slice(1)) : "") + "</div></div>" +
     '<div class="cact">' + (c.hasRecording ? '<button class="btn ghost sm" data-play="' + esc(c.id) + '">▶ Play</button>' : "") +
     (c.part === "missed" ? (c.calledBack ? '<span class="pill ok">Called back</span>' : !(S.me.calls && S.me.calls.sales) ? '<span class="pill bad">Not called back</span>' : '<a class="btn sm" href="tel:' + esc(telOf("+" + c.phone)) + '">Call back</a>') : "") + "</div></li>";
 }

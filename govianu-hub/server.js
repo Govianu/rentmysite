@@ -318,7 +318,7 @@ r.get('/api/calls/:id/recording', h(async (req, res) => {
   const c = db.calls[req.params.id];
   if (!c?.recording_filename || !myop.callingConfigured()) return res.redirect(MYOP_LOGS);
   try {
-    res.redirect(await myop.recordingLink(c.recording_filename));
+    res.redirect(await myop.recordingLink(c.recording_filename, c.line));
   } catch (e) {
     console.warn('[recording]', e.message);
     res.redirect(MYOP_LOGS);

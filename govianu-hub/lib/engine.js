@@ -404,6 +404,8 @@ async function handleCall(ev) {
   if (p.started_at) c.startedAt = Date.parse(p.started_at);
   if (p.ended_at) c.endedAt = Date.parse(p.ended_at);
   if (ev.system_identifier) c.did = ev.system_identifier;
+  // which MyOperator account / number: decides whose dashboard the call belongs to (MYOP_LINES)
+  if (!c.line) { const ln = myop.lineOf(ev); if (ln) { c.line = ln.id; c.lineBrand = ln.brand; } }
   if (Array.isArray(p.legs)) {
     c.legs = p.legs.map((l) => ({ type: l.type, result: l.result, dial: l.dial_status, talk: l.talk_duration, ring: l.ring_duration, agent: l.agent || null, phone: l.phone_number }));
   }
@@ -437,9 +439,10 @@ async function finalizeCall(c) {
   c.missedBy = agents.filter((l) => l.result !== 'answered').map((l) => l.agent?.name).filter(Boolean);
   c.missedByIds = [...new Set(agents.filter((l) => l.result !== 'answered' && l !== answered).map((l) => agentToEmployee(l.agent)?.id).filter(Boolean))];
 
-  const { lead } = upsertLead(c.phone, { source: db.leads[c.phone] ? undefined : 'Call' });
+  // a new caller on a PMB / RMS / Govianu line becomes a lead of that business
+  const { lead } = upsertLead(c.phone, { source: db.leads[c.phone] ? undefined : 'Call' }, { brand: c.lineBrand || undefined });
   autoAssign(lead);
-  c.brand = lead.brand;
+  c.brand = c.lineBrand || lead.brand;
   const connected = c.status === 'bridged';
   const out = c.direction === 'outgoing';
   logActivity(

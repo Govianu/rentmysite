@@ -772,8 +772,8 @@ router.get('/api/calls/:id/recording', h(async (req, res) => {
   if (!c) throw err(404, 'Recording not found');
   const myop = require('./myop');
   if (!c.recording_filename) throw err(404, 'This call has no recording');
-  if (!myop.callingConfigured()) throw err(503, 'Recordings are not switched on yet: set MYOP_CALL_TOKEN in the hub .env');
-  res.redirect(await myop.recordingLink(c.recording_filename));
+  if (!myop.callingConfigured()) throw err(503, 'Recordings are not switched on yet: set MYOP_CALL_TOKEN (or the tokens in MYOP_LINES) in the hub .env');
+  res.redirect(await myop.recordingLink(c.recording_filename, c.line));
 }));
 
 // Google Sheet: status, and "Sync now" for HR / admin
