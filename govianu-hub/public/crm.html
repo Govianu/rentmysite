@@ -238,7 +238,7 @@ function login(mode){
       '<p class="meta">First time here? Create your account with your own name and email, and choose your password. Next time, just log in.</p>' +
       '<form id="sf"><label for="sn">Full name</label><input id="sn" autocomplete="name" required minlength="2">' +
       '<label for="se">Your email</label><input id="se" type="email" autocomplete="email" required>' +
-      '<label for="sph">Phone <span class="meta" style="font-weight:400">(Sales: the number MyOperator rings)</span></label><input id="sph" type="tel" autocomplete="tel" placeholder="e.g. 98765 43210">' +
+      '<label for="sph">Your mobile number</label><input id="sph" type="tel" autocomplete="tel" placeholder="e.g. 98765 43210">' +
       '<label for="sd">Department</label><select id="sd">' + depts + "</select>" +
       '<label for="sp">Choose a password</label><input id="sp" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters">' +
       '<label for="sp2">Type it again</label><input id="sp2" type="password" autocomplete="new-password" minlength="8" required>' +
@@ -333,8 +333,8 @@ function profile(){
   var u = S.me.me, dlg = document.getElementById("pf");
   dlg.innerHTML = '<div class="pd-head"><div><h2 style="margin:0">My profile</h2><p class="meta" style="margin:.2rem 0 0">' + esc(u.email) + '</p></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
     '<form id="pff"><label for="pfn">Your name</label><input id="pfn" required minlength="2" autocomplete="name" value="' + esc(u.name) + '">' +
-    '<label for="pfp">Your calling number</label><input id="pfp" type="tel" autocomplete="tel" placeholder="e.g. 98765 43210" value="' + esc(u.phone) + '">' +
-    '<p class="meta" style="margin:.3rem 0 0">The mobile number MyOperator rings when a customer calls. Your calls, missed calls and recordings show up from this number.</p>' +
+    '<label for="pfp">Your mobile number</label><input id="pfp" type="tel" autocomplete="tel" placeholder="e.g. 98765 43210" value="' + esc(u.phone) + '">' +
+    '<p class="meta" style="margin:.3rem 0 0">So HR and your team can reach you.</p>' +
     '<p class="err" id="pfe"></p><div class="row" style="align-items:center"><button class="btn" style="flex:0 0 auto">Save</button><button type="button" class="linkbtn" id="pfpw" style="flex:0 0 auto">Change password</button></div></form>';
   dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
   dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
@@ -408,11 +408,11 @@ function salesCalls(){
   var date = S.callDate || S.me.today;
   api("/calls/team?date=" + date).then(function(d){
     var t = d.totals;
-    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Calls</h1><p class="meta">Every MyOperator call by the team: who called, who picked up, missed calls and recordings.</p></div><div style="flex:0 0 180px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div>' +
+    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Calls</h1><p class="meta">Calls on the company number (810): who called, who picked up, missed calls and recordings.</p></div><div style="flex:0 0 180px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div>' +
       '<p class="lead">' + (t.calls || t.missed ? "The team had " + plural(t.calls, "call") + " " + dayWord(date) + " (" + t.callsOut + " made, " + t.callsIn + " answered) – " + t.connected + " connected, " + mins(t.talkSec) + " of talking. " + (t.missed ? plural(t.missed, "call") + " missed" + (t.missedNotCalledBack ? ", " + t.missedNotCalledBack + " not called back yet" : ", all called back") + ". " : "No missed calls. ") + plural(t.leadsApproached, "lead") + " reached." : "No calls " + dayWord(date) + " yet.") + "</p>" +
       callTiles(t) +
       '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls</th><th>Connected</th><th>Missed</th><th>Leads reached</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
-      (d.rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no calling number yet</span>') + "</div></td><td>" + r.calls + (r.calls ? ' <span class="meta">(' + r.callsOut + " out, " + r.callsIn + " in)</span>" : "") + "</td><td>" + r.connected + "</td><td>" + (r.missed ? (r.missedNotCalledBack ? '<span class="pill bad">' + r.missed + " · " + r.missedNotCalledBack + " to call back</span>" : r.missed + ' <span class="meta">all called back</span>') : "0") + "</td><td>" + r.leadsApproached + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
+      (d.rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + "</div></td><td>" + r.calls + (r.calls ? ' <span class="meta">(' + r.callsOut + " out, " + r.callsIn + " in)</span>" : "") + "</td><td>" + r.connected + "</td><td>" + (r.missed ? (r.missedNotCalledBack ? '<span class="pill bad">' + r.missed + " · " + r.missedNotCalledBack + " to call back</span>" : r.missed + ' <span class="meta">all called back</span>') : "0") + "</td><td>" + r.leadsApproached + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });

@@ -383,7 +383,8 @@ router.get('/api/me', h((req) => ({
   departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })),
   people: req.mgr ? db.users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, departments: u.departments })) : undefined,
   // calls show for Sales and for anyone whose phone number is linked to MyOperator
-  calls: { show: (req.u.departments || []).includes('sales') || req.dept === 'sales' || calls.linked(req.u), linked: calls.linked(req.u) },
+  // My calls shows only for people whose calls come through the company MyOperator number (810); own-SIM phones are not visible to us
+  calls: { show: calls.identity(req.u).ids.size > 0, linked: calls.linked(req.u) },
 })));
 router.post('/api/password', h((req) => {
   if (!checkPw(req.body.old, req.u.pw)) throw err(400, 'Current password is wrong');
