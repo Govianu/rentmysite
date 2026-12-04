@@ -1310,7 +1310,7 @@ function helpPage(){
   var mgr = S.me.manager, o = S.me.office || {};
   var n = 0, step = function(ic, t, d){ return '<div class="hstep"><span class="hic">' + (ic === "#" ? ++n : "") + "</span><div><b>" + t + "</b><p>" + d + "</p></div></div>"; };
   V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">How the dashboard works</h1><p class="meta">A two-minute tour. Watch it once – the steps below are a quick reference.</p></div></div>' +
-    '<div class="card vidcard"><video controls preload="metadata" playsinline src="' + API.replace(/\/api$/, "") + '/how-it-works.mp4?v=5"></video></div>' +
+    '<div class="card vidcard"><video controls preload="metadata" playsinline src="' + API.replace(/\/api$/, "") + '/how-it-works.mp4?v=6"></video></div>' +
     '<div class="grid g2" style="margin-top:1rem"><section class="card"><h2>Your day in six steps</h2>' +
       step("#", "Log in for the day", "When you start work, press <b>Log in for the day</b> on My day. Office is " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "; up to " + esc(o.inTime || "9:15 AM") + " is on time, after that you are late and HR is told.") +
       step("#", "Write today’s priority tasks", "On My day, write what you’ll get done – one per line – and press <b>Send tasks</b>. Tick each one when it’s done.") +
