@@ -625,7 +625,7 @@ router.post('/api/code', h(async (req) => {
     c = { kind, email, name, phone, dept };
   } else {
     if (!user || user.active === false) throw err(400, 'No active account with this email. Create your account, or ask HR.');
-    c = { kind, email, name: user.name, phone: user.phone || '', dept: (user.departments || [])[0] || '' };
+    c = { kind, email, name: user.name, dept: (user.departments || [])[0] || '' };
   }
   db.codes = (db.codes || []).filter((x) => x.exp > now() && !(x.email === email && x.kind === kind));
   // forgot password: the code goes to the person's own email (valid 15 minutes); sign-up codes still go to HR
@@ -633,18 +633,10 @@ router.post('/api/code', h(async (req) => {
   Object.assign(c, { id: uid(), code: String(crypto.randomInt(100000, 1000000)), exp: now() + (kind === 'reset' ? RESET_MIN * 60_000 : CODE_HOURS * 3600_000), tries: 0, at: now() });
   db.codes.push(c); save();
   if (kind === 'reset') {
-    // If the email cannot go out (no mail settings, or the mail server refuses), nobody is stuck: the code is kept for
-    // 12 hours and shown to HR under Approvals, and HR passes it on by phone or WhatsApp.
-    const viaHr = (why) => {
-      console.error('[crm] reset code for', mask(email), 'shown to HR instead:', why);
-      Object.assign(c, { viaHr: true, exp: now() + CODE_HOURS * 3600_000 }); save();
-      return { ok: true, viaHr: true, hours: CODE_HOURS };
-    };
-    if (!mailReady()) return viaHr('no SMTP settings (CRM_SMTP_* or SMTP_*) in .env');
-    try {
-      await mailer(email, `Your Govianu dashboard code: ${c.code}`,
-        `Hi ${c.name.split(' ')[0]},\n\nYour code to set a new password on the Govianu employee dashboard is:\n\n    ${c.code}\n\nIt works for ${RESET_MIN} minutes. If you did not ask for it, ignore this email – your password stays the same.\n\nGovianu`);
-    } catch (e) { return viaHr(e.message); }
+    if (!mailReady()) { console.error('[crm] reset code not sent: no SMTP settings (CRM_SMTP_* or SMTP_*) in .env'); throw err(503, 'Password reset emails are not set up yet. Please ask HR to reset your password.'); }
+    await mailer(email, `Your Govianu dashboard code: ${c.code}`,
+      `Hi ${c.name.split(' ')[0]},\n\nYour code to set a new password on the Govianu employee dashboard is:\n\n    ${c.code}\n\nIt works for ${RESET_MIN} minutes. If you did not ask for it, ignore this email – your password stays the same.\n\nGovianu`)
+      .catch((e) => { console.error('[crm] reset mail:', e.message); throw err(502, 'Could not send the email right now – try again in a minute.'); });
     return { ok: true, sentTo: mask(email), minutes: RESET_MIN };
   }
   const dn = DEPT[c.dept]?.name || '—';
@@ -1379,7 +1371,7 @@ router.get('/api/hr', mgr, h((req) => {
       projects: ps.length, status, last: last ? { date: last.date, project: last.project, text: last.text, who: last.who } : null,
     };
   });
-  const codes = (db.codes || []).filter((c) => c.exp > now() && (c.kind !== 'reset' || c.viaHr)).length;
+  const codes = (db.codes || []).filter((c) => c.exp > now() && c.kind !== 'reset').length;
   return {
     date: d, days: range, from, people, attention: attention.slice(0, 40), depts, feed: feed.slice(0, 300),
     office: rules.info(), holiday: rules.isHoliday(d), workingDay: rules.workingDay(d),
@@ -1418,7 +1410,7 @@ router.get('/api/hr/person/:id', mgr, h((req) => {
 }));
 
 // HR / admin: sign-up and reset codes waiting to be passed on
-router.get('/api/codes', mgr, h(() => ({ codes: (db.codes || []).filter((c) => c.exp > now() && (c.kind !== 'reset' || c.viaHr)).map((c) => ({ id: c.id, kind: c.kind, name: c.name, email: c.email, phone: c.phone || '', dept: DEPT[c.dept]?.name || '', code: c.code, at: c.at, exp: c.exp })) })));
+router.get('/api/codes', mgr, h(() => ({ codes: (db.codes || []).filter((c) => c.exp > now() && c.kind !== 'reset').map((c) => ({ id: c.id, kind: c.kind, name: c.name, email: c.email, phone: c.phone || '', dept: DEPT[c.dept]?.name || '', code: c.code, at: c.at, exp: c.exp })) })));
 router.delete('/api/codes/:id', mgr, h((req) => { db.codes = (db.codes || []).filter((c) => c.id !== req.params.id); save(); }));
 
 // HR / admin: employees
