@@ -157,7 +157,8 @@ function createRules(ctx) {
     // and they get a copy (a mail server cannot send as someone else's Gmail without their password)
     const subject = [again ? 'DPR (updated)' : 'DPR', u.name, d.split('-').reverse().join('-'), rating ? `Rating ${rating}/5` : 'Rating –', DEPT[r.dept]?.name || ''].join(' – ');
     const cc = [DPR_CC, real ? u.email : ''].filter(Boolean).join(', ');
-    return mail(DPR_TO, subject, lines.join('\n'), { cc, replyTo: real ? u.email : undefined, fromName: u.name });
+    // asUser: sent from the person's own Gmail when they have connected it (My profile → Connect my Gmail)
+    return mail(DPR_TO, subject, lines.join('\n'), { cc, replyTo: real ? u.email : undefined, fromName: u.name, asUser: u.id });
   }
 
   let timer;

@@ -79,7 +79,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet) };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet), gmail: u.gmail?.email || '' };
 const userById = (id) => db.users.find((u) => u.id === id);
 
 function addUser({ name, email, phone, role = 'employee', departments = [], password }) {
@@ -556,6 +556,7 @@ const h = (fn) => async (req, res) => {
 router.get('/', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, '..', 'public', 'crm.html')));
 // the "How the dashboard works" video, served next to the page (whatever the hub's base path is)
 router.get('/how-it-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.mp4')));
+router.get('/privacy', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'privacy.html')));
 router.get('/how-it-works.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.jpg')));
 router.get('/api/departments', (req, res) => res.json({ departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })), setup: !db.users.length }));
 
@@ -580,7 +581,30 @@ router.post('/api/login', h((req, res) => {
 let mailer = async (to, subject, text, opts) => require('./mail').sendMail(to, subject, text, { ...(typeof opts === 'object' && opts ? opts : {}), brand: 'crm' });
 let mailReady = () => require('./mail').mailConfigured('crm');
 // office hours, late / early, "not logged in" and "no DPR" emails, the DPR email to support
-const rules = require('./crm-rules').createRules({ db, save, now, today, uid, onLeave, DEPT, HR_EMAIL, userById, mailer: () => mailer, callsFor: (u, d) => callsFor(u, d), ratingFor: (t) => ratingFor(t) });
+// Mail that should come from the employee (the DPR): from their own Gmail when they have connected it, otherwise from the
+// dashboard's mailbox in their name. If Gmail stops working (they removed access), the dashboard's mailbox sends it
+// and they are asked to connect again.
+const gmail = require('./gmail');
+async function deliver(to, subject, text, opts) {
+  const o = typeof opts === 'object' && opts ? opts : {};
+  const u = o.asUser && userById(o.asUser);
+  if (u?.gmail?.rt && gmail.configured()) {
+    const me = u.gmail.email.toLowerCase();
+    const cc = String(o.cc || '').split(',').map((x) => x.trim()).filter((x) => x && x.toLowerCase() !== me && x.toLowerCase() !== String(u.email).toLowerCase()).join(', ');
+    try {
+      await gmail.send({ refresh: gmail.dec(u.gmail.rt), from: u.gmail.email, fromName: o.fromName, to, cc: cc || undefined, subject, text });
+      u.gmail.lastSent = now(); delete u.gmail.error; save();
+      return;
+    } catch (e) {
+      console.error('[crm] gmail send for', u.id, e.message);
+      if (e.lost) { u.gmail = { email: u.gmail.email, lost: true, error: 'Gmail access was removed – connect again', at: now() }; } else u.gmail.error = e.message;
+      save();
+    }
+  }
+  const { asUser, ...rest } = o;
+  return mailer(to, subject, text, rest);
+}
+const rules = require('./crm-rules').createRules({ db, save, now, today, uid, onLeave, DEPT, HR_EMAIL, userById, mailer: () => deliver, callsFor: (u, d) => callsFor(u, d), ratingFor: (t) => ratingFor(t) });
 const mask = (e) => e.replace(/^(.{2}).*(@.*)$/, '$1•••$2');
 const codeTries = new Map();
 router.post('/api/code', h(async (req) => {
@@ -687,12 +711,38 @@ router.use('/api', (req, res, next) => {
   } catch { res.status(401).json({ error: 'Please sign in' }); }
 });
 const mgr = (req, res, next) => (req.mgr ? next() : res.status(403).json({ error: 'HR or admin only' }));
+
+// ───────── Connect my Gmail (DPRs go from the person's own address). The page opens /api/gmail/connect → Google's
+// "allow" screen → back to /api/gmail/callback → the dashboard, with ?gmail=ok or ?gmail=<problem>.
+const publicBase = (req) => (process.env.CRM_PUBLIC_URL || `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+const gmailRedirect = (req) => `${publicBase(req)}${req.baseUrl}/api/gmail/callback`;
+router.get('/api/gmail/connect', (req, res) => {
+  if (!gmail.configured()) return res.redirect(`${req.baseUrl}/?gmail=notready`);
+  res.redirect(gmail.authUrl({ redirectUri: gmailRedirect(req), state: gmail.makeState(req.u.id), hint: req.u.email }));
+});
+router.get('/api/gmail/callback', async (req, res) => {
+  const back = (x) => res.redirect(`${req.baseUrl}/?gmail=${x}`);
+  if (req.query.error) return back(req.query.error === 'access_denied' ? 'cancelled' : 'failed');
+  if (!gmail.checkState(req.query.state, req.u.id)) return back('expired');
+  try {
+    const { email, refresh } = await gmail.exchange(String(req.query.code || ''), gmailRedirect(req));
+    if (req.u.gmail?.rt) gmail.revoke(gmail.dec(req.u.gmail.rt)).catch(() => {});
+    req.u.gmail = { email: email || req.u.email, rt: gmail.enc(refresh), at: now() };
+    save();
+    back('ok');
+  } catch (e) { console.error('[crm] gmail connect:', e.message); back(e.code === 'noscope' ? 'noscope' : 'failed'); }
+});
+router.post('/api/gmail/disconnect', h(async (req) => {
+  if (req.u.gmail?.rt) await gmail.revoke(gmail.dec(req.u.gmail.rt));
+  delete req.u.gmail; save();
+  return { ok: true };
+}));
 // Whose data: managers may pass ?uid=; employees always get their own
 const whoFor = (req) => (req.mgr && req.query.uid ? req.query.uid : req.u.id);
 const inDept = (req, list) => (req.dept === 'all' ? list : list.filter((x) => !x.dept || x.dept === req.dept));
 
 router.get('/api/me', h((req) => ({
-  me: pub(req.u), dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
+  me: pub(req.u), gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
   // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
   attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
   onLeave: onLeave(req.u.id, today()), workingDay: rules.workingDay(today()), office: rules.info(),
@@ -1407,4 +1457,4 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };

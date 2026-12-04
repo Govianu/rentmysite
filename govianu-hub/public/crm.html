@@ -250,6 +250,10 @@ dialog.pd{border-radius:20px}
 .vidcard .vhead b{font-size:1.02rem}.vidcard .vhead span{opacity:.85;font-size:.86rem}
 .vidcard .vbox{padding:.7rem;background:var(--brand-soft)}
 .vidcard video{display:block;width:100%;border-radius:12px;background:#0d1b1c;aspect-ratio:16/9;box-shadow:0 10px 30px -14px rgba(0,0,0,.45)}
+.gmc{border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem;margin-top:1rem;background:var(--bg)}.gmc h3{margin:0 0 .4rem;font-size:1rem}
+.gbtn{display:inline-flex;align-items:center;gap:.5rem;background:#fff;color:#1f1f1f;border:1px solid #dadce0;text-decoration:none}.gbtn:hover{background:#f6f8fa}
+.gg{display:inline-grid;place-items:center;width:1.3rem;height:1.3rem;border-radius:50%;background:conic-gradient(#ea4335 0 25%,#fbbc05 0 50%,#34a853 0 75%,#4285f4 0);color:#fff;font-weight:800;font-size:.75rem}
+.gmok{margin:0 0 .3rem;color:var(--ok,#1a7f4b)}
 .chaps{display:flex;flex-wrap:wrap;gap:.4rem;padding:.75rem 1rem 1rem}
 .chaps button{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:.32rem .75rem;font:inherit;font-size:.84rem;cursor:pointer;color:var(--ink)}
 .chaps button span{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.78rem}
@@ -508,7 +512,7 @@ function login(mode){
     };
   });
 }
-function start(){ api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
+function start(){ gmailReturn(); api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
 function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catch(fail); }
 function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["projects", "Projects"], ["mydrive", "My drive"], ["leave", "Leave & permission"], ["attendance", "My attendance"], ["help", "How the dashboard works"]];
@@ -590,7 +594,9 @@ function profile(){
     '<form id="pff"><label for="pfn">Your name</label><input id="pfn" required minlength="2" autocomplete="name" value="' + esc(u.name) + '">' +
     '<label for="pfp">Your mobile number</label><input id="pfp" type="tel" autocomplete="tel" placeholder="e.g. 98765 43210" value="' + esc(u.phone) + '">' +
     '<p class="meta" style="margin:.3rem 0 0">So HR and your team can reach you.</p>' +
-    '<p class="err" id="pfe"></p><div class="row" style="align-items:center"><button class="btn" style="flex:0 0 auto">Save</button><button type="button" class="linkbtn" id="pfpw" style="flex:0 0 auto">Change password</button></div></form>';
+    '<p class="err" id="pfe"></p><div class="row" style="align-items:center"><button class="btn" style="flex:0 0 auto">Save</button><button type="button" class="linkbtn" id="pfpw" style="flex:0 0 auto">Change password</button></div></form>' +
+    (S.me.gmail && S.me.gmail.ready ? '<section class="gmc"><h3>Send my DPR from my Gmail</h3>' + gmailBox() + "</section>" : "");
+  wireGmail(dlg);
   dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
   dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
   document.getElementById("pfpw").onclick = function(){ dlg.close(); changePw(); };
@@ -601,6 +607,29 @@ function profile(){
       .catch(function(x){ document.getElementById("pfe").textContent = x.message; });
   };
   dlg.showModal();
+}
+
+/* ───────── Connect my Gmail ───────── */
+function gmailBox(short){
+  var g = S.me.gmail || {};
+  if (g.email) return '<p class="gmok">✓ Your DPR goes from <b>' + esc(g.email) + "</b>" + (short ? "" : " – it lands in your Gmail’s Sent folder too.") + "</p>" + (g.error ? '<p class="err">' + esc(g.error) + "</p>" : "") +
+    (short ? "" : '<button type="button" class="linkbtn" data-gmoff>Stop sending from my Gmail</button>');
+  return (g.lost ? '<p class="err" style="margin:0 0 .4rem">Your Gmail was disconnected – connect it again so your DPR goes from your own address.</p>' : "") +
+    (short ? "" : '<p class="meta" style="margin:0 0 .5rem">One click: Google asks you to allow the dashboard to <b>send email for you</b> – tick that box and press Continue. The dashboard can never read your mail.</p>') +
+    '<a class="btn gbtn" href="' + API + '/gmail/connect"><span class="gg">G</span> Connect my Gmail</a>' +
+    (short ? "" : '<p class="meta" style="margin:.5rem 0 0;font-size:.8rem">If Google says “Google hasn’t verified this app”, press <b>Advanced</b> → <b>Go to hub.govianu.com</b> – it’s our own dashboard.</p>');
+}
+function wireGmail(el){
+  var off = el.querySelector("[data-gmoff]");
+  if (off) off.onclick = function(){ if (confirm("Stop sending your DPR from your Gmail? It will go from the dashboard’s email in your name.")) api("/gmail/disconnect", {method: "POST"}).then(function(){ toast("Gmail disconnected"); S.me.gmail.email = ""; var d = document.getElementById("pf"); if (d && d.open) profile(); start(); }).catch(fail); };
+}
+// back from Google: say how it went, once
+function gmailReturn(){
+  var m = location.search.match(/[?&]gmail=([a-z_]+)/); if (!m) return;
+  history.replaceState(null, "", location.pathname);
+  var say = {ok: "Gmail connected – your DPR will go from your own email", cancelled: "Gmail not connected – you pressed Cancel", noscope: "Gmail not connected – tick the box “Send email on your behalf” and try again",
+    expired: "That took too long – press Connect my Gmail again", notready: "Gmail connection isn’t set up on the server yet – ask HR", failed: "Gmail could not be connected – please try again"}[m[1]] || "Gmail could not be connected";
+  setTimeout(function(){ toast(say); }, 600);
 }
 
 /* ───────── calls (MyOperator) ───────── */
@@ -899,7 +928,11 @@ function todayDraw(){
         '<label for="ds">What did you do today?</label><textarea id="ds" placeholder="Calls made, visits, documents, follow-ups…">' + esc(dpr ? dpr.summary : "") + "</textarea>" +
         '<div id="items"></div><button class="btn ghost sm" id="addi" type="button" style="margin-top:.5rem">+ Add an update for a project</button>' +
         '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "Send updated DPR" : "Send DPR") + "</button> " + (dpr ? '<span class="pill ok">Sent at ' + time(dpr.at) + "</span>" : "") + "</div>" +
-        '<p class="note">It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b> (copy to <b>" + esc(o.dprCc || "maheshgovianu@gmail.com") + "</b> and to you) in your name – replies come to <b>" + esc(m.me.email) + "</b>. Subject: DPR – your name – date – rating – department. It is also saved in the DAILY REPORTS tab of the sheet.</p></div></div>";
+        (m.gmail && m.gmail.email
+          ? '<p class="note">It goes from <b>your Gmail (' + esc(m.gmail.email) + ")</b> to <b>" + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b>)" : "") + ". Subject: DPR – your name – date – rating – department. It is also saved in the DAILY REPORTS tab of the sheet.</p>"
+          : '<p class="note">It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b> and to you)" : "") + " in your name – replies come to <b>" + esc(m.me.email) + "</b>. Subject: DPR – your name – date – rating – department. It is also saved in the DAILY REPORTS tab of the sheet.</p>" +
+            (m.gmail && m.gmail.ready ? '<div class="gmc" style="margin-top:.6rem"><b style="display:block;margin-bottom:.3rem">Send it from your own Gmail?</b>' + gmailBox() + "</div>" : "")) +
+        "</div></div>";
     var items = (dpr && dpr.items) || [];
     function itemsHtml(){ document.getElementById("items").innerHTML = items.map(function(it, i){ return '<div class="row" style="margin-top:.4rem"><div><select data-ip="' + i + '"><option value="">Project…</option>' + real.map(function(p){ return '<option value="' + p.id + '"' + (p.id === it.projectId ? " selected" : "") + ">" + esc(tidy(p.name)) + "</option>"; }).join("") + '</select></div><div style="flex:2"><input data-it="' + i + '" value="' + esc(it.text) + '" placeholder="What happened on this project"></div></div>'; }).join(""); }
     itemsHtml();
