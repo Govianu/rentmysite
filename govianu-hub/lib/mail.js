@@ -2,6 +2,8 @@
 //   RentMySite (and sign-in codes, staff alerts): SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM
 //   PartnerMyBusiness leads:                      PMB_SMTP_HOST, PMB_SMTP_PORT, PMB_SMTP_USER, PMB_SMTP_PASS, PMB_MAIL_FROM
 //                                                 (falls back to the RentMySite mailbox when not set)
+//   Govianu employee dashboard (reset codes, DPRs, HR alerts): CRM_SMTP_HOST, CRM_SMTP_PORT, CRM_SMTP_USER, CRM_SMTP_PASS,
+//                                                 CRM_MAIL_FROM, e.g. "Govianu <support@govianu.com>" (same fallback)
 // Without SMTP settings, emails go to data/outbox/ (dev only).
 const fs = require('fs');
 const path = require('path');
@@ -11,7 +13,7 @@ const { DATA_DIR } = require('./store');
 const transports = {};
 
 function settings(brand) {
-  const p = brand === 'pmb' && process.env.PMB_SMTP_HOST ? 'PMB_' : '';
+  const p = brand === 'pmb' && process.env.PMB_SMTP_HOST ? 'PMB_' : brand === 'crm' && process.env.CRM_SMTP_HOST ? 'CRM_' : '';
   const s = {
     key: p || 'default',
     host: process.env[`${p}SMTP_HOST`],

@@ -516,6 +516,8 @@ const h = (fn) => async (req, res) => {
   try { const out = await fn(req, res); if (!res.headersSent) res.json(out ?? { ok: true }); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 };
 router.get('/', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, '..', 'public', 'crm.html')));
+// the "How the dashboard works" video, served next to the page (whatever the hub's base path is)
+router.get('/how-it-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.mp4')));
 router.get('/api/departments', (req, res) => res.json({ departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })), setup: !db.users.length }));
 
 const tries = new Map();
@@ -535,7 +537,9 @@ router.post('/api/login', h((req, res) => {
 }));
 
 // Sign-up / forgot password. The code is emailed to HR, who checks the person works at Govianu and passes it on.
-let mailer = async (to, subject, text, opts) => require('./mail').sendMail(to, subject, text, opts);
+// every dashboard email goes from the Govianu mailbox (CRM_SMTP_* / CRM_MAIL_FROM in .env), else the hub's default one
+let mailer = async (to, subject, text, opts) => require('./mail').sendMail(to, subject, text, { ...(typeof opts === 'object' && opts ? opts : {}), brand: 'crm' });
+let mailReady = () => require('./mail').mailConfigured('crm');
 // office hours, late / early, "not logged in" and "no DPR" emails, the DPR email to support
 const rules = require('./crm-rules').createRules({ db, save, now, today, uid, onLeave, DEPT, HR_EMAIL, userById, mailer: () => mailer, callsFor: (u, d) => callsFor(u, d) });
 const mask = (e) => e.replace(/^(.{2}).*(@.*)$/, '$1•••$2');
@@ -566,6 +570,7 @@ router.post('/api/code', h(async (req) => {
   Object.assign(c, { id: uid(), code: String(crypto.randomInt(100000, 1000000)), exp: now() + (kind === 'reset' ? RESET_MIN * 60_000 : CODE_HOURS * 3600_000), tries: 0, at: now() });
   db.codes.push(c); save();
   if (kind === 'reset') {
+    if (!mailReady()) { console.error('[crm] reset code not sent: no SMTP settings (CRM_SMTP_* or SMTP_*) in .env'); throw err(503, 'Password reset emails are not set up yet. Please ask HR to reset your password.'); }
     await mailer(email, `Your Govianu dashboard code: ${c.code}`,
       `Hi ${c.name.split(' ')[0]},\n\nYour code to set a new password on the Govianu employee dashboard is:\n\n    ${c.code}\n\nIt works for ${RESET_MIN} minutes. If you did not ask for it, ignore this email – your password stays the same.\n\nGovianu`)
       .catch((e) => { console.error('[crm] reset mail:', e.message); throw err(502, 'Could not send the email right now – try again in a minute.'); });
@@ -857,9 +862,16 @@ router.get('/api/calls', h((req) => {
 router.get('/api/calls/team', mgr, h((req) => {
   const date = String(req.query.date || today());
   const people = db.users.filter((u) => u.active !== false && u.role !== 'admin' && isSales(u)); // only the Sales team is monitored
-  const rows = people.map((u) => { const s = calls.summary(u, date); return { id: u.id, name: u.name, phone: u.phone || '', departments: deptsOf(u).map((k) => DEPT[k].name), linked: s.linked, ...s.totals, dpr: db.dprs.some((x) => x.uid === u.id && x.date === date) }; })
+  const rows = people.map((u) => { const s = calls.summary(u, date); return { id: u.id, name: u.name, email: u.email || '', phone: u.phone || '', departments: deptsOf(u).map((k) => DEPT[k].name), linked: s.linked, ...s.totals, dpr: db.dprs.some((x) => x.uid === u.id && x.date === date) }; })
     .sort((a, b) => b.calls - a.calls || b.missed - a.missed || a.name.localeCompare(b.name));
-  const sum = (k) => rows.reduce((n, r) => n + (r[k] || 0), 0);
+  // two accounts with the same number see the same calls: flag them, and count those calls once in the team total
+  const np = require('./store').normPhone, seenPh = new Set();
+  for (const r of rows) {
+    const p = np(r.phone);
+    r.samePhone = p ? rows.filter((x) => x !== r && np(x.phone) === p).map((x) => x.name + (x.email ? ' (' + x.email + ')' : '')) : [];
+    r.counted = !(p && seenPh.has(p)); if (p) seenPh.add(p);
+  }
+  const sum = (k) => rows.reduce((n, r) => n + (r.counted ? r[k] || 0 : 0), 0);
   return { date, rows, totals: Object.fromEntries(['calls', 'callsOut', 'callsIn', 'connected', 'notPicked', 'missed', 'missedNotCalledBack', 'talkSec', 'recordings', 'leadsApproached', 'newLeads'].map((k) => [k, sum(k)])) };
 }));
 // ▶ a call recording: MyOperator's link (only for your own calls, or HR / admin)
@@ -1227,4 +1239,4 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
