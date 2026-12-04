@@ -592,7 +592,7 @@ function myCalls(box){
     var t = d.totals;
     box.innerHTML = '<div class="card"><div class="sechead"><h2>My calls</h2><input id="cdt" type="date" aria-label="Day" value="' + date + '" max="' + m.today + '" style="max-width:170px"></div>' +
       '<p class="lead">' + esc(callSentence(t, date, true)) + "</p>" + callTiles(t) + callList(d.calls) +
-      (d.linked ? "" : '<p class="meta">No calls are linked to ' + esc(m.me.phone) + ' yet. If MyOperator rings a different number for you, change it in My profile.</p>') + "</div>";
+      '<p class="meta" style="margin-top:.8rem">Calls from your phone come from the Callyzer app and appear here within a few minutes. They are matched by your number ' + esc(m.me.phone || "") + ' – if Callyzer has a different number for you, change it in My profile.</p></div>';
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || m.today; myCalls(box); };
     wirePlay(box);
   }).catch(function(e){ box.innerHTML = '<div class="card"><h2>My calls</h2><p class="meta">' + esc(e.message) + "</p></div>"; });
@@ -934,7 +934,8 @@ function dept(){
 }
 function deptCalls(box){
   var m = S.me;
-  box.innerHTML = (m.calls.linked ? "" : callsSoonHtml()) + (m.calls.show || !m.me.phone ? '<div id="mycalls"' + (m.calls.linked ? "" : ' style="margin-top:1rem"') + "></div>" : "");
+  // always the calls card: with a number it lists the day's calls (or says none yet); without one it asks for the number
+  box.innerHTML = '<div id="mycalls"></div>';
   var mc = document.getElementById("mycalls"); if (mc) myCalls(mc);
 }
 // tasks and DPRs of this department: the person's own, or the whole team's for HR / admin
