@@ -147,15 +147,11 @@ function createRules(ctx) {
     if (calls?.totals?.calls || calls?.totals?.missed) lines.push(`Calls: ${calls.totals.calls} (${calls.totals.connected} connected), missed ${calls.totals.missed}, leads reached ${calls.totals.leadsApproached}`);
     const outs = (db.outings || []).filter((o) => o.uid === u.id && o.date === d);
     if (outs.length) lines.push('', 'Out of office', ...outs.map((o) => `• ${clock(minOf(o.out))}–${o.back ? clock(minOf(o.back)) : 'not back yet'} ${o.reason}${o.note ? ': ' + o.note : ''}`));
-    // the day's rating: the average of the day's ticked tasks (5 = done the same day)
-    const rated = tasks.map((t) => (ctx.ratingFor ? ctx.ratingFor(t) : null)).filter((x) => x);
-    const rating = rated.length ? Math.round(rated.reduce((s, x) => s + x, 0) / rated.length * 10) / 10 : null;
-    if (rating) lines.push('', `Rating for the day: ${rating}/5 (from ${rated.length} ticked task${rated.length === 1 ? '' : 's'})`);
     lines.push('', `Sent from the Govianu employee dashboard by ${u.name} <${u.email}>. Reply to this email to answer ${u.name.split(' ')[0]}.`);
     const real = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email);
-    // "DPR – Meena – 04-12-2026 – Rating 4.5/5 – Sales". Sent in the person's name, replies go to their own email,
+    // "DPR – Meena – 04-12-2026 – Sales" (no rating in the email). Sent in the person's name, replies go to their own email,
     // and they get a copy (a mail server cannot send as someone else's Gmail without their password)
-    const subject = [again ? 'DPR (updated)' : 'DPR', u.name, d.split('-').reverse().join('-'), rating ? `Rating ${rating}/5` : 'Rating –', DEPT[r.dept]?.name || ''].join(' – ');
+    const subject = [again ? 'DPR (updated)' : 'DPR', u.name, d.split('-').reverse().join('-'), DEPT[r.dept]?.name || ''].join(' – ');
     const cc = [DPR_CC, real ? u.email : ''].filter(Boolean).join(', ');
     // asUser: sent from the person's own Gmail when they have connected it (My profile → Connect my Gmail)
     return mail(DPR_TO, subject, lines.join('\n'), { cc, replyTo: real ? u.email : undefined, fromName: u.name, asUser: u.id });

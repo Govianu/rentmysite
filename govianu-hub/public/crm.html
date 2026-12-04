@@ -929,8 +929,8 @@ function todayDraw(){
         '<div id="items"></div><button class="btn ghost sm" id="addi" type="button" style="margin-top:.5rem">+ Add an update for a project</button>' +
         '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "Send updated DPR" : "Send DPR") + "</button> " + (dpr ? '<span class="pill ok">Sent at ' + time(dpr.at) + "</span>" : "") + "</div>" +
         (m.gmail && m.gmail.email
-          ? '<p class="note">It goes from <b>your Gmail (' + esc(m.gmail.email) + ")</b> to <b>" + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b>)" : "") + ". Subject: DPR – your name – date – rating – department. It is also saved in the DAILY REPORTS tab of the sheet.</p>"
-          : '<p class="note">It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b> and to you)" : "") + " in your name – replies come to <b>" + esc(m.me.email) + "</b>. Subject: DPR – your name – date – rating – department. It is also saved in the DAILY REPORTS tab of the sheet.</p>" +
+          ? '<p class="note">It goes from <b>your Gmail (' + esc(m.gmail.email) + ")</b> to <b>" + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b>)" : "") + ". Subject: DPR – your name – date – department. It is also saved in the DAILY REPORTS tab of the sheet.</p>"
+          : '<p class="note">It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b> and to you)" : "") + " in your name – replies come to <b>" + esc(m.me.email) + "</b>. Subject: DPR – your name – date – department. It is also saved in the DAILY REPORTS tab of the sheet.</p>" +
             (m.gmail && m.gmail.ready ? '<div class="gmc" style="margin-top:.6rem"><b style="display:block;margin-bottom:.3rem">Send it from your own Gmail?</b>' + gmailBox() + "</div>" : "")) +
         "</div></div>";
     var items = (dpr && dpr.items) || [];
