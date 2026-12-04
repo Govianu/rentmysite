@@ -882,7 +882,7 @@ router.get('/api/dept/:key/table', h((req) => {
 }));
 
 // Every project of every department in one place (the Projects tab): upcoming, ongoing, completed
-router.get('/api/projects', h(() => {
+router.get('/api/projects', h((req) => {
   const out = [];
   for (const d of DEPARTMENTS) {
     for (const p of db.depts[d.key]?.projects || []) {
@@ -891,7 +891,9 @@ router.get('/api/projects', h(() => {
       const ups = [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0));
       const f = p.fields || {};
       out.push({ id: p.id, dept: d.key, deptName: d.name, name: p.name, section: p.section || '', status: k, revenue: p.revenue || '', details: p.details || '', pin: p.pin || '',
-        who: f['Employee: Handled'] || f.Team || f['Assigned to'] || '', fields: f, tabs: p.tabs || [], updates: ups.slice(0, 40), count: ups.length });
+        who: f['Employee: Handled'] || f.Team || f['Assigned to'] || '', fields: f, tabs: p.tabs || [], updates: ups.slice(0, 40), count: ups.length,
+        // "My projects": handled by this person in the sheet, or they have written updates on it
+        mine: Boolean(d.own && handledBy(p, d.own, req.u)) || ups.some((u) => u.by === req.u.name) });
     }
   }
   return { projects: out, importedAt: Math.max(0, ...DEPARTMENTS.map((d) => db.depts[d.key]?.importedAt || 0)) || null };
