@@ -318,9 +318,9 @@ function applyProjects(deptKey, parsed) {
 const TABLES_FILE = path.join(DATA_DIR, 'crm-tables.json');
 let tables = {};
 try { tables = JSON.parse(fs.readFileSync(TABLES_FILE, 'utf8')); } catch { tables = {}; }
-const MAX_TABLE_ROWS = 2000;
+const MAX_TABLE_ROWS = 5000;
 function parseTable(raw) {
-  const rows = (raw || []).map((r) => (r || []).map((c) => String(c ?? '').replace(/\s+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1').slice(0, 800)));
+  const rows = (raw || []).map((r) => (r || []).map((c) => String(c ?? '').replace(/\s+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1').slice(0, 20000)));
   // the header: of the first 6 rows, the one with the most plain-text cells (some tabs have links above the header)
   let hi = 0, best = -1;
   rows.slice(0, 6).forEach((r, i) => { const n = r.filter((c) => c && !URL_RE.test(c) && !/^[\d.,]+$/.test(c)).length; if (n > best) { best = n; hi = i; } });
@@ -337,6 +337,69 @@ function importTable(deptKey, tab, raw) {
   return t.total;
 }
 const saveTables = () => fs.writeFileSync(TABLES_FILE, JSON.stringify(tables));
+
+// ───────── The SUMMARY tab ("SUMMARY.All.Proj.Tasks"): one row per project, under COMPLETED / ONGOING / UPCOMING /
+// HANDOVER headings, with its links, revenue, rating, details and one column per department (SALES, GOVT WORKS, LEGAL,
+// CASES, FUNDS, ACCOUNTS, EXECUTION, DIGITAL MARKETING, WEB DEVELOPMENT, HR.OP). Every cell is kept exactly as written
+// (only extra spaces are removed); "0", "N/A", "-" mean nothing to report.
+const SUMMARY_TAB = /^\s*SUMMARY/i;
+const NOTHING = /^(0|n\s*\/?\s*a\.?|-+|\.+|nil|none)$/i;
+const cleanCell = (c) => String(c ?? '').replace(/[\s\u00a0]+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1');
+// which dashboard department a summary column belongs to
+function deptOfCol(h) {
+  const s = String(h).toUpperCase();
+  return /SALES/.test(s) ? 'sales' : /GOVT|LEGAL|CASE|LIAS/.test(s) ? 'legal' : /FUND|ACCOUNT/.test(s) ? 'accounts' : /EXECUTION|ARCHITECT|ENGINEER/.test(s) ? 'architecture' : /DIGITAL|WEB|MARKETING/.test(s) ? 'digital' : /\bHR|OPERATION/.test(s) ? 'hrop' : '';
+}
+// "SALES..COUNT" -> "Sales count", "LEGAL(OPINION 2)" -> "Legal (opinion 2)", "FUNDS()" -> "Funds"
+function headLabel(h) {
+  const s = String(h).replace(/\(\s*\)/g, '').replace(/\.{2,}/g, ' ').replace(/[.\s]+$/, '').replace(/\s*\(\s*/g, ' (').replace(/\s+/g, ' ').trim();
+  if (s !== s.toUpperCase()) return s;
+  const low = s.toLowerCase().replace(/webdevelopment/g, 'web development').replace(/\b(hr|op|gmap|jv|oc)\b/g, (w) => w.toUpperCase());
+  return low.charAt(0).toUpperCase() + low.slice(1);
+}
+function summaryStatus(sec) {
+  return /COMPLET|DONE|CLOSED/i.test(sec) ? 'completed' : /ONGOING|CURRENT|RUNNING/i.test(sec) ? 'ongoing' : /UPCOMING|FUTURE|PIPELINE/i.test(sec) ? 'upcoming' : /HANDOVER/i.test(sec) ? 'handover' : 'other';
+}
+function parseSummary(raw, tab) {
+  const rows = (raw || []).map((r) => (r || []).map(cleanCell));
+  const width = Math.max(0, ...rows.map((r) => r.length));
+  const isSection = (r) => { const n = r[0] || ''; return /\bPROJECTS?$/i.test(n) || /^ONLY\b/i.test(n) || (/HANDOVER/i.test(n) && !r.slice(1, 5).some((c) => URL_RE.test(c))); };
+  const first = rows.findIndex((r, i) => i > 0 && r[0] && !isSection(r) && r.slice(1).some(Boolean));
+  const headRows = rows.slice(0, first < 0 ? rows.length : first).concat(rows.filter(isSection));
+  // a column's name: the first plain text above the projects (row 1 has the department columns, the section row the links)
+  const head = Array.from({ length: width }, (_, i) => (i === 0 ? 'Project' : headRows.map((r) => r[i]).find((c) => c && !URL_RE.test(c) && !/^[\d.]+$/.test(c)) || ''));
+  const roleOf = (h) => (/cl[ao]?ude|calude/i.test(h) ? 'claude' : /project.*page|artifact/i.test(h) ? 'page' : /drive/i.test(h) ? 'drive' : /gmap|\bpin\b|map/i.test(h) ? 'map' : /revenue/i.test(h) ? 'revenue' : /rating/i.test(h) ? 'rating' : /detail/i.test(h) ? 'details' : '');
+  const cols = head.map((h, i) => ({ i, head: h, label: i === 0 ? 'Project' : headLabel(h) || 'Column ' + (i + 1), role: i === 0 ? 'name' : roleOf(h) || 'work', dept: i === 0 || roleOf(h) ? '' : deptOfCol(h) }));
+  const projects = [], sections = [];
+  let section = { name: '', status: 'other', note: [] };
+  rows.forEach((r, ri) => {
+    const name = r[0] || '';
+    if (!name || /^x+c*$/i.test(name)) return;
+    if (isSection(r)) {
+      section = { name: name.replace(/^GOVIANU\s+/i, '').trim(), status: summaryStatus(name), note: cols.filter((c) => c.role === 'work' && r[c.i] && !NOTHING.test(r[c.i])).map((c) => ({ label: c.label, dept: c.dept, text: r[c.i] })) };
+      sections.push(section);
+      return;
+    }
+    if (first < 0 || ri < first) return;
+    const p = { key: keyOf(name), row: ri + 1, name, section: section.name, status: section.status, links: {}, place: '', revenue: '', rating: '', details: '', work: [] };
+    for (const c of cols.slice(1)) {
+      const v = r[c.i] || '';
+      if (!v || NOTHING.test(v)) continue;
+      if (['claude', 'page', 'drive', 'map'].includes(c.role)) { if (URL_RE.test(v)) p.links[c.role] = v.split(/\s+/)[0]; else if (c.role === 'map') p.place = v; continue; }
+      if (c.role === 'revenue' || c.role === 'rating' || c.role === 'details') { p[c.role] = v; continue; }
+      p.work.push({ col: c.i, label: c.label, dept: c.dept, text: v });
+    }
+    projects.push(p);
+  });
+  return { tab, at: now(), cols: cols.filter((c) => c.role === 'work').map(({ i, label, head: h, dept }) => ({ i, label, head: h, dept, deptName: DEPT[dept]?.name || '' })), sections, projects };
+}
+// the department project card with the same name (for its day-by-day history): "G.PALANI" = "Govianu Palani"
+const looseKey = (k) => String(k || '').replace(/^(GOVIANU|G)(?=[A-Z0-9])/, '');
+function summaryLinks(p) {
+  const out = [];
+  for (const d of DEPARTMENTS) for (const x of db.depts[d.key]?.projects || []) if (x.key === p.key || looseKey(x.key) === looseKey(p.key)) out.push({ dept: d.key, deptName: d.name, id: x.id });
+  return out;
+}
 // Whose row is it: the "Lead owner" / "Handled by" / "Assigned to" / "Updated by" columns. A tab without such a column:
 // any cell with the person's name. (Plain "Owner" is the land owner, not ours.)
 const OWNER_COL = /lead\s*own|handled|assigned|updated\s*by|employee|requested\s*to|done\s*by|^\s*by\s*$/i;
@@ -423,8 +486,9 @@ async function importFromSheet() {
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId()}`;
   // one request for the tab names, one for every department tab (the Sheets API allows 60 reads a minute)
   const titles = new Set(((await c.request({ url: base + '?fields=sheets.properties.title' })).data.sheets || []).map((s) => s.properties.title));
-  const wanted = [...new Set(DEPARTMENTS.flatMap((d) => [d.tab, ...(d.more || []), ...(d.tables || [])]))].filter((t) => titles.has(t) && !SECRET_TAB.test(t));
-  const q = (t) => `'${t.replace(/'/g, "''")}'!A1:AZ${MAX_TABLE_ROWS + 10}`;
+  const sumTab = [...titles].find((t) => SUMMARY_TAB.test(t) && !SECRET_TAB.test(t));
+  const wanted = [...new Set(DEPARTMENTS.flatMap((d) => [d.tab, ...(d.more || []), ...(d.tables || [])]).concat(sumTab || []))].filter((t) => titles.has(t) && !SECRET_TAB.test(t));
+  const q = (t) => `'${t.replace(/'/g, "''")}'!A1:CZ${MAX_TABLE_ROWS + 10}`;
   const r = await c.request({ url: `${base}/values:batchGet?${wanted.map((t) => 'ranges=' + encodeURIComponent(q(t))).join('&')}` });
   const got = {}; wanted.forEach((t, i) => { got[t] = r.data.valueRanges?.[i]?.values || []; });
   return importAll(got);
@@ -432,6 +496,8 @@ async function importFromSheet() {
 // { 'SALES.2027': rows, … } -> every department's projects and tables (also used by scripts/crm-import.js --file)
 function importAll(got) {
   const out = {};
+  const sumTab = Object.keys(got).find((t) => SUMMARY_TAB.test(t) && !SECRET_TAB.test(t));
+  if (sumTab) { try { tables._summary = parseSummary(got[sumTab], sumTab); out.summary = { projects: tables._summary.projects.length }; } catch (e) { out.summary = { error: e.message }; } }
   for (const d of DEPARTMENTS) {
     try {
       const list = [d.tab, ...(d.more || [])].filter((t) => got[t]).map((tab) => ({ tab, rows: got[tab] }));
@@ -755,7 +821,7 @@ function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => shee
 let syncStarted = false;
 function startSheetSync() {
   if (syncStarted) return true;
-  const min = Math.max(2, Number(process.env.CRM_SHEET_SYNC_MIN) || 10);
+  const min = Math.max(2, Number(process.env.CRM_SHEET_SYNC_MIN) || 5);
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_FILE || String(process.env.CRM_SHEET_SYNC || 'on').toLowerCase() === 'off') return false;
   const run = async () => { await importFromSheet().catch((e) => console.error('[crm import]', e.message)); await sheet.sync().catch(() => {}); };
   syncStarted = true;
@@ -896,6 +962,13 @@ router.get('/api/dept/:key/table', h((req) => {
   const t = tables[key]?.[String(req.query.tab || '')];
   if (!t || !(DEPT[key].tables || []).includes(t.tab)) throw err(404, 'This tab has not been read from the sheet yet – HR can press “Sync now” on the Overview');
   return tableFor(key, t, req);
+}));
+
+// The SUMMARY tab: every project with its status in each department (Projects → Summary, and each Department)
+router.get('/api/summary', h(() => {
+  const s = tables._summary;
+  if (!s) return { projects: [], cols: [], sections: [], tab: '', at: null };
+  return { ...s, projects: s.projects.map((p) => ({ ...p, history: summaryLinks(p) })) };
 }));
 
 // Every project of every department in one place (the Projects tab): upcoming, ongoing, completed
