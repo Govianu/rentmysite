@@ -396,24 +396,31 @@ function parseSummary(raw, tab) {
 // ───────── Tasks from the sheet: every task-log tab (DATE | ASSIGN BY | ASSIGNED TO | … | TASK ID | TASK NAME/SUMMARY |
 // DETAILS | PRESENT STATUS | NEXT STEP …). Each person sees the rows assigned to them in their department; HR / admin see all.
 function sheetTasks(dept, tab, raw) {
-  // the header row is the one naming ASSIGN… and TASK… (some tabs have a number or links above it)
-  const clean = (raw || []).map((r) => (r || []).map((c) => String(c ?? '').replace(/\s+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1')));
-  const hi = clean.slice(0, 10).findIndex((r) => r.some((c) => /ASSIGN|REQUESTED/i.test(c)) && r.some((c) => /TASK/i.test(c)));
-  const t = hi > -1 ? { head: clean[hi], rows: clean.slice(hi + 1).filter((r) => r.some(Boolean)) } : parseTable(raw), H = t.head;
-  const col = (re) => H.findIndex((h) => re.test(h));
-  const c = { by: col(/ASSIGN\s*BY/i), to: col(/ASSIGNED\s*TO|REQUESTED\s*TO|ASSIGNED$/i), id: col(/TASK\s*ID/i), title: col(/TASK\s*(NAME|SUMMARY)/i), details: col(/TASK\s*DETAIL/i), proj: col(/PROJECT|PARTIES/i),
-    status: col(/PRESENT|STATUS|STAGE/i), next: col(/NEXT/i), timeline: col(/TIMELINE/i), rating: col(/RATING/i), contact: col(/CONTACT/i), chall: col(/CHALLENGE/i) };
-  if (c.to < 0 || (c.title < 0 && c.id < 0)) return [];
+  // the header row is the one naming ASSIGN… and TASK / WORK… (some tabs have a number or links above it)
+  const clean = (raw || []).map((r) => (r || []).map((c) => String(c ?? '').replace(/[\s\u00a0]+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1')));
+  const hi = clean.slice(0, 10).findIndex((r) => r.some((c) => /ASSIGN|REQUESTED/i.test(c)) && r.some((c) => /TASK|WORK/i.test(c)));
+  const t = hi > -1 ? { head: clean[hi], rows: clean.slice(hi + 1).filter((r) => r.some(Boolean)) } : parseTable(raw);
+  const width = Math.max(t.head.length, ...t.rows.map((r) => r.length));
+  // every column keeps the sheet's own heading ("Column 12" when it has none; a repeated heading gets "(2)")
+  const seen = {};
+  const H = Array.from({ length: width }, (_, i) => { let h = String(t.head[i] || '').trim() || 'Column ' + (i + 1); if (seen[h]) h += ' (' + ++seen[h] + ')'; else seen[h] = 1; return h; });
+  const col = (re, not) => H.findIndex((h) => re.test(h) && !(not && not.test(h)));
+  const c = { by: col(/ASSIGN(ED)?\s*BY/i), to: col(/ASSIGNED\s*TO|REQUESTED\s*TO|WORK\s*ASSIGNED|ASSIGNED/i, /BY/i), id: col(/TASK\s*ID/i),
+    title: [col(/TASK\s*(NAME|SUMMARY)/i), col(/WORK\s*TO\s*BE\s*DONE/i), col(/^TASK$/i), col(/TASK\s*DETAIL/i), col(/PROJECT\s*NAME/i)].find((i) => i > -1) ?? -1,
+    status: col(/PRESENT|STATUS|STAGE/i), date: col(/^DATE$|^DATE\b/i) };
+  if (c.to < 0 || !H.some((h) => /TASK|WORK/i.test(h))) return [];
   const g = (r, i) => (i > -1 ? String(r[i] || '').trim() : '');
   const out = [];
+  let lastDate = ''; // a date written once covers the rows under it
   t.rows.forEach((r, i) => {
-    const title = g(r, c.title) || g(r, c.details), taskId = g(r, c.id);
-    if (!title && !taskId) return;
     if (r.filter(Boolean).length < 2) return;
-    const status = g(r, c.status), details = g(r, c.details) !== title ? g(r, c.details) : '';
-    out.push({ id: crypto.createHash('sha1').update([dept, tab, i, taskId, title, r[0]].join('|')).digest('hex').slice(0, 16), dept, tab, label: tabLabel(tab),
-      date: anyDate(r[0]) || '', by: g(r, c.by), to: g(r, c.to), taskId, title: title || taskId, details, project: g(r, c.proj), status, next: g(r, c.next),
-      timeline: g(r, c.timeline), rating: g(r, c.rating), contact: g(r, c.contact), challenges: g(r, c.chall),
+    // the title: the task name / summary; else the first longer text in the row
+    const title = g(r, c.title) || g(r, c.id) || r.find((x, k) => k !== c.to && k !== c.by && x && x.length > 3 && !anyDate(x) && !URL_RE.test(x)) || '';
+    if (!title) return;
+    const status = g(r, c.status);
+    const fields = H.map((h, k) => [h, g(r, k)]).filter((f) => f[1] && !/^[-.]+$/.test(f[1]));
+    out.push({ id: crypto.createHash('sha1').update([dept, tab, i, title, r[0]].join('|')).digest('hex').slice(0, 16), dept, tab, label: tabLabel(tab),
+      date: (lastDate = anyDate(g(r, c.date > -1 ? c.date : 0)) || anyDate(r.find((x) => anyDate(x)) || '') || lastDate), by: g(r, c.by), to: g(r, c.to), taskId: g(r, c.id), title, status, fields,
       done: /\b(done|completed?|closed|finished|resolved|received|submitted)\b/i.test(status) && !/\bnot\s+(yet\s+)?(done|completed?)|pending/i.test(status) });
   });
   return out;
@@ -1039,6 +1046,47 @@ router.get('/api/dept/:key/table', h((req) => {
   return tableFor(key, t, req);
 }));
 
+// ───────── My sheet: each person's own Google Sheet (they share it with the service account, like a My drive folder).
+// Every tab and column is shown on Department → Tasks; read again every two minutes or on "Sync now". HR / admin can open anyone's.
+const userSheetCache = new Map();
+let userSheetReader = async (id, fresh) => {
+  const hit = userSheetCache.get(id);
+  if (!fresh && hit && Date.now() - hit.at < 120_000) return hit.data;
+  const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
+  if (!f || !fs.existsSync(f)) throw err(400, 'Google is not connected on the server yet – ask HR to add the Google key.');
+  const { GoogleAuth } = require('google-auth-library');
+  const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'] }).getClient();
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${id}`;
+  let meta;
+  try { meta = (await c.request({ url: base + '?fields=properties.title,sheets.properties(title,hidden)' })).data; } catch (e) {
+    const code = e.response?.status;
+    throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then try again.` : 'Could not read the sheet: ' + e.message);
+  }
+  const titles = (meta.sheets || []).map((x) => x.properties).filter((p) => !p.hidden && !SECRET_TAB.test(p.title)).map((p) => p.title).slice(0, 30);
+  const r = titles.length ? await c.request({ url: `${base}/values:batchGet?${titles.map((t) => 'ranges=' + encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:CZ3000`)).join('&')}` }) : { data: {} };
+  const data = { title: meta.properties?.title || '', at: now(), tabs: titles.map((t, i) => ({ title: t, ...parseTable(r.data.valueRanges?.[i]?.values || []) })).filter((t) => t.head.length || t.rows.length) };
+  userSheetCache.set(id, { at: Date.now(), data });
+  return data;
+};
+router.get('/api/my-sheet', h(async (req) => {
+  const u = req.mgr && req.query.uid ? userById(req.query.uid) : req.u;
+  if (!u) throw err(404, 'Not found');
+  const out = { user: { id: u.id, name: u.name }, shareWith: require('./crm-sheet').serviceEmail(), sheet: u.taskSheet || null };
+  if (!u.taskSheet) return out;
+  try { return { ...out, ...(await userSheetReader(u.taskSheet.id, req.query.fresh === '1')) }; } catch (e) { return { ...out, error: e.message }; }
+}));
+router.post('/api/my-sheet', h(async (req) => {
+  const id = require('./crm-sheet').sheetIdFrom(req.body.link);
+  if (!id) throw err(400, 'Paste the link of your Google Sheet (it looks like docs.google.com/spreadsheets/d/…)');
+  const data = await userSheetReader(id, true); // tells them to share it if the dashboard can't open it
+  req.u.taskSheet = { id, url: `https://docs.google.com/spreadsheets/d/${id}/edit`, title: data.title, at: now() };
+  save();
+  return { ok: true, sheet: req.u.taskSheet };
+}));
+router.delete('/api/my-sheet', h((req) => { delete req.u.taskSheet; save(); return { ok: true }; }));
+// HR / admin: who in this department has added a sheet
+router.get('/api/my-sheet/people', mgr, h((req) => ({ people: db.users.filter((u) => u.taskSheet && u.active !== false && (!req.query.dept || (u.departments || []).includes(String(req.query.dept)))).map((u) => ({ id: u.id, name: u.name, title: u.taskSheet.title || '' })).sort((a, b) => a.name.localeCompare(b.name)) })));
+
 // Tasks from the department's sheet tabs: your own rows (HR / admin: everyone's)
 router.get('/api/sheet-tasks', h((req) => {
   const key = String(req.query.dept || '');
@@ -1322,4 +1370,4 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, setUserSheetReader: (fn) => { userSheetReader = fn; }, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };

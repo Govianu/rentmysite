@@ -355,6 +355,8 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .sli .sw .swl,.sdept dt{color:var(--muted)}
 .sli .sw .swl{font-size:.8rem;margin-right:.3rem}
 .slinks{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0}
+.sgh{font-size:.95rem;margin:1rem 0 .2rem}
+ol.steps{margin:.3rem 0 .6rem 1.1rem;padding:0;font-size:.9rem;line-height:1.6}
 .outs{margin-top:.7rem;border-top:1px solid var(--line);padding-top:.5rem;font-size:.9rem}.outs>div{padding:.25rem 0}
 .stask{width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:.6rem 0;cursor:pointer;color:inherit;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.2rem 1rem}
 .stask:hover .tt{color:var(--brand)}.stask .tt{font-weight:600}.stask.done .tt{text-decoration:line-through;opacity:.65}
@@ -1034,10 +1036,10 @@ function deptTasks(box, key){
       var q = f.q.toLowerCase();
       var list = w.tasks.filter(function(t){ return (!f.who || t.userName === f.who) && (!f.st || (f.st === "open" ? !t.doneAt : t.doneAt)) && (!q || (t.title + " " + (t.project || "")).toLowerCase().indexOf(q) > -1); });
       var open = list.filter(function(t){ return !t.doneAt; }), done = list.filter(function(t){ return t.doneAt; }).sort(function(a, b){ return b.doneAt - a.doneAt; }).slice(0, 60);
-      var sl = st.tasks.filter(function(t){ return (!f.who || nameIn(t.to, f.who)) && (!f.st || (f.st === "open" ? !t.done : t.done)) && (!f.tab || t.label === f.tab) && (!q || [t.title, t.details, t.taskId, t.project, t.status, t.to, t.by].join(" ").toLowerCase().indexOf(q) > -1); });
+      var sl = st.tasks.filter(function(t){ return (!f.who || nameIn(t.to, f.who)) && (!f.st || (f.st === "open" ? !t.done : t.done)) && (!f.tab || t.label === f.tab) && (!f.sst || t.status === f.sst) && (!q || (t.title + " " + (t.fields || []).map(function(x){ return x[1]; }).join(" ")).toLowerCase().indexOf(q) > -1); });
       var sheetHtml = '<section class="card" style="margin-top:1rem"><div class="row" style="align-items:center;justify-content:space-between"><h2 style="margin:0">From the sheet <span class="meta">' + sl.length + '</span></h2><div><span class="meta" id="stat">' + (st.at ? "Synced " + agoShort(st.at) : "Not synced yet") + '</span> <button class="btn ghost sm" id="ssync" type="button">Sync from sheet</button></div></div>' +
         '<p class="meta" style="margin:.3rem 0 .4rem">' + (m.manager ? "Every task in this department’s sheet tabs (" + esc((st.tabs || []).join(", ") || "none yet") + ")." : "Tasks assigned to you in this department’s sheet tabs – the same rows HR sees.") + " The sheet is read again every few minutes.</p>" +
-        (sl.slice(0, S.stN || 80).map(sheetTaskRow).join("") || '<p class="empty">' + (st.tasks.length ? "No sheet task matches these filters." : m.manager ? "No tasks in the sheet tabs yet." : "No tasks with your name in the sheet yet.") + "</p>") +
+        (sheetGroups(sl.slice(0, S.stN || 80)) || '<p class="empty">' + (st.tasks.length ? "No sheet task matches these filters." : m.manager ? "No tasks in the sheet tabs yet." : "No tasks with your name in the sheet yet.") + "</p>") +
         (sl.length > (S.stN || 80) ? '<button class="btn ghost sm" id="stmore" style="margin-top:.6rem">Show more (' + (sl.length - (S.stN || 80)) + " left)</button>" : "") + "</section>";
       document.getElementById("dlist").innerHTML = sheetHtml +
         (f.st !== "done" ? '<section class="card"><h2>Still to do <span class="meta">' + open.length + "</span></h2>" + (open.map(taskRow).join("") || '<p class="empty">' + (m.manager ? "No open tasks." : "Nothing pending.") + "</p>") + (m.manager ? "" : '<button class="btn ghost sm" id="gotd" style="margin-top:.8rem">Write today’s tasks on My day</button>') + "</section>" : "") +
@@ -1048,12 +1050,77 @@ function deptTasks(box, key){
       document.querySelectorAll("#dlist [data-st]").forEach(function(b){ b.onclick = function(){ openSheetTask(b.dataset.st); }; });
       wireTasks(function(){ deptTasks(box, key); });
     };
-    box.innerHTML = '<div class="fbar"><input id="fq" type="search" placeholder="Search tasks" value="' + esc(f.q) + '">' +
+    box.innerHTML = '<div id="mysheet"></div><div class="fbar"><input id="fq" type="search" placeholder="Search tasks" value="' + esc(f.q) + '">' +
       '<select id="fst" aria-label="Status">' + opt("", "Open and done", f.st) + opt("open", "Open only", f.st) + opt("done", "Done only", f.st) + "</select>" +
       (m.manager ? '<select id="fwho" aria-label="Person">' + opt("", "Everyone", f.who) + sheetPeople(w.tasks, st.tasks).map(function(n){ return opt(n, n, f.who); }).join("") + "</select>" : "") +
-      ((st.tabs || []).length > 1 ? '<select id="ftab" aria-label="Sheet tab">' + opt("", "All sheet tabs", f.tab) + st.tabs.map(function(t){ return opt(t, t, f.tab); }).join("") + "</select>" : "") + '</div><div id="dlist"></div>';
+      ((st.tabs || []).length > 1 ? '<select id="ftab" aria-label="Sheet tab">' + opt("", "All sheet tabs", f.tab) + st.tabs.map(function(t){ return opt(t, t, f.tab); }).join("") + "</select>" : "") +
+      (function(){ var o = {}; st.tasks.forEach(function(t){ if (t.status && t.status.length < 60) o[t.status] = (o[t.status] || 0) + 1; }); var k = Object.keys(o).sort(function(a, b){ return o[b] - o[a]; }); return k.length > 1 && k.length <= 40 ? '<select id="fsst" aria-label="Sheet status">' + opt("", "Any sheet status", f.sst) + k.map(function(x){ return opt(x, x + " (" + o[x] + ")", f.sst); }).join("") + "</select>" : ""; })() + '</div><div id="dlist"></div>';
     wireFilters(box, f, draw); draw();
+    mySheetInit(key);
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
+}
+/* ───────── My sheet: the person's own Google Sheet, every tab and column, on Department → Tasks ───────── */
+function mySheetInit(key){
+  var el = document.getElementById("mysheet"); if (!el) return;
+  if (!S.me.manager) { mySheetCard(el, ""); return; }
+  api("/my-sheet/people?dept=" + key).then(function(r){
+    if (!r.people.length) { el.innerHTML = '<section class="card" style="margin-bottom:1rem"><h2>Personal sheets</h2><p class="meta">Nobody in this department has added their own task sheet yet. Each person adds it under Department → Tasks → “Add my sheet”.</p></section>'; return; }
+    if (!r.people.some(function(p){ return p.id === S.mshUid; })) S.mshUid = r.people[0].id;
+    el.innerHTML = '<div class="fbar" style="margin-bottom:.6rem"><select id="mshp" aria-label="Whose sheet">' + r.people.map(function(p){ return opt(p.id, p.name + "’s sheet" + (p.title ? " – " + p.title : ""), S.mshUid); }).join("") + '</select></div><div id="mshbox"></div>';
+    document.getElementById("mshp").onchange = function(e){ S.mshUid = e.target.value; S.mshTab = 0; mySheetCard(document.getElementById("mshbox"), S.mshUid); };
+    mySheetCard(document.getElementById("mshbox"), S.mshUid);
+  }).catch(function(){ el.innerHTML = ""; });
+}
+function addSheetHtml(d, again){
+  return '<section class="card" style="margin-bottom:1rem"><h2>' + (again ? "Change my sheet" : "My sheet") + '</h2><p class="meta" style="margin-top:-.3rem">Keep your tasks in your own Google Sheet? Add it here and everything in it – every tab, every column – shows on this page, always up to date.</p>' +
+    '<ol class="steps"><li>Open your sheet in Google Sheets, press <b>Share</b> and add <b>' + esc(d.shareWith || "the dashboard’s Google account") + "</b> as a <b>Viewer</b>.</li><li>Copy the sheet’s link from the address bar and paste it below.</li></ol>" +
+    '<div class="row"><div style="flex:3 1 320px"><label for="msl">Sheet link</label><input id="msl" placeholder="https://docs.google.com/spreadsheets/d/…" value="' + esc(again && d.sheet ? d.sheet.url : "") + '"></div><div style="flex:0;align-self:flex-end"><button class="btn" id="msa" type="button">' + (again ? "Save" : "Add my sheet") + "</button></div></div>" +
+    '<p class="err" id="mse"></p>' + (again ? '<button class="linkbtn" id="msx" type="button">Cancel</button> · <button class="linkbtn" id="msr" type="button" style="color:var(--bad)">Remove my sheet</button>' : "") + "</section>";
+}
+function mySheetCard(el, uid, fresh){
+  if (!el) return;
+  if (!el.innerHTML) el.innerHTML = '<section class="card" style="margin-bottom:1rem"><p class="meta">Loading the sheet…</p></section>';
+  api("/my-sheet?" + (uid ? "uid=" + uid + "&" : "") + (fresh ? "fresh=1" : "")).then(function(d){
+    var own = !uid || uid === S.me.me.id;
+    var form = function(again){
+      el.innerHTML = addSheetHtml(d, again);
+      document.getElementById("msa").onclick = function(){ var b = this; b.disabled = true; document.getElementById("mse").textContent = "";
+        api("/my-sheet", {method: "POST", body: {link: document.getElementById("msl").value}}).then(function(){ toast("Sheet added – it’s shown below and kept in sync"); S.mshTab = 0; el.innerHTML = ""; mySheetCard(el, uid); }).catch(function(e){ b.disabled = false; document.getElementById("mse").textContent = e.message; }); };
+      var x = document.getElementById("msx"); if (x) x.onclick = function(){ el.innerHTML = ""; mySheetCard(el, uid); };
+      var rm = document.getElementById("msr"); if (rm) rm.onclick = function(){ if (confirm("Remove your sheet from the dashboard? The sheet itself is not changed.")) api("/my-sheet", {method: "DELETE"}).then(function(){ toast("Sheet removed"); el.innerHTML = ""; mySheetCard(el, uid); }).catch(fail); };
+    };
+    if (!d.sheet) { if (own) form(false); else el.innerHTML = '<section class="card" style="margin-bottom:1rem"><p class="meta">' + esc(d.user.name) + " hasn’t added a sheet yet.</p></section>"; return; }
+    var tabs = d.tabs || [], ti = Math.min(S.mshTab || 0, Math.max(0, tabs.length - 1));
+    S.msh = d; S.mshQ = S.mshQ || "";
+    el.innerHTML = '<section class="card" style="margin-bottom:1rem"><div class="row" style="align-items:center;justify-content:space-between;gap:.6rem"><h2 style="margin:0">' + (own ? "My sheet" : esc(d.user.name) + "’s sheet") + ' <span class="meta">' + esc(d.title || d.sheet.title || "") + "</span></h2>" +
+      '<div class="slinks" style="margin:0;align-items:center"><span class="meta">' + (d.at ? "Synced " + agoShort(d.at) : "") + '</span><button class="btn ghost sm" id="mss" type="button">Sync now</button><a class="btn ghost sm" href="' + esc(d.sheet.url) + '" target="_blank" rel="noopener">Open in Google Sheets</a>' + (own ? '<button class="linkbtn" id="msc" type="button">Change</button>' : "") + "</div></div>" +
+      (d.error ? '<p class="err" style="margin-top:.6rem">' + esc(d.error) + "</p>" : "") +
+      (tabs.length > 1 ? '<div class="subtabs keep" role="tablist" style="margin-top:.6rem">' + tabs.map(function(t, i){ return '<button role="tab" data-mst="' + i + '" aria-selected="' + (i === ti) + '">' + esc(t.title) + " <span>" + t.rows.length + "</span></button>"; }).join("") + "</div>" : "") +
+      (tabs.length ? '<div class="fbar" style="margin-top:.6rem"><input id="msq" type="search" placeholder="Search this tab" value="' + esc(S.mshQ) + '"></div><div id="msbody"></div>' : d.error ? "" : '<p class="empty">The sheet is empty.</p>') + "</section>";
+    var draw = function(){
+      var t = tabs[ti]; if (!t) return;
+      var q = S.mshQ.toLowerCase(), idx = [];
+      t.rows.forEach(function(r, i){ if (!q || r.join(" ").toLowerCase().indexOf(q) > -1) idx.push(i); });
+      var cell = function(v){ return /^https?:\/\//.test(v) ? '<a href="' + esc(v) + '" target="_blank" rel="noopener">Open</a>' : esc(v); };
+      document.getElementById("msbody").innerHTML = idx.length ? '<p class="meta" style="margin:.4rem 0 0">' + plural(idx.length, "row") + (idx.length > 300 ? " (first 300 shown – search to narrow down)" : "") + " · select a row to see all of it</p>" +
+        '<div class="tscroll"><table class="stab"><thead><tr>' + t.head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+        idx.slice(0, 300).map(function(i){ return '<tr data-mr="' + i + '">' + t.rows[i].map(function(c){ return '<td><div class="tc">' + cell(c) + "</div></td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>"
+        : '<p class="empty">' + (t.rows.length ? "No row matches." : "This tab is empty.") + "</p>";
+      var tb = document.querySelector("#msbody tbody"); if (tb) tb.onclick = function(e){ if (e.target.closest("a")) return; var tr = e.target.closest("tr[data-mr]"); if (!tr) return; S.tv = {head: t.head, rows: t.rows, label: t.title, tab: (d.title || "My sheet") + " › " + t.title}; openRow(+tr.dataset.mr); };
+    };
+    draw();
+    var qi = document.getElementById("msq"), tm; if (qi) qi.oninput = function(){ clearTimeout(tm); tm = setTimeout(function(){ S.mshQ = qi.value; draw(); }, 200); };
+    el.querySelectorAll("[data-mst]").forEach(function(b){ b.onclick = function(){ S.mshTab = +b.dataset.mst; S.mshQ = ""; mySheetCard(el, uid); }; });
+    document.getElementById("mss").onclick = function(){ this.disabled = true; this.textContent = "Syncing…"; mySheetCard(el, uid, true); };
+    var ch = document.getElementById("msc"); if (ch) ch.onclick = function(){ form(true); };
+  }).catch(function(e){ el.innerHTML = '<section class="card" style="margin-bottom:1rem"><p class="err">' + esc(e.message) + "</p></section>"; });
+}
+// the sheet tasks, under a heading per sheet tab
+function sheetGroups(list){
+  var by = {}, order = [];
+  list.forEach(function(t){ if (!by[t.label]) { by[t.label] = []; order.push(t.label); } by[t.label].push(t); });
+  if (order.length < 2) return list.map(sheetTaskRow).join("");
+  return order.map(function(l){ return '<h3 class="sgh">' + esc(l) + ' <span class="meta">' + by[l].length + "</span></h3>" + by[l].map(sheetTaskRow).join(""); }).join("");
 }
 // a task row from the sheet; it opens with every column in the side panel
 function sheetTaskRow(t){
@@ -1061,7 +1128,7 @@ function sheetTaskRow(t){
 }
 function openSheetTask(id){
   var t = (S.stasks || []).filter(function(x){ return x.id === id; })[0], dlg = document.getElementById("pd"); if (!t) return;
-  var f = [["Date", t.date ? dmy(t.date) : ""], ["Assigned by", t.by], ["Assigned to", t.to], ["Task ID", t.taskId], ["Details", t.details], ["Project / parties", t.project], ["Present status", t.status], ["Next step", t.next], ["Timeline", t.timeline], ["Rating", t.rating], ["Contact", t.contact], ["Challenges", t.challenges]].filter(function(x){ return x[1]; });
+  var f = (t.fields || []).filter(function(x){ return x[1] !== t.title; }); // every column of the row, as written, in the sheet's order
   dlg.innerHTML = '<div class="pd-head"><div><span class="pill' + (t.done ? " done" : "") + '">' + esc(t.label) + (t.done ? " · done" : "") + "</span><h2>" + esc(t.title) + '</h2></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
     '<dl class="facts">' + f.map(function(x){ return "<dt>" + x[0] + '</dt><dd><span class="pre">' + linkText(x[1]) + "</span></dd>"; }).join("") + "</dl>" +
     '<p class="meta">From the “' + esc(t.tab) + "” tab of the sheet. To change it, edit the sheet – it shows here after the next sync.</p>";
