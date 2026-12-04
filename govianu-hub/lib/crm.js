@@ -79,7 +79,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet), gmail: u.gmail?.email || '' };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '' };
 const userById = (id) => db.users.find((u) => u.id === id);
 
 function addUser({ name, email, phone, role = 'employee', departments = [], password }) {
@@ -1147,28 +1147,120 @@ function lastEntry(d) {
   for (const t of d.tabs || []) { t.rows.forEach((r, i) => { const dt = t.dates[i]; if (dt) n++; if (dt && (!last || dt >= last.date)) last = { date: dt, rating: t.ratingCol > -1 ? r[t.ratingCol] : '', tab: t.title }; }); }
   return { last, entries: n };
 }
+// Each person can add several sources: a Google Sheet link, or a Drive folder link (every sheet in it and in its
+// sub-folders is shown). Stored as u.taskSheets = [{ id, kind: 'sheet' | 'folder', url, title, at }]; the older single
+// u.taskSheet is moved into the list the first time it is used.
+const MAX_SOURCES = 20, MAX_SHEETS = 40;
+function sourcesOf(u) {
+  if (u.taskSheet) { (u.taskSheets ||= []).unshift({ kind: 'sheet', ...u.taskSheet }); delete u.taskSheet; save(); }
+  return u.taskSheets || [];
+}
+const hasSources = (u) => Boolean(u.taskSheet || u.taskSheets?.length);
+function folderIdFrom(link) {
+  const t = String(link || '').trim();
+  const m = t.match(/\/folders\/([a-zA-Z0-9_-]{15,})/) || t.match(/drive\.google\.com\/.*[?&]id=([a-zA-Z0-9_-]{15,})/);
+  return m ? m[1] : '';
+}
+// the spreadsheets in a folder and its sub-folders (two levels down) – replaced in tests
+const folderCache = new Map();
+let folderLister = async (folderId) => {
+  const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
+  if (!f || !fs.existsSync(f)) throw err(400, 'Google is not connected on the server yet – ask HR to add the Google key.');
+  const { GoogleAuth } = require('google-auth-library');
+  const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/drive.readonly'] }).getClient();
+  const opts = '&supportsAllDrives=true&includeItemsFromAllDrives=true';
+  let meta;
+  try { meta = (await c.request({ url: `https://www.googleapis.com/drive/v3/files/${folderId}?fields=name,mimeType${opts}` })).data; } catch (e) {
+    const code = e.response?.status;
+    throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this folder yet. In Google Drive press Share on the folder and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then try again.` : 'Could not read the folder: ' + e.message);
+  }
+  if (meta.mimeType !== 'application/vnd.google-apps.folder') throw err(400, 'That link is not a folder');
+  const sheets = [];
+  const walk = async (id, path, depth) => {
+    const q = encodeURIComponent(`'${id}' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/vnd.google-apps.folder')`);
+    const r = await c.request({ url: `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=name&pageSize=200&fields=files(id,name,mimeType)${opts}` });
+    for (const x of r.data.files || []) {
+      if (sheets.length >= MAX_SHEETS) return;
+      if (x.mimeType === 'application/vnd.google-apps.folder') { if (depth < 2) await walk(x.id, path ? `${path} › ${x.name}` : x.name, depth + 1); }
+      else if (!SECRET_TAB.test(x.name)) sheets.push({ id: x.id, name: x.name, path });
+    }
+  };
+  await walk(folderId, '', 0);
+  return { title: meta.name, sheets };
+};
+async function folderSheets(id, fresh) {
+  const hit = folderCache.get(id);
+  if (!fresh && hit && Date.now() - hit.at < 300_000) return hit.data;
+  const data = await folderLister(id);
+  folderCache.set(id, { at: Date.now(), data });
+  return data;
+}
+// every sheet a person has added, folders opened up: [{ sid, title, url, from }]
+async function sheetsOf(u, fresh) {
+  const out = [], seen = new Set(), problems = [];
+  for (const s of sourcesOf(u)) {
+    if (s.kind === 'folder') {
+      try {
+        const f = await folderSheets(s.id, fresh);
+        if (f.title && f.title !== s.title) { s.title = f.title; save(); }
+        for (const x of f.sheets) if (!seen.has(x.id)) { seen.add(x.id); out.push({ sid: x.id, title: x.name, url: `https://docs.google.com/spreadsheets/d/${x.id}/edit`, from: s.title + (x.path ? ' › ' + x.path : '') }); }
+      } catch (e) { problems.push({ id: s.id, error: e.message }); }
+    } else if (!seen.has(s.id)) { seen.add(s.id); out.push({ sid: s.id, title: s.title || 'Sheet', url: s.url, from: '' }); }
+  }
+  return { sheets: out.slice(0, MAX_SHEETS), problems };
+}
+const sourceOut = (s, problems) => ({ id: s.id, kind: s.kind || 'sheet', title: s.title || (s.kind === 'folder' ? 'Folder' : 'Sheet'), url: s.url, at: s.at, error: problems.find((p) => p.id === s.id)?.error || '' });
 router.get('/api/my-sheet', h(async (req) => {
   const u = req.mgr && req.query.uid ? userById(req.query.uid) : req.u;
   if (!u) throw err(404, 'Not found');
-  const out = { user: { id: u.id, name: u.name }, shareWith: require('./crm-sheet').serviceEmail(), sheet: u.taskSheet || null };
-  if (!u.taskSheet) return out;
-  try { return { ...out, ...(await userSheetReader(u.taskSheet.id, req.query.fresh === '1')) }; } catch (e) { return { ...out, error: e.message }; }
+  const fresh = req.query.fresh === '1';
+  const out = { user: { id: u.id, name: u.name }, shareWith: require('./crm-sheet').serviceEmail(), sources: [], sheets: [], sheet: null };
+  if (!hasSources(u)) return out;
+  const { sheets, problems } = await sheetsOf(u, fresh);
+  out.sources = sourcesOf(u).map((s) => sourceOut(s, problems));
+  out.sheets = sheets;
+  out.sheet = sheets.find((x) => x.sid === req.query.sid) || sheets[0] || null;
+  if (!out.sheet) return out;
+  try { return { ...out, ...(await userSheetReader(out.sheet.sid, fresh)) }; } catch (e) { return { ...out, error: e.message }; }
 }));
+// add a sheet or a folder
 router.post('/api/my-sheet', h(async (req) => {
-  const id = require('./crm-sheet').sheetIdFrom(req.body.link);
-  if (!id) throw err(400, 'Paste the link of your Google Sheet (it looks like docs.google.com/spreadsheets/d/…)');
-  const data = await userSheetReader(id, true); // tells them to share it if the dashboard can't open it
-  req.u.taskSheet = { id, url: `https://docs.google.com/spreadsheets/d/${id}/edit`, title: data.title, at: now() };
-  save();
-  return { ok: true, sheet: req.u.taskSheet };
+  const list = sourcesOf(req.u);
+  if (list.length >= MAX_SOURCES) throw err(400, `You can add up to ${MAX_SOURCES} sheets and folders – remove one first`);
+  const folder = folderIdFrom(req.body.link), id = folder || require('./crm-sheet').sheetIdFrom(req.body.link);
+  if (!id) throw err(400, 'Paste the link of a Google Sheet (docs.google.com/spreadsheets/d/…) or a Drive folder (drive.google.com/drive/folders/…)');
+  if (list.some((s) => s.id === id)) throw err(400, 'You have already added this one');
+  let src;
+  if (folder) {
+    const f = await folderSheets(id, true); // tells them to share it if the dashboard can't open it
+    src = { id, kind: 'folder', url: `https://drive.google.com/drive/folders/${id}`, title: f.title, at: now() };
+    list.push(src); req.u.taskSheets = list; save();
+    return { ok: true, source: src, sheets: f.sheets.length };
+  }
+  const data = await userSheetReader(id, true);
+  src = { id, kind: 'sheet', url: `https://docs.google.com/spreadsheets/d/${id}/edit`, title: data.title, at: now() };
+  list.push(src); req.u.taskSheets = list; save();
+  return { ok: true, source: src, sheets: 1 };
 }));
-router.delete('/api/my-sheet', h((req) => { delete req.u.taskSheet; save(); return { ok: true }; }));
-// HR / admin: who in this department has added a sheet, with their latest entry
+router.delete('/api/my-sheet/:id', h((req) => {
+  req.u.taskSheets = sourcesOf(req.u).filter((s) => s.id !== req.params.id); save();
+  return { ok: true };
+}));
+router.delete('/api/my-sheet', h((req) => { delete req.u.taskSheet; delete req.u.taskSheets; save(); return { ok: true }; }));
+// HR / admin: who has added sheets, with their latest entry across all of them
 router.get('/api/my-sheet/people', mgr, h(async (req) => {
-  const list = db.users.filter((u) => u.taskSheet && u.active !== false && (!req.query.dept || req.query.dept === 'all' || (u.departments || []).includes(String(req.query.dept))));
+  const list = db.users.filter((u) => hasSources(u) && u.active !== false && (!req.query.dept || req.query.dept === 'all' || (u.departments || []).includes(String(req.query.dept))));
   const people = await Promise.all(list.map(async (u) => {
-    const p = { id: u.id, name: u.name, keys: u.departments || [], depts: (u.departments || []).map((k) => DEPT[k]?.name || k), title: u.taskSheet.title || '', url: u.taskSheet.url };
-    try { const d = await userSheetReader(u.taskSheet.id); Object.assign(p, lastEntry(d), { at: d.at }); } catch (e) { p.error = e.message; }
+    const p = { id: u.id, name: u.name, keys: u.departments || [], depts: (u.departments || []).map((k) => DEPT[k]?.name || k), last: null, entries: 0 };
+    try {
+      const { sheets, problems } = await sheetsOf(u);
+      p.sheets = sheets.length;
+      const errs = [...problems.map((x) => x.error)];
+      for (const s of sheets) {
+        try { const e = lastEntry(await userSheetReader(s.sid)); p.entries += e.entries; if (e.last && (!p.last || e.last.date > p.last.date)) p.last = { ...e.last, sheet: s.title }; } catch (e) { errs.push(e.message); }
+      }
+      if (errs.length && !sheets.length) p.error = errs[0]; else if (errs.length) p.warn = `${errs.length} could not be opened`;
+    } catch (e) { p.error = e.message; }
     return p;
   }));
   return { people: people.sort((a, b) => a.name.localeCompare(b.name)) };
@@ -1457,4 +1549,4 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
