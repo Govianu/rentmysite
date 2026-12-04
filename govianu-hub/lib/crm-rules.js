@@ -142,7 +142,7 @@ function createRules(ctx) {
       'Summary of the day', r.summary || '—', '',
     ];
     if ((r.items || []).length) lines.push('Project updates', ...r.items.map((i) => `• ${projName(i.projectId) ? projName(i.projectId) + ': ' : ''}${i.text}`), '');
-    if (tasks.length) lines.push('Priority tasks', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? 'done ' + clock(minOf(t.doneAt)) + (t.doneAt > t.dueAt ? ' (late)' : '') : 'open, due ' + clock(minOf(t.dueAt))}`), '');
+    if (tasks.length) lines.push('Priority tasks', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? '✓ done' + (t.doneAt > t.dueAt ? ' (on a later day)' : '') : 'not done yet'}`), '');
     if (a?.in) lines.push(`Logged in ${clock(minOf(a.in))}${a.out ? ' · logged out ' + clock(minOf(a.out)) : ''}`);
     if (calls?.totals?.calls || calls?.totals?.missed) lines.push(`Calls: ${calls.totals.calls} (${calls.totals.connected} connected), missed ${calls.totals.missed}, leads reached ${calls.totals.leadsApproached}`);
     lines.push('', `Sent from the Govianu employee dashboard by ${u.name} <${u.email}>.`);

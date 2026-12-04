@@ -24,7 +24,7 @@ const COOKIE = 'crm_session';
 // The Google Sheet: HR or admin pastes its link in the dashboard (Sheet page); CRM_SHEET_ID in .env is the fallback
 const sheetId = () => db.settings?.sheetId || process.env.CRM_SHEET_ID || '';
 const sheetUrl = () => (sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '');
-const MAX_TASKS = 5;
+const MAX_TASKS = 10;
 const HR_EMAIL = process.env.CRM_HR_EMAIL || 'hrgovianuwealth@gmail.com';
 const CODE_HOURS = 12;
 
@@ -43,7 +43,7 @@ const DEPARTMENTS = [
   { key: 'accounts', name: 'Accounts', tab: 'FUNDS.2027', tables: ['funds(acc)', 'ACCOUNTS'], drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
 ];
 // Friendly names for the tabs. A tab whose name contains "credential" or "password" is never read.
-const TAB_LABEL = { 'SALES.2027': 'Sales projects', 'HR.OP2027': 'HR projects', 'LEGAL.2027': 'Legal projects', 'GOVTWRKS.2027': 'Govt works', 'CASE.2027': 'Court cases', 'DOCPROJECT.2027': 'Documents', 'DIGITAL.2027': 'Digital projects', 'ARCHITECTS': 'Architects log', 'EXECUTION.2027': 'Execution', 'FUNDS.2027': 'Funds projects', 'SALES POTENTIALS': 'Sales leads', 'ONBOARD.JV': 'Onboarded JVs', 'JV potentials': 'JV potentials', 'JV': 'JV tasks', 'HR': 'HR task log', 'OPERATIONS': 'Operations', 'COMMON TASK': 'Common tasks', 'CASE.LEGAL': 'Case tracker', 'GOVTWORKS': 'Govt works tracker', 'LIASON': 'Liaison', 'DIG.MARKETING': 'Marketing task log', 'ENGINEERS': 'Engineers log', 'funds(acc)': 'Bank & funds', 'ACCOUNTS': 'Accounts tasks' };
+const TAB_LABEL = { 'SALES.2027': 'Sales projects', 'HR.OP2027': 'HR projects', 'LEGAL.2027': 'Legal projects', 'GOVTWRKS.2027': 'Govt works', 'CASE.2027': 'Court cases', 'DOCPROJECT.2027': 'Documents', 'DIGITAL.2027': 'Digital projects', 'ARCHITECTS': 'Architects log', 'EXECUTION.2027': 'Execution', 'FUNDS.2027': 'Funds projects', 'SALES POTENTIALS': 'Leads & potentials', 'ONBOARD.JV': 'Onboarded JVs', 'JV potentials': 'JV potentials', 'JV': 'JV tasks', 'HR': 'HR task log', 'OPERATIONS': 'Operations', 'COMMON TASK': 'Common tasks', 'CASE.LEGAL': 'Case tracker', 'GOVTWORKS': 'Govt works tracker', 'LIASON': 'Liaison', 'DIG.MARKETING': 'Marketing task log', 'ENGINEERS': 'Engineers log', 'funds(acc)': 'Bank & funds', 'ACCOUNTS': 'Accounts tasks' };
 const tabLabel = (t) => TAB_LABEL[t] || t;
 const SECRET_TAB = /credential|password|secret/i;
 const ALL_DEPT_FOLDER = F('2027 ALL DEPT (all departments)', process.env.CRM_DRIVE_FOLDER || '1PEx6rPZ4Zb48G53EaTN9SdxsYD9XttKh');
@@ -150,7 +150,8 @@ const handledBy = (p, re, u) => { const keys = nameKeys(u); return handlers(p, r
 const num = (v) => Number(String(v || '').replace(/[^\d.]/g, '')) || 0;
 
 // ───────── rules ─────────
-// Done by the completion time = 5. Late: within a day 4, within 3 days 3, within a week 2, later 1.
+// Priority tasks are for the day they are written: ticked the same day = 5. Later: next day 4, within 3 days 3,
+// within a week 2, later 1. (dueAt = the end of the day the task was written.)
 function ratingFor(t) {
   if (!t.doneAt) return null;
   const late = t.doneAt - t.dueAt;
@@ -247,7 +248,7 @@ function parseTab(rows) {
     const name = String(r[nc] || '').replace(/\s+/g, ' ').trim();
     if (!name || URL_RE.test(name)) continue;
     const after = (r || []).slice(nc + 1).filter((c) => String(c || '').trim());
-    if ((/PROJECTS\s*$/i.test(name) && !after.length) || (/^ONLY\b|HANDOVER/i.test(name) && !URL_RE.test(String(after[0] || '')))) { section = name.replace(/GOVIANU/i, '').trim(); continue; }
+    if ((/PROJECTS?\s*$/i.test(name) && !after.length) || (/^ONLY\b|HANDOVER/i.test(name) && !URL_RE.test(String(after[0] || '')))) { section = name.replace(/GOVIANU/i, '').trim(); continue; }
     const get = (i) => (i >= 0 ? String(r[i] || '').trim().replace(/^[.\-]+$/, '') : '');
     const fields = {};
     for (const f of fieldCols) {
@@ -336,6 +337,22 @@ function importTable(deptKey, tab, raw) {
   return t.total;
 }
 const saveTables = () => fs.writeFileSync(TABLES_FILE, JSON.stringify(tables));
+// Whose row is it: the "Lead owner" / "Handled by" / "Assigned to" / "Updated by" columns. A tab without such a column:
+// any cell with the person's name. (Plain "Owner" is the land owner, not ours.)
+const OWNER_COL = /lead\s*own|handled|assigned|updated\s*by|employee|requested\s*to|done\s*by|^\s*by\s*$/i;
+function nameHit(cell, keys) {
+  return String(cell || '').split(/[,/&+]|\s-\s| and /i).some((part) => {
+    const words = part.trim().split(/\s+/).map(letters).filter((w) => w.length > 2);
+    return keys.includes(letters(part)) || words.some((w) => keys.includes(w)) || (words.length > 1 && keys.includes(words[0] + words[1]));
+  });
+}
+function ownRows(t, u) {
+  const keys = nameKeys(u), cols = t.head.map((h, i) => (OWNER_COL.test(h) ? i : -1)).filter((i) => i > -1);
+  const rows = t.rows.filter((r) => r.filter(Boolean).length > 1 && (cols.length ? cols.some((i) => nameHit(r[i], keys)) : r.some((c) => c.length < 60 && nameHit(c, keys))));
+  return { ...t, rows, total: rows.length, mineOnly: true };
+}
+// the department's own rows only for a non-manager in a department that splits work by person (Sales)
+const tableFor = (key, t, req) => (DEPT[key].own && !req.mgr ? ownRows(t, req.u) : t);
 // Files in the department's main Drive folder (newest first). Needs GOOGLE_SERVICE_ACCOUNT_FILE and the folder shared
 // with the service account's email; without it the Department page still shows the folder links.
 const driveCache = {};
@@ -447,7 +464,6 @@ router.post('/api/login', h((req, res) => {
   if (dept === 'all' ? !isManager(u) : !DEPT[dept] || (!isManager(u) && !(u.departments || []).includes(dept))) throw err(403, dept === 'all' ? 'Only HR and admin can open all departments' : 'You are not in this department. Choose your department, or ask HR to add you.');
   u.lastLoginAt = now();
   save();
-  rules.autoCheckIn(u, dept);
   res.cookie(COOKIE, jwt.sign({ uid: u.id, dept }, SECRET, { expiresIn: '12h' }), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 12 * 3600_000, path: '/' });
   return { ok: true };
 }));
@@ -557,8 +573,8 @@ const inDept = (req, list) => (req.dept === 'all' ? list : list.filter((x) => !x
 
 router.get('/api/me', h((req) => ({
   me: pub(req.u), dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
-  // opening the dashboard is the day's login: the first visit checks the person in
-  attendance: rules.withFlags(rules.autoCheckIn(req.u, req.dept) || db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
+  // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
+  attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
   onLeave: onLeave(req.u.id, today()), workingDay: rules.workingDay(today()), office: rules.info(),
   dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()),
   compoffBalance: compoffBalance(req.u.id), maxTasks: MAX_TASKS,
@@ -578,7 +594,7 @@ router.post('/api/password', h((req) => {
 router.post('/api/attendance/in', h((req) => {
   const d = today();
   let a = db.attendance.find((x) => x.uid === req.u.id && x.date === d);
-  if (a?.in) throw err(400, 'Already checked in today');
+  if (a?.in) throw err(400, 'You are already logged in for today');
   if (!a) { a = { id: uid(), uid: req.u.id, date: d }; db.attendance.push(a); }
   a.in = now(); a.dept = req.dept === 'all' ? '' : req.dept; save();
   rules.afterCheckIn(req.u, a);
@@ -586,7 +602,7 @@ router.post('/api/attendance/in', h((req) => {
 }));
 router.post('/api/attendance/out', h((req) => {
   const a = db.attendance.find((x) => x.uid === req.u.id && x.date === today());
-  if (!a?.in) throw err(400, 'Check in first');
+  if (!a?.in) throw err(400, 'Log in for the day first');
   a.out = now(); save();
   rules.afterCheckOut(req.u, a);
   return rules.withFlags(a);
@@ -650,13 +666,17 @@ router.get('/api/tasks', h((req) => {
 router.post('/api/tasks', h((req) => {
   const who = req.mgr && req.body.uid ? req.body.uid : req.u.id;
   if (!userById(who)) throw err(400, 'Unknown employee');
-  const title = String(req.body.title || '').trim();
-  const dueAt = Date.parse(req.body.dueAt);
-  if (!title || !dueAt) throw err(400, 'Write the task and its completion time');
-  if (db.tasks.filter((t) => t.uid === who && !t.doneAt).length >= MAX_TASKS) throw err(400, `Only ${MAX_TASKS} priority tasks at a time – finish one first`);
-  const t = { id: uid(), uid: who, title, project: String(req.body.project || ''), dept: req.dept === 'all' ? (userById(who).departments || [])[0] || '' : req.dept, dueAt, createdAt: now(), by: req.u.name };
-  db.tasks.push(t); save();
-  return taskOut(t);
+  // one task, or several at once (one per line, like writing the DPR)
+  const titles = (Array.isArray(req.body.titles) ? req.body.titles : String(req.body.title || '').split('\n'))
+    .map((x) => String(x || '').replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim().slice(0, 300)).filter(Boolean);
+  if (!titles.length) throw err(400, 'Write at least one task');
+  const open = db.tasks.filter((t) => t.uid === who && !t.doneAt).length;
+  if (open + titles.length > MAX_TASKS) throw err(400, `You can have ${MAX_TASKS} open tasks at a time – you have ${open}. Tick off the finished ones first.`);
+  const dueAt = Date.parse(req.body.dueAt) || Date.parse(today() + 'T23:59:59+05:30');
+  const dept = req.dept === 'all' ? (userById(who).departments || [])[0] || '' : req.dept;
+  const made = titles.map((title) => ({ id: uid(), uid: who, title, project: String(req.body.project || ''), dept, dueAt, createdAt: now(), by: req.u.name }));
+  db.tasks.push(...made); save();
+  return made.length === 1 ? taskOut(made[0]) : { tasks: made.map(taskOut) };
 }));
 router.patch('/api/tasks/:id', h((req) => {
   const t = db.tasks.find((x) => x.id === req.params.id);
@@ -847,7 +867,7 @@ router.get('/api/dept/:key', h(async (req) => {
   const members = db.users.filter((u) => (u.departments || []).includes(key) && u.active !== false).map((u) => ({ name: u.name, role: u.role }));
   const drive = { folders: DEPT[key].drive || [], all: ALL_DEPT_FOLDER, sheet: sheetUrl(), tab: DEPT[key].tab, files: await driveFiles(key) };
   const status = {}; for (const p of d.projects) { const k = statusKey(p); if (k !== 'people') status[k] = (status[k] || 0) + 1; }
-  const tabList = (DEPT[key].tables || []).map((t) => tables[key]?.[t]).filter(Boolean).map((t) => ({ tab: t.tab, label: t.label, total: t.total, at: t.at }));
+  const tabList = (DEPT[key].tables || []).map((t) => tables[key]?.[t]).filter(Boolean).map((t) => tableFor(key, t, req)).map((t) => ({ tab: t.tab, label: t.label, total: t.total, at: t.at, mineOnly: Boolean(t.mineOnly) }));
   return { key, name: DEPT[key].name, own: Boolean(own), mine, showingAll, status, byPerson, importedAt: d.importedAt || null, members, drive, tables: tabList, projectTabs: [DEPT[key].tab, ...(DEPT[key].more || [])].map(tabLabel), projects: projects.map((p) => ({ ...p, updates: [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0)) })) };
 }));
 
@@ -857,8 +877,24 @@ router.get('/api/dept/:key/table', h((req) => {
   if (!DEPT[key]) throw err(404, 'Unknown department');
   if (!req.mgr && req.dept !== key && !(req.u.departments || []).includes(key)) throw err(403, 'Not your department');
   const t = tables[key]?.[String(req.query.tab || '')];
-  if (!t || !(DEPT[key].tables || []).includes(t.tab)) throw err(404, 'This tab has not been imported yet – HR can press Sync on the Sheet page');
-  return t;
+  if (!t || !(DEPT[key].tables || []).includes(t.tab)) throw err(404, 'This tab has not been read from the sheet yet – HR can press “Sync now” on the Overview');
+  return tableFor(key, t, req);
+}));
+
+// Every project of every department in one place (the Projects tab): upcoming, ongoing, completed
+router.get('/api/projects', h(() => {
+  const out = [];
+  for (const d of DEPARTMENTS) {
+    for (const p of db.depts[d.key]?.projects || []) {
+      const k = statusKey(p);
+      if (k === 'people') continue;
+      const ups = [...(p.updates || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.at || 0) - (a.at || 0));
+      const f = p.fields || {};
+      out.push({ id: p.id, dept: d.key, deptName: d.name, name: p.name, section: p.section || '', status: k, revenue: p.revenue || '', details: p.details || '', pin: p.pin || '',
+        who: f['Employee: Handled'] || f.Team || f['Assigned to'] || '', fields: f, tabs: p.tabs || [], updates: ups.slice(0, 40), count: ups.length });
+    }
+  }
+  return { projects: out, importedAt: Math.max(0, ...DEPARTMENTS.map((d) => db.depts[d.key]?.importedAt || 0)) || null };
 }));
 
 // My drive

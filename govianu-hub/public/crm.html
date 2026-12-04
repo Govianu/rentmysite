@@ -238,6 +238,18 @@ dialog.pd{border-radius:20px}
 .hero p{margin:0;opacity:.88;font-size:.92rem}
 .hero .btn{background:#fff;color:#0d5f64;border-color:#fff}
 .hero .btn.ghost{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.35)}
+.btn.big{padding:.75rem 1.3rem;font-size:1.02rem;border-radius:12px}
+.hero .btn.big{box-shadow:0 8px 22px -10px rgba(0,0,0,.45)}
+.daystrip{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;justify-content:space-between;margin-top:1rem;padding:.75rem 1rem;border-radius:14px;background:var(--brand-soft);color:var(--ink);border:1px solid #cfe3e3}
+.aptiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem}
+.aptiles button{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:.85rem 1rem;cursor:pointer;color:var(--muted);font-weight:600}
+.aptiles button b{font-size:1.6rem;color:var(--ink);font-family:"Libre Caslon Text",Georgia,serif;font-weight:400}
+.aptiles button[aria-pressed=true]{border-color:var(--brand);background:var(--brand-soft);color:var(--brand)}
+.vidcard{padding:.6rem}.vidcard video{display:block;width:100%;border-radius:12px;background:#0d1b1c;aspect-ratio:16/9}
+.hstep{display:flex;gap:.8rem;padding:.7rem 0;border-top:1px solid var(--line)}.card h2+.hstep{border-top:0}
+.hstep .hic{flex:0 0 2.2rem;height:2.2rem;border-radius:12px;background:var(--brand-soft);display:grid;place-items:center;font-size:1.1rem}
+.hstep p{margin:.15rem 0 0;color:var(--muted);font-size:.92rem}
+@media(max-width:640px){.aptiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .chiprow{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:1rem}
 .chip{display:inline-flex;align-items:center;gap:.4rem;border-radius:99px;padding:.4rem .8rem;font-weight:600;font-size:.86rem;background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.22)}
 .chip.green{background:#e3f4ea;color:#1b6b43;border-color:#e3f4ea}
@@ -399,9 +411,9 @@ function login(mode){
 function start(){ api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
 function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catch(fail); }
 function tabsFor(){
-  var t = [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["dept", "🏢 Department"]].concat(S.me.calls && S.me.calls.sales ? [["mycalls", "📞 Calls"]] : [], [["leave", "🌴 Leave & permission"], ["attendance", "🗓️ My attendance"]]);
+  var t = [["today", "🏠 My day"], ["dept", "💼 Department"], ["projects", "🏗️ Projects"], ["mydrive", "📁 My drive"], ["leave", "🌴 Leave & permission"], ["attendance", "🗓️ My attendance"], ["help", "❓ How it works"]];
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
-  if (S.me.manager) t = [["hr", "📊 Overview"], ["calls", "📞 Sales calls"], ["approvals", "✅ Approvals"], ["register", "🗓️ Attendance"], ["reports", "📝 DPR & tasks"], ["dept", "🏢 Projects"], ["people", "👥 Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["leave", "🌴 Leave"]]);
+  if (S.me.manager) t = [["hr", "📊 Overview"], ["calls", "📞 Sales calls"], ["approvals", "✅ Approvals"], ["register", "🗓️ Attendance"], ["reports", "📝 DPR & tasks"], ["dept", "🏢 Departments"], ["projects", "🏗️ Projects"], ["people", "👥 Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "🏠 My day"], ["mydrive", "📁 My drive"], ["leave", "🌴 Leave"]], [["help", "❓ How it works"]]);
   return t;
 }
 // India time, minutes since midnight
@@ -412,22 +424,36 @@ function render(){
   if (!S.me) return login();
   var m = S.me;
   app.innerHTML = '<header class="top"><div class="wrap"><div class="logo"><span class="mark">G</span><span>Govianu <span>Employees</span></span></div><span class="pill">' + esc(m.deptName) + '</span>' +
-    '<div class="who"><span>' + esc(m.me.name) + (m.me.role !== "employee" ? " · " + esc(m.me.role.toUpperCase()) : "") + '</span><span class="av" title="' + esc(m.me.name) + '">' + initials(m.me.name) + '</span><button class="btn ghost sm" id="pw">My profile</button><button class="btn ghost sm" id="lo">Log out</button></div></div>' +
-    '<div class="wrap"><nav class="tabs" role="tablist">' + tabsFor().map(function(t){ return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + '</nav></div></header><main class="wrap" id="view"></main><dialog id="pf" class="pd" aria-label="My profile"></dialog>';
+    '<div class="who"><span>' + esc(m.me.name) + (m.me.role !== "employee" ? " · " + esc(m.me.role.toUpperCase()) : "") + '</span><span class="av" title="' + esc(m.me.name) + '">' + initials(m.me.name) + '</span><button class="btn ghost sm" id="pw">My profile</button><button class="btn ghost sm" id="lo">Sign out</button></div></div>' +
+    '<div class="wrap"><nav class="tabs" role="tablist">' + tabsFor().map(function(t){ return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + '</nav></div></header>' + dayStrip(m) + '<main class="wrap" id="view"></main><dialog id="pf" class="pd" aria-label="My profile"></dialog>';
   document.getElementById("lo").onclick = function(){
     var a = m.attendance, bye = function(){ api("/logout", {method: "POST"}).then(function(){ S.me = null; login(); }); };
     // logging out is not the end of the day unless they say so
-    if (a && a.in && !a.out && m.me.role !== "admin" && confirm("Are you done for the day?\n\nOK = end my day and log out\nCancel = just log out (I'll come back)")) endDay(bye); else bye();
+    if (a && a.in && !a.out && m.me.role !== "admin" && confirm("Are you done for the day?\n\nOK = log out for the day and sign out\nCancel = just sign out (I’ll come back later)")) endDay(bye); else bye();
   };
+  var dsi = document.getElementById("dsin"); if (dsi) dsi.onclick = function(){ dayIn(render); };
   document.getElementById("pw").onclick = profile;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
 }
-// end the working day (check out); before office closing time it warns first
+// the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
+function needsDayIn(m){ var a = m.attendance; return m.me.role !== "admin" && m.workingDay && !m.onLeave && !(a && a.in); }
+function dayStrip(m){
+  if (!needsDayIn(m) || S.tab === "today") return "";
+  return '<div class="wrap"><div class="daystrip"><span>👋 <b>Good to see you, ' + esc(firstName(m.me.name)) + '!</b> You haven’t logged in for the day yet.</span><button class="btn sm" id="dsin">▶ Log in for the day</button></div></div>';
+}
+function dayIn(after){
+  api("/attendance/in", {method: "POST"}).then(function(a){
+    S.me.attendance = a;
+    toast(a.late && !a.lateOk ? "You’re logged in. You are late today – HR has been told." : "You’re logged in for the day ✓ Have a good one!");
+    (after || today)();
+  }).catch(fail);
+}
+// end the working day; before office closing time it asks first
 function endDay(after){
   var m = S.me, o = m.office || {};
-  if (o.outMin && istMin() < o.outMin && !confirm("It is before " + o.outTime + ". Leaving early without HR's permission is shown in red and HR is told.\n\nEnd your day now?")) return;
-  api("/attendance/out", {method: "POST"}).then(function(a){ toast(a.early && !a.earlyOk ? "Day ended – early, HR has been told" : "Day ended. See you tomorrow!"); m.attendance = a; (after || today)(); }).catch(fail);
+  if (o.outMin && istMin() < o.outMin && !confirm("It’s before " + o.outTime + ". Leaving early without HR’s permission is marked in red and HR is told.\n\nLog out for the day now?")) return;
+  api("/attendance/out", {method: "POST"}).then(function(a){ toast(a.early && !a.earlyOk ? "Logged out for the day – early, HR has been told" : "Logged out for the day. Thank you – see you tomorrow! 👋"); m.attendance = a; (after || today)(); }).catch(fail);
 }
 var V = function(){ return document.getElementById("view"); };
 function changePw(){
@@ -588,7 +614,7 @@ function rowsPage(box, uid, title, back){
   api("/sheet/rows" + (uid ? "?uid=" + uid : "")).then(function(d){
     var tabsN = {}; d.rows.forEach(function(r){ tabsN[r.tab] = 1; });
     box.innerHTML = (back ? '<button class="linkbtn" id="rback">← All people</button>' : "") + '<div class="hrtop"><div><h1 class="hrh">' + esc(title || "My sheet") + '</h1><p class="meta">' +
-      (!d.connected ? "The Google Sheet is not connected yet. HR connects it." : "Every row of the Google Sheet with " + (uid ? esc(d.user.name) + "’s" : "your") + " name in it – " + plural(d.rows.length, "row") + " in " + plural(Object.keys(tabsN).length, "tab") + (d.at ? ", read " + agoShort(d.at) : "") + ". Change a row here and it changes in the sheet; change it in the sheet and it shows here.") +
+      (!d.connected ? "The Google Sheet is not connected yet. HR connects it." : (uid ? "Every row of the Google Sheet with " + esc(d.user.name) + "’s name in it – " : "Other rows in the sheet with your name – ") + plural(d.rows.length, "row") + " in " + plural(Object.keys(tabsN).length, "tab") + (d.at ? ", read " + agoShort(d.at) : "") + ". Change a row here and it changes in the sheet; change it in the sheet and it shows here.") +
       (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet</a>' : "") + '</p></div><input id="rq" type="search" placeholder="Search your rows…" aria-label="Search rows" style="max-width:260px"></div>' +
       (d.rows.length || !d.connected ? "" : '<p class="hint">No rows have the name <b>' + esc(d.user.name) + "</b> yet. If the sheet writes it differently, " + (uid ? "set “Name in the sheet” under Employees." : "ask HR to set your “name in the sheet”.") + "</p>") +
       '<div id="rbody">' + rowsHtml(d.rows, "") + "</div>" +
@@ -614,12 +640,8 @@ function fileRows(list){
   }).join("") + "</ul>" : '<p class="meta">This folder is empty.</p>';
 }
 function myDrive(){
-  var mode = S.driveMode || "drive";
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">My drive</h1><p class="meta">Your Google Drive folders and files, always up to date. Open anything in one tap.</p></div>' +
-    '<div class="seg" role="tablist"><button data-dm="drive" aria-selected="' + (mode === "drive") + '">📁 Drive files</button><button data-dm="sheet" aria-selected="' + (mode === "sheet") + '">📄 My rows in the sheet</button></div></div><div id="dbody"></div>';
-  V().querySelectorAll("[data-dm]").forEach(function(b){ b.onclick = function(){ S.driveMode = b.dataset.dm; myDrive(); }; });
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">My drive</h1><p class="meta">Your Google Drive folders and files, always up to date. Open anything in one tap.</p></div></div><div id="dbody"></div>';
   var box = document.getElementById("dbody");
-  if (mode === "sheet") { rowsPage(box, null, "Your rows in the task sheet"); return; }
   box.innerHTML = '<p class="meta">Loading your Drive…</p>';
   api("/drive").then(function(d){
     var share = d.shareWith ? '<b id="saemail">' + esc(d.shareWith) + '</b> <button class="copy" id="cpsa">Copy</button>' : "the Govianu service account";
@@ -703,75 +725,74 @@ function sheetLine(el, withButton){
 function today(){
   refreshMe(todayDraw);
 }
+function dayOfMs(ms){ return new Date(ms).toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"}); }
 function todayDraw(){
   var m = S.me, myDept = m.dept !== "all" ? m.dept : (m.me.departments || [])[0] || "";
-  Promise.all([api("/tasks"), api("/dpr?date=" + m.today), myDept ? api("/dept/" + myDept).catch(function(){ return {projects: [], status: {}}; }) : Promise.resolve({projects: [], status: {}})]).then(function(r){
-    var att = m.attendance, tasks = r[0].tasks, dpr = r[1].dprs[0], dp = r[2], projects = dp.projects || [], o = m.office || {};
-    var open = tasks.filter(function(t){ return !t.doneAt; }), done = tasks.filter(function(t){ return t.doneAt; }).slice(0, 10);
-    var doneToday = tasks.filter(function(t){ return t.doneAt && new Date(t.doneAt).toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"}) === m.today; }).length;
-    // the chips under the greeting: login, DPR, tasks
+  Promise.all([api("/tasks"), api("/dpr?date=" + m.today), myDept ? api("/dept/" + myDept).catch(function(){ return {projects: []}; }) : Promise.resolve({projects: []})]).then(function(r){
+    var att = m.attendance, tasks = r[0].tasks, dpr = r[1].dprs[0], dp = r[2], o = m.office || {};
+    var real = (dp.projects || []).filter(function(p){ return statusOf(p).k !== "people"; });
+    var open = tasks.filter(function(t){ return !t.doneAt; }).sort(function(a, b){ return (a.createdAt || 0) - (b.createdAt || 0); });
+    var doneToday = tasks.filter(function(t){ return t.doneAt && dayOfMs(t.doneAt) === m.today; });
+    // the chips under the greeting: logged in, DPR, tasks
     var chips = [];
-    if (m.onLeave) chips.push('<span class="chip amber">🌴 On leave today</span>');
-    else if (!m.workingDay) chips.push('<span class="chip">☀️ Holiday – no office rules today</span>');
+    if (m.onLeave) chips.push('<span class="chip amber">🌴 You’re on leave today – enjoy!</span>');
+    else if (!m.workingDay) chips.push('<span class="chip">☀️ Holiday today – no office rules</span>');
     if (att && att.in) {
-      var lateBad = att.late && !att.lateOk;
-      chips.push('<span class="chip ' + (lateBad ? "red" : "green") + '">🕘 Logged in ' + time(att.in) + (att.late ? " · " + att.late + " min late" + (att.lateOk ? " (allowed)" : att.latePending ? " · permission asked" : "") : " · on time") + "</span>");
-      if (att.out) chips.push('<span class="chip ' + (att.early && !att.earlyOk ? "red" : "green") + '">🏁 Day ended ' + time(att.out) + (att.early ? " · " + att.early + " min early" + (att.earlyOk ? " (allowed)" : "") : "") + "</span>");
-    } else if (!m.onLeave && m.workingDay) chips.push('<span class="chip red">🕘 Not logged in today</span>');
-    chips.push('<span class="chip ' + (m.dprToday ? "green" : "") + '">📝 ' + (m.dprToday ? "DPR sent" + (dpr ? " " + time(dpr.at) : "") : "DPR not sent yet") + "</span>");
-    chips.push('<span class="chip ' + (m.tasksToday ? "green" : "") + '">✅ ' + (m.tasksToday ? doneToday + " done · " + open.length + " open" : "No priority task yet") + "</span>");
-    var act = att && att.in && !att.out ? '<button class="btn" id="endday">🏁 End my day</button>' : !att || !att.in ? (m.workingDay ? '<button class="btn" id="cin">Log in for today</button>' : "") : "";
+      chips.push('<span class="chip ' + (att.late && !att.lateOk ? "red" : "green") + '">🕘 Logged in at ' + time(att.in) + (att.late ? (att.lateOk ? " · late, allowed by HR" : " · late") : " · on time 👍") + "</span>");
+      if (att.out) chips.push('<span class="chip ' + (att.early && !att.earlyOk ? "red" : "green") + '">🏁 Logged out at ' + time(att.out) + (att.early ? (att.earlyOk ? " · early, allowed by HR" : " · early") : "") + "</span>");
+    } else if (!m.onLeave && m.workingDay) chips.push('<span class="chip red">🕘 Not logged in yet</span>');
+    chips.push('<span class="chip ' + (m.dprToday ? "green" : "") + '">📝 ' + (m.dprToday ? "DPR sent ✓" : "DPR not sent yet") + "</span>");
+    chips.push('<span class="chip ' + (m.tasksToday ? "green" : "") + '">✅ ' + (m.tasksToday ? doneToday.length + " done · " + open.length + " to do" : "No tasks for today yet") + "</span>");
+    var canDay = m.me.role !== "admin" && m.workingDay && !m.onLeave;
+    var act = !canDay ? "" : !att || !att.in ? '<button class="btn big" id="cin">▶ Log in for the day</button>' : !att.out ? '<button class="btn big ghost" id="endday">🏁 Log out for the day</button>' : '<span class="chip green">✓ Day done – see you tomorrow</span>';
     var warn = "";
-    if (att && att.late && !att.lateOk && !att.latePending) warn = '<div class="banner red">⚠️ You logged in ' + att.late + " minutes after " + esc(o.inTime) + ' without permission – HR has been told. <button class="btn sm" data-go-leave>Ask permission</button></div>';
-    else if (!m.dprToday && o.dprCheckAt && istMin() > (o.outMin || 1080) - 60 && m.workingDay && !m.onLeave) warn = '<div class="banner">📝 Don’t forget today’s DPR and priority tasks – you can send them any time until midnight. HR gets the list of who has not.</div>';
-    var st = dp.status || {}, order = ["ongoing", "finishing", "onboarding", "upcoming", "handover", "other", "completed"];
-    var real = projects.filter(function(p){ return statusOf(p).k !== "people"; });
-    var live = real.filter(function(p){ return statusOf(p).k !== "completed"; }).sort(function(a, b){ return lastDate(b).localeCompare(lastDate(a)); });
+    if (canDay && (!att || !att.in)) warn = '<div class="banner"><span>👋 Press <b>Log in for the day</b> when you start work. Office starts at ' + esc(o.startTime || "9:00 AM") + " – logging in by " + esc(o.inTime || "9:15 AM") + " is on time.</span></div>";
+    else if (att && att.late && !att.lateOk && !att.latePending) warn = '<div class="banner red"><span>⏰ You are late today. HR has been told. If there was a reason, let HR know.</span><button class="btn sm" data-go-leave>Ask permission</button></div>';
+    else if (att && att.late && att.latePending && !att.lateOk) warn = '<div class="banner">⏰ You are late today – your permission request is with HR.</div>';
+    else if (!m.dprToday && istMin() > (o.outMin || 1080) - 60 && m.workingDay && !m.onLeave) warn = '<div class="banner">📝 Almost done for the day? Don’t forget your DPR – you can send it any time until midnight.</div>';
     V().innerHTML =
-      '<section class="hero"><div class="hero-top"><div><p>' + new Date(m.today + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + "</p><h1>" + hello() + ", " + esc(firstName(m.me.name)) + " 👋</h1><p>" + esc(m.deptName === "All departments" ? "Govianu" : m.deptName) + " · office hours " + esc(o.inTime || "9:15 AM") + " – " + esc(o.outTime || "6:00 PM") + "</p></div><div>" + act + "</div></div>" +
+      '<section class="hero"><div class="hero-top"><div><p>' + new Date(m.today + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + "</p><h1>" + hello() + ", " + esc(firstName(m.me.name)) + " 👋</h1><p>" + esc(m.deptName === "All departments" ? "Govianu" : m.deptName) + " · office " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "</p></div><div>" + act + "</div></div>" +
         '<div class="chiprow">' + chips.join("") + "</div></section>" + warn +
-      (m.calls && m.calls.show ? '<div id="mycalls" style="margin-bottom:1rem"></div>' : "") +
       '<div class="grid g2">' +
-      '<div class="card"><h2><i class="ic amber">📝</i>Today’s report (DPR)</h2><p class="meta" style="margin-top:-.3rem">What you did today. Project lines go into that project’s history for the whole team.</p>' +
-        '<label for="ds">Summary of the day</label><textarea id="ds" placeholder="Calls made, visits, documents, follow-ups…">' + esc(dpr ? dpr.summary : "") + "</textarea>" +
-        '<div id="items"></div><button class="btn ghost sm" id="addi" type="button" style="margin-top:.5rem">+ Add a project update</button>' +
-        '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "📨 Send updated DPR" : "📨 Send DPR") + "</button> " + (dpr ? '<span class="pill ok">Sent ' + time(dpr.at) + "</span>" : "") + "</div>" +
-        '<p class="note">✉️ Sending emails it to <b>' + esc(o.dprTo || "support@govianu.com") + "</b> with a copy to <b>" + esc(o.dprCc || "maheshgovianu@gmail.com") + "</b>, in your name – replies come to " + esc(m.me.email) + ". It also goes into the DAILY REPORTS tab of the sheet.</p></div>" +
-      '<div class="card"><h2><i class="ic green">✅</i>My priority tasks <span class="meta" style="font-weight:500;font-family:Inter">' + open.length + " of " + m.maxTasks + ' open</span></h2><p class="meta" style="margin-top:-.3rem">Add at least one for today. Done by the time you set = ★★★★★.</p>' +
-        (open.map(taskRow).join("") || '<p class="empty">No open tasks. What are today’s priorities?</p>') +
-        (open.length < m.maxTasks ? '<form id="tf" class="row" style="margin-top:.6rem"><div style="flex:2 1 220px"><label for="tt">Task</label><input id="tt" required placeholder="e.g. Submit Khata papers for Parkview"></div><div><label for="tp">Project</label><select id="tp"><option value="">—</option>' + real.map(function(p){ return "<option>" + esc(tidy(p.name)) + "</option>"; }).join("") + '</select></div><div><label for="td">Complete by</label><input id="td" type="datetime-local" required></div><div style="flex:0"><button class="btn">Add</button></div></form>' : "") +
-        (done.length ? "<h3>Recently done</h3>" + done.map(taskRow).join("") : "") + "</div></div>" +
-      (myDept ? '<section class="card" style="margin-top:1rem"><h2><i class="ic blue">🏢</i>' + esc(dp.name || "Department") + " projects</h2>" +
-        (dp.showingAll ? '<p class="meta" style="margin-top:-.3rem">Your name is not on a project in the sheet yet, so here is the whole department.</p>' : "") +
-        '<div class="stchips">' + order.filter(function(k){ return st[k]; }).map(function(k){ return '<span class="stchip ' + k + '"><b>' + st[k] + "</b>" + esc(ST_LABEL[k]) + "</span>"; }).join("") + "</div>" +
-        (live.slice(0, 6).map(function(p){ var u = p.updates[0]; return '<button class="prow" data-proj="' + p.id + '"><b>' + esc(tidy(p.name)) + '</b> <span class="pill ' + statusOf(p).cls + '">' + esc(statusOf(p).label) + '</span><div class="meta">' + (u ? shortDate(u.date) + " · " + esc(u.text) : "No updates yet") + "</div></button>"; }).join("") || '<p class="meta">No ongoing projects in the sheet yet.</p>') +
-        '<div style="margin-top:.7rem"><button class="btn ghost sm" id="allp">See all ' + real.length + " projects →</button></div></section>" : "");
+      '<div class="card"><h2><i class="ic green">✅</i>Today’s priority tasks</h2><p class="meta" style="margin-top:-.3rem">What will you get done today? Write one per line and send. Tick each one when it’s done.</p>' +
+        (open.concat(doneToday).map(taskRow).join("") || "") +
+        (open.length < m.maxTasks ? '<label for="tt">' + (open.length || doneToday.length ? "Anything else today?" : "Your tasks for today") + '</label><textarea id="tt" rows="4" placeholder="Call the Parkview owner&#10;Send the JV papers to Legal&#10;Site visit at Kengeri"></textarea>' +
+          '<div style="margin-top:.7rem"><button class="btn" id="stt" type="button">📨 Send tasks</button></div>' : '<p class="meta" style="margin-top:.8rem">You have ' + m.maxTasks + " open tasks. Tick off the finished ones to add more.</p>") + "</div>" +
+      '<div class="card"><h2><i class="ic amber">📝</i>Today’s report (DPR)</h2><p class="meta" style="margin-top:-.3rem">Tell us how the day went – a few lines is enough. You can send it any time until midnight.</p>' +
+        '<label for="ds">What did you do today?</label><textarea id="ds" placeholder="Calls made, visits, documents, follow-ups…">' + esc(dpr ? dpr.summary : "") + "</textarea>" +
+        '<div id="items"></div><button class="btn ghost sm" id="addi" type="button" style="margin-top:.5rem">+ Add an update for a project</button>' +
+        '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "📨 Send updated DPR" : "📨 Send DPR") + "</button> " + (dpr ? '<span class="pill ok">Sent at ' + time(dpr.at) + "</span>" : "") + "</div>" +
+        '<p class="note">✉️ It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b> (copy to <b>" + esc(o.dprCc || "maheshgovianu@gmail.com") + "</b>) in your name, and into the DAILY REPORTS tab of the sheet. Your ticked tasks are added to it.</p></div></div>";
     var items = (dpr && dpr.items) || [];
-    function itemsHtml(){ document.getElementById("items").innerHTML = items.map(function(it, i){ return '<div class="row" style="margin-top:.4rem"><div><select data-ip="' + i + '"><option value="">Project…</option>' + real.map(function(p){ return '<option value="' + p.id + '"' + (p.id === it.projectId ? " selected" : "") + ">" + esc(tidy(p.name)) + "</option>"; }).join("") + '</select></div><div style="flex:2"><input data-it="' + i + '" value="' + esc(it.text) + '" placeholder="Update for this project"></div></div>'; }).join(""); }
+    function itemsHtml(){ document.getElementById("items").innerHTML = items.map(function(it, i){ return '<div class="row" style="margin-top:.4rem"><div><select data-ip="' + i + '"><option value="">Project…</option>' + real.map(function(p){ return '<option value="' + p.id + '"' + (p.id === it.projectId ? " selected" : "") + ">" + esc(tidy(p.name)) + "</option>"; }).join("") + '</select></div><div style="flex:2"><input data-it="' + i + '" value="' + esc(it.text) + '" placeholder="What happened on this project"></div></div>'; }).join(""); }
     itemsHtml();
     document.getElementById("addi").onclick = function(){ items.push({projectId: "", text: ""}); itemsHtml(); };
     document.getElementById("items").oninput = document.getElementById("items").onchange = function(e){ var i = e.target.dataset.ip || e.target.dataset.it; if (i == null) return; items[i][e.target.dataset.ip != null ? "projectId" : "text"] = e.target.value; };
-    document.getElementById("sdpr").onclick = function(){ var b = this; b.disabled = true; api("/dpr", {method: "POST", body: {summary: document.getElementById("ds").value, items: items, dept: myDept}}).then(function(){ toast("DPR sent to " + (o.dprTo || "support") + " ✉️"); today(); }).catch(function(e){ b.disabled = false; fail(e); }); };
+    document.getElementById("sdpr").onclick = function(){ var b = this; b.disabled = true; api("/dpr", {method: "POST", body: {summary: document.getElementById("ds").value, items: items, dept: myDept}}).then(function(){ toast("DPR sent ✉️ Thank you!"); today(); }).catch(function(e){ b.disabled = false; fail(e); }); };
     var ci = document.getElementById("cin"), ed = document.getElementById("endday");
-    if (ci) ci.onclick = function(){ api("/attendance/in", {method: "POST"}).then(function(){ toast("Logged in for today"); today(); }).catch(fail); };
+    if (ci) ci.onclick = function(){ dayIn(today); };
     if (ed) ed.onclick = function(){ endDay(today); };
     V().querySelectorAll("[data-go-leave]").forEach(function(b){ b.onclick = function(){ S.tab = "leave"; S.permKind = "late"; render(); }; });
-    var ap = document.getElementById("allp"); if (ap) ap.onclick = function(){ S.deptKey = myDept; S.tab = "dept"; render(); };
-    V().querySelectorAll("[data-proj]").forEach(function(b){ b.onclick = function(){ S.deptKey = myDept; S.openProj = b.dataset.proj; S.tab = "dept"; render(); }; });
-    var tf = document.getElementById("tf");
-    if (tf) { var d = new Date(); d.setHours(18, 0, 0, 0); document.getElementById("td").value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-      tf.onsubmit = function(e){ e.preventDefault(); api("/tasks", {method: "POST", body: {title: document.getElementById("tt").value, project: document.getElementById("tp").value, dueAt: new Date(document.getElementById("td").value).toISOString()}}).then(function(){ toast("Task added"); today(); }).catch(fail); }; }
+    var stt = document.getElementById("stt");
+    if (stt) stt.onclick = function(){
+      var v = document.getElementById("tt").value;
+      if (!v.trim()) { toast("Write at least one task first"); return; }
+      stt.disabled = true;
+      api("/tasks", {method: "POST", body: {title: v}}).then(function(r){ toast((r.tasks ? r.tasks.length + " tasks" : "Task") + " saved ✓ Tick them when they’re done."); today(); }).catch(function(e){ stt.disabled = false; fail(e); });
+    };
     wireTasks(today);
-    var mc = document.getElementById("mycalls"); if (mc) myCalls(mc);
   }).catch(fail);
 }
+// a priority task: tick when done – no times, no forms
 function taskRow(t){
-  return '<div class="task' + (t.doneAt ? " done" : "") + (t.overdue ? " over" : "") + '"><input type="checkbox" data-done="' + t.id + '"' + (t.doneAt ? " checked" : "") + ' aria-label="Done">' +
-    '<div><div class="tt"><b>' + esc(t.title) + "</b></div><div class=meta>" + (t.project ? esc(t.project) + " · " : "") + "by " + when(t.dueAt) + (t.doneAt ? " · done " + when(t.doneAt) : "") + (t.userName && S.me.manager ? " · " + esc(t.userName) : "") + "</div></div>" +
-    "<div>" + (t.doneAt ? stars(t.rating) : t.overdue ? '<span class="pill bad">Overdue</span>' : '<span class="pill">Open</span>') + (!t.doneAt || S.me.manager ? ' <button class="btn ghost sm" data-del="' + t.id + '" title="Remove">✕</button>' : "") + "</div></div>";
+  var from = dayOfMs(t.createdAt || t.dueAt), old = !t.doneAt && from !== S.me.today;
+  var note = t.doneAt ? "Done ✓ " + time(t.doneAt) + (dayOfMs(t.doneAt) !== S.me.today ? ", " + shortDate(dayOfMs(t.doneAt)) : "") : old ? "From " + shortDate(from) + " – still to do" : "For today";
+  return '<div class="task' + (t.doneAt ? " done" : "") + (old ? " over" : "") + '"><input type="checkbox" data-done="' + t.id + '"' + (t.doneAt ? " checked" : "") + ' aria-label="Done: ' + esc(t.title) + '">' +
+    '<div><div class="tt">' + esc(t.title) + '</div><div class="meta">' + note + (t.project ? " · " + esc(t.project) : "") + (t.userName && S.me.manager ? " · " + esc(t.userName) : "") + "</div></div>" +
+    "<div>" + (S.me.manager && t.doneAt ? stars(t.rating) : "") + (!t.doneAt || S.me.manager ? ' <button class="btn ghost sm" data-del="' + t.id + '" title="Remove" aria-label="Remove task">✕</button>' : "") + "</div></div>";
 }
 function wireTasks(again){
-  V().querySelectorAll("[data-done]").forEach(function(c){ c.onchange = function(){ api("/tasks/" + c.dataset.done, {method: "PATCH", body: {done: c.checked}}).then(function(t){ toast(t.doneAt ? "Done · rating " + t.rating + " of 5" : "Reopened"); again(); }).catch(fail); }; });
+  V().querySelectorAll("[data-done]").forEach(function(c){ c.onchange = function(){ api("/tasks/" + c.dataset.done, {method: "PATCH", body: {done: c.checked}}).then(function(t){ toast(t.doneAt ? "Nice – done ✓" : "Marked as not done"); again(); }).catch(fail); }; });
   V().querySelectorAll("[data-del]").forEach(function(b){ b.onclick = function(){ if (confirm("Remove this task?")) api("/tasks/" + b.dataset.del, {method: "DELETE"}).then(again).catch(fail); }; });
 }
 
@@ -810,52 +831,93 @@ function lastDate(p){ return (p.updates[0] && p.updates[0].date) || ""; }
 function owner(p){ var f = p.fields || {}; return f["Employee: Handled"] || f.Team || f["Assigned to"] || ""; }
 function shortDate(d){ return d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", {day: "2-digit", month: "short"}) + (d.slice(0, 4) !== String(new Date().getFullYear()) ? " " + d.slice(0, 4) : "") : ""; }
 
+// what the Department page offers: Sales people start with their own calls, leads and JVs
+function deptViews(d, key){
+  var emp = !S.me.manager;
+  var tabs = (d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).map(function(t){ return [t.tab, (/JV/i.test(t.tab) ? "🤝 " : /POTENTIAL/i.test(t.tab) ? "🎯 " : "📋 ") + t.label, t.total]; });
+  var proj = ["projects", "🏗️ " + (d.mine && d.mine.projects ? "My projects" : "Projects"), d.projects.filter(function(p){ return p.st.k !== "people"; }).length];
+  var v = emp && key === "sales" ? [["calls", "📞 My calls", ""]].concat(tabs, [proj]) : [proj].concat(tabs);
+  v.push(["tasks", emp ? "✅ My tasks" : "✅ Team tasks", ""]);
+  if (emp) v.push(["rows", "📄 More rows with my name", ""]);
+  return v;
+}
 function dept(){
-  var m = S.me, key = S.deptKey || (m.dept !== "all" ? m.dept : "sales");
+  var m = S.me, key = S.deptKey || (m.dept !== "all" ? m.dept : (m.me.departments || [])[0] || "sales");
   var choices = m.manager ? m.departments : m.departments.filter(function(d){ return d.key === m.dept || (m.me.departments || []).indexOf(d.key) > -1; });
+  var emp = !m.manager;
   api("/dept/" + key).then(function(d){
     d.projects.forEach(function(p){ p.st = statusOf(p); p.title = p.st.k === "people" ? tidy(p.name.replace(/^Tasks\s*[–-]\s*/, "")) : tidy(p.name); });
     S.dd = d;
-    var views = [["projects", "🏗️ Projects", d.projects.length]].concat((d.tables || []).filter(function(t){ return t.total; }).map(function(t){ return [t.tab, "📋 " + t.label, t.total]; }), key === "sales" ? [["calls", "📞 Calls", ""]] : []);
-    if (!views.some(function(v){ return v[0] === S.deptView; })) S.deptView = "projects";
-    var count = {}; d.projects.forEach(function(p){ count[p.st.k] = (count[p.st.k] || 0) + 1; });
-    if (S.deptF && S.deptF !== "all" && !count[S.deptF]) S.deptF = "all";
-    var week = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
-    var fresh = d.projects.filter(function(p){ return lastDate(p) >= week; }).length;
-    var chips = [{k: "all", label: "All", n: d.projects.length}].concat(STATUS.filter(function(s){ return count[s.k]; }).map(function(s){ return {k: s.k, label: s.label, n: count[s.k]}; }));
+    var views = deptViews(d, key);
+    if (!views.some(function(v){ return v[0] === S.deptView; })) S.deptView = views[0][0];
     V().innerHTML =
-      '<div class="dhead card"><div class="dtitle"><div><h2>' + esc(d.name) + '</h2><p class="meta">' + STATUS.filter(function(s){ return count[s.k] && s.k !== "people"; }).map(function(s){ return count[s.k] + " " + s.label.toLowerCase(); }).join(" · ") + " · " + fresh + " updated this week · team: " + (d.members.map(function(x){ return esc(x.name); }).join(", ") || "—") + "</p></div>" +
+      '<div class="dhead card"><div class="dtitle"><div><h2>' + esc(d.name) + (emp ? " – your work" : "") + '</h2><p class="meta">' +
+        (emp ? (key === "sales" ? "Your calls, your leads and potentials, your JVs, projects and tasks – only the ones with your name." : "Your department’s projects, trackers and your tasks, all in one place.") + " Pick what you want to see."
+          : "Team: " + (d.members.map(function(x){ return esc(x.name); }).join(", ") || "nobody yet")) + "</p></div>" +
         (choices.length > 1 ? '<div class="dsel"><label for="dk">Department</label><select id="dk">' + choices.map(function(c){ return '<option value="' + c.key + '"' + (c.key === key ? " selected" : "") + ">" + esc(c.name) + "</option>"; }).join("") + "</select></div>" : "") + "</div>" +
-        (d.mine ? '<div class="mystats"><div><span class="meta">Your projects</span><b>' + d.mine.projects + '</b></div><div><span class="meta">New potentials</span><b>' + d.mine.potentials + '</b></div><div><span class="meta">Site visits</span><b>' + d.mine.visits + '</b></div><div><span class="meta">Meetings</span><b>' + d.mine.meetings + "</b></div></div>" : "") +
-        (d.own && !d.mine ? byPersonHtml(d) : "") +
-        (d.showingAll ? '<p class="hint"><b>Your name is not on a project in the sheet yet</b>, so you see the whole department – ongoing, finishing and completed. Once HR puts your name under “Employee: Handled”, only your projects show here.</p>'
-          : d.mine ? '<p class="hint"><b>Only your work is shown here</b> – the projects with your name under “Employee: Handled” in the sales sheet.' + (d.mine.projects ? " Tap a card to read its whole history; your DPR adds new updates." : " None have your name yet: ask HR to assign you projects, or to set your “name in the sheet” if it is written differently.") + "</p>"
-          : '<p class="hint"><b>New here?</b> Start with the ongoing projects and tap a card to read its whole history. Your DPR on “My day” adds new updates here for the team.</p>') +
-        (views.length > 1 ? '<p class="meta" style="margin:.9rem 0 .4rem">From the sheet: ' + esc((d.projectTabs || []).join(", ")) + (d.tables && d.tables.length ? " and " + d.tables.length + " more tab" + (d.tables.length === 1 ? "" : "s") : "") + '</p><div class="dviews" role="tablist">' + views.map(function(v){ return '<button role="tab" data-view="' + esc(v[0]) + '" aria-selected="' + (S.deptView === v[0]) + '">' + esc(v[1]) + (v[2] !== "" ? " <span>" + v[2] + "</span>" : "") + "</button>"; }).join("") + "</div>" : "") +
-        '<div class="dtools"><div class="chips" role="tablist">' + chips.map(function(c){ return '<button role="tab" data-f="' + c.k + '" aria-selected="' + ((S.deptF || "all") === c.k) + '">' + esc(c.label) + " <span>" + c.n + "</span></button>"; }).join("") + "</div>" +
-        '<div class="dsearch"><input id="dq" type="search" aria-label="Search projects" value="' + esc(S.q || "") + '" placeholder="Search projects and updates…"><select id="ds" aria-label="Sort"><option value="recent">Latest activity</option><option value="name">Name A–Z</option><option value="rev">Revenue</option></select></div></div></div>' +
-      '<div class="board"><div id="pb"></div><aside>' + activityHtml(d) + driveHtml(d) + "</aside></div><div id=\"tv\"></div>" +
-      '<dialog id="pd" class="pd" aria-label="Project details"></dialog>';
-    document.getElementById("ds").value = S.deptSort || "recent";
-    board();
-    if (S.deptView !== "projects"){ V().querySelector(".dtools").style.display = "none"; V().querySelector(".board").style.display = "none"; tableView(key, S.deptView); }
+        '<div class="dviews" role="tablist" style="margin:.9rem 0 0">' + views.map(function(v){ return '<button role="tab" data-view="' + esc(v[0]) + '" aria-selected="' + (S.deptView === v[0]) + '">' + esc(v[1]) + (v[2] !== "" ? " <span>" + v[2] + "</span>" : "") + "</button>"; }).join("") + "</div></div>" +
+      '<div id="dv" style="margin-top:1rem"></div><dialog id="pd" class="pd" aria-label="Project details"></dialog>';
+    var dk = document.getElementById("dk"); if (dk) dk.onchange = function(){ S.deptKey = dk.value; S.deptF = "all"; S.deptWho = ""; S.deptView = ""; dept(); };
     V().querySelectorAll("[data-view]").forEach(function(b){ b.onclick = function(){ S.deptView = b.dataset.view; S.tvQ = ""; dept(); }; });
-    if (S.openProj) { var op = S.openProj; S.openProj = ""; openProject(op); }
-    var dk = document.getElementById("dk"); if (dk) dk.onchange = function(){ S.deptKey = dk.value; S.deptF = "all"; S.deptWho = ""; dept(); };
-    var t, dq = document.getElementById("dq"); dq.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ S.q = dq.value; board(); }, 200); };
-    document.getElementById("ds").onchange = function(e){ S.deptSort = e.target.value; board(); };
-    V().querySelectorAll("[data-f]").forEach(function(b){ b.onclick = function(){ S.deptF = b.dataset.f; V().querySelectorAll("[data-f]").forEach(function(x){ x.setAttribute("aria-selected", x === b); }); board(); }; });
-    V().onclick = function(e){ var w = e.target.closest("[data-who]"); if (w){ S.deptWho = S.deptWho === w.dataset.who ? "" : w.dataset.who; dept(); return; } var c = e.target.closest("[data-p]"); if (c) openProject(c.dataset.p); var more = e.target.closest("[data-more]"); if (more){ S.deptF = more.dataset.more; V().querySelectorAll("[data-f]").forEach(function(x){ x.setAttribute("aria-selected", x.dataset.f === S.deptF); }); board(); window.scrollTo({top: 0, behavior: "smooth"}); } };
+    var box = document.getElementById("dv"), v = S.deptView;
+    if (v === "projects") deptProjects(box, d);
+    else if (v === "calls") deptCalls(box);
+    else if (v === "tasks") deptTasks(box, key);
+    else if (v === "rows") rowsPage(box, null, "More rows with your name");
+    else tableView(box, key, v);
+    if (S.openProj) { var op = S.openProj; S.openProj = ""; if (v !== "projects") { S.deptView = "projects"; S.openProj = op; dept(); return; } openProject(op); }
   }).catch(fail);
 }
-// one of the department's other sheet tabs, as it is in the sheet (searchable)
-function tableView(key, tab){
-  var box = document.getElementById("tv");
-  if (tab === "calls"){ box.innerHTML = callsSoonHtml(); return; }
+function deptCalls(box){
+  var m = S.me;
+  box.innerHTML = (m.calls.linked ? "" : callsSoonHtml()) + (m.calls.show || !m.me.phone ? '<div id="mycalls"' + (m.calls.linked ? "" : ' style="margin-top:1rem"') + "></div>" : "");
+  var mc = document.getElementById("mycalls"); if (mc) myCalls(mc);
+}
+function deptTasks(box, key){
+  var m = S.me;
+  box.innerHTML = '<div class="card"><p class="meta">Loading…</p></div>';
+  api(m.manager ? "/tasks?all=1" : "/tasks").then(function(r){
+    var list = r.tasks.filter(function(t){ return !m.manager || t.dept === key; });
+    var open = list.filter(function(t){ return !t.doneAt; }), done = list.filter(function(t){ return t.doneAt; }).sort(function(a, b){ return b.doneAt - a.doneAt; }).slice(0, 30);
+    box.innerHTML = '<div class="grid g2"><div class="card"><h2>Still to do <span class="meta">' + open.length + "</span></h2>" +
+      (open.map(taskRow).join("") || '<p class="empty">' + (m.manager ? "No open tasks in this department." : "Nothing pending – well done! 🎉") + "</p>") +
+      (m.manager ? "" : '<button class="btn ghost sm" id="gotd" style="margin-top:.8rem">✍️ Write today’s tasks on My day</button>') + "</div>" +
+      '<div class="card"><h2>Done <span class="meta">' + done.length + "</span></h2>" + (done.map(taskRow).join("") || '<p class="empty">Nothing ticked off yet.</p>') + "</div></div>";
+    var g = document.getElementById("gotd"); if (g) g.onclick = function(){ S.tab = "today"; render(); };
+    wireTasks(function(){ deptTasks(box, key); });
+  }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
+}
+function deptProjects(box, d){
+  var count = {}; d.projects.forEach(function(p){ count[p.st.k] = (count[p.st.k] || 0) + 1; });
+  if (S.deptF && S.deptF !== "all" && !count[S.deptF]) S.deptF = "all";
+  var week = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  var fresh = d.projects.filter(function(p){ return lastDate(p) >= week; }).length;
+  var chips = [{k: "all", label: "All", n: d.projects.length}].concat(STATUS.filter(function(s){ return count[s.k]; }).map(function(s){ return {k: s.k, label: s.label, n: count[s.k]}; }));
+  box.innerHTML = '<div class="card" style="margin-bottom:1rem">' +
+      '<p class="meta" style="margin:0">' + (d.projects.length ? STATUS.filter(function(s){ return count[s.k] && s.k !== "people"; }).map(function(s){ return count[s.k] + " " + s.label.toLowerCase(); }).concat([fresh + " updated this week"]).join(" · ") : "No projects from the sheet for this department yet.") + "</p>" +
+      (d.mine ? '<div class="mystats"><div><span class="meta">Your projects</span><b>' + d.mine.projects + '</b></div><div><span class="meta">New potentials</span><b>' + d.mine.potentials + '</b></div><div><span class="meta">Site visits</span><b>' + d.mine.visits + '</b></div><div><span class="meta">Meetings</span><b>' + d.mine.meetings + "</b></div></div>" : "") +
+      (d.own && !d.mine ? byPersonHtml(d) : "") +
+      (d.showingAll ? '<p class="hint">Your name isn’t on a project in the sheet yet, so you’re seeing the whole department. Once HR puts your name under “Employee: Handled”, this shows just your projects.</p>'
+        : d.mine ? '<p class="hint"><b>These are your projects</b> – the ones with your name in the sheet. Tap one to read its whole story; your DPR adds new updates.</p>'
+        : '<p class="hint"><b>New here?</b> Start with the ongoing projects – tap any card to read its story from day one. Your DPR adds new updates for the team.</p>') +
+      '<div class="dtools" style="margin-top:.9rem"><div class="chips" role="tablist">' + chips.map(function(c){ return '<button role="tab" data-f="' + c.k + '" aria-selected="' + ((S.deptF || "all") === c.k) + '">' + esc(c.label) + " <span>" + c.n + "</span></button>"; }).join("") + "</div>" +
+      '<div class="dsearch"><input id="dq" type="search" aria-label="Search projects" value="' + esc(S.q || "") + '" placeholder="Search projects and updates…"><select id="dso" aria-label="Sort"><option value="recent">Latest activity</option><option value="name">Name A–Z</option><option value="rev">Revenue</option></select></div></div></div>' +
+    '<div class="board"><div id="pb"></div><aside>' + activityHtml(d) + driveHtml(d) + "</aside></div>";
+  document.getElementById("dso").value = S.deptSort || "recent";
+  board();
+  var t, dq = document.getElementById("dq"); dq.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ S.q = dq.value; board(); }, 200); };
+  document.getElementById("dso").onchange = function(e){ S.deptSort = e.target.value; board(); };
+  box.querySelectorAll("[data-f]").forEach(function(b){ b.onclick = function(){ S.deptF = b.dataset.f; box.querySelectorAll("[data-f]").forEach(function(x){ x.setAttribute("aria-selected", x === b); }); board(); }; });
+  box.onclick = function(e){ var w = e.target.closest("[data-who]"); if (w){ S.deptWho = S.deptWho === w.dataset.who ? "" : w.dataset.who; dept(); return; } var c = e.target.closest("[data-p]"); if (c) openProject(c.dataset.p); var more = e.target.closest("[data-more]"); if (more){ S.deptF = more.dataset.more; box.querySelectorAll("[data-f]").forEach(function(x){ x.setAttribute("aria-selected", x.dataset.f === S.deptF); }); board(); window.scrollTo({top: 0, behavior: "smooth"}); } };
+}
+// one of the department's other sheet tabs (leads, JVs, trackers), searchable; Sales people get only their rows
+function tableView(box, key, tab){
   box.innerHTML = '<div class="card"><p class="meta">Loading…</p></div>';
   api("/dept/" + key + "/table?tab=" + encodeURIComponent(tab)).then(function(t){
     S.tv = t; S.tvN = 100;
-    box.innerHTML = '<div class="card"><div class="sechead"><div><h2>' + esc(t.label) + '</h2><p class="meta">' + t.total + " rows from the “" + esc(t.tab) + "” tab · imported " + when(t.at) + (t.total > t.rows.length ? " · first " + t.rows.length + " shown" : "") + ' · tap a row to read it in full</p></div><input id="tq" type="search" aria-label="Search this tab" placeholder="Search this tab…" value="' + esc(S.tvQ || "") + '" style="max-width:260px"></div><div id="tbody"></div></div>';
+    box.innerHTML = '<div class="card"><div class="sechead"><div><h2>' + esc(t.label) + '</h2><p class="meta">' + (t.mineOnly ? "Only the rows with your name – " : "") + plural(t.total, "row") + " from the “" + esc(t.tab) + "” tab of the sheet · updated " + agoShort(t.at) + (t.total > t.rows.length ? " · first " + t.rows.length + " shown" : "") + (t.total ? " · tap a row to read all of it" : "") + "</p></div>" +
+      (t.total ? '<input id="tq" type="search" aria-label="Search this tab" placeholder="Search…" value="' + esc(S.tvQ || "") + '" style="max-width:260px">' : "") + '</div><div id="tbody"></div></div>';
+    if (!t.total) { document.getElementById("tbody").innerHTML = '<p class="empty">' + (t.mineOnly ? "Nothing with your name here yet. When your name is on a row in the “" + esc(t.tab) + "” tab (for example as the lead owner), it shows up here by itself." : "This tab is empty in the sheet.") + "</p>"; return; }
     tableDraw();
     var tm; document.getElementById("tq").oninput = function(e){ clearTimeout(tm); tm = setTimeout(function(){ S.tvQ = e.target.value; S.tvN = 100; tableDraw(); }, 200); };
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
@@ -893,7 +955,7 @@ function projCard(p){
   return '<button class="pc st-' + p.st.k + '" data-p="' + p.id + '"><span class="pc-top"><span class="pill ' + p.st.cls + '">' + esc(p.st.label) + "</span>" + (p.revenue ? '<span class="rev">₹' + esc(p.revenue) + " Cr</span>" : "") + "</span>" +
     '<b class="pc-name">' + esc(p.title) + "</b>" + (det ? '<span class="pc-det">' + esc(det) + "</span>" : "") +
     (u ? '<span class="pc-last"><span class="meta">' + shortDate(u.date) + (u.source === "dpr" ? " · " + esc(u.by) : "") + "</span>" + esc(u.text) + "</span>" : '<span class="pc-last none">No updates yet</span>') +
-    '<span class="pc-foot">' + p.updates.length + " update" + (p.updates.length === 1 ? "" : "s") + (who ? " · " + esc(who) : "") + (p.tabs && p.tabs.length > 1 ? " · " + p.tabs.length + " tabs" : "") + (p.fields && (p.fields["Drive folder"] || p.fields["Claude chat"]) ? " · links" : "") + (p.pin ? " · map pin" : "") + "</span></button>";
+    '<span class="pc-foot">' + (p.deptName ? esc(p.deptName) + " · " : "") + (p.count || p.updates.length) + " update" + ((p.count || p.updates.length) === 1 ? "" : "s") + (who ? " · " + esc(who) : "") + (p.tabs && p.tabs.length > 1 ? " · " + p.tabs.length + " tabs" : "") + (p.fields && (p.fields["Drive folder"] || p.fields["Claude chat"]) ? " · links" : "") + (p.pin ? " · map pin" : "") + "</span></button>";
 }
 function personCard(p){
   var pend = p.updates.filter(function(u){ return /pending|in process|ongoing/i.test(u.text); }).length, u = p.updates[0];
@@ -913,10 +975,10 @@ function openProject(id){
   var months = {}, order = [];
   p.updates.forEach(function(u){ var k = (u.date || "").slice(0, 7) || "—"; if (!months[k]){ months[k] = []; order.push(k); } months[k].push(u); });
   var dlg = document.getElementById("pd");
-  dlg.innerHTML = '<div class="pd-head"><div><span class="pill ' + p.st.cls + '">' + esc(p.st.label) + "</span><h2>" + esc(p.title) + '</h2></div><button class="btn ghost sm" id="pdx" aria-label="Close">✕</button></div>' +
+  dlg.innerHTML = '<div class="pd-head"><div><span class="pill ' + p.st.cls + '">' + esc(p.st.label) + "</span>" + (p.deptName ? ' <span class="pill">' + esc(p.deptName) + "</span>" : "") + "<h2>" + esc(p.title) + '</h2></div><button class="btn ghost sm" id="pdx" aria-label="Close">✕</button></div>' +
     (p.details ? '<p class="pd-det">' + esc(p.details) + "</p>" : "") +
     (facts.length ? '<dl class="facts">' + facts.map(function(f){ return "<dt>" + f[0] + "</dt><dd>" + f[1] + "</dd>"; }).join("") + "</dl>" : "") +
-    "<h3>History · " + p.updates.length + " update" + (p.updates.length === 1 ? "" : "s") + "</h3>" +
+    "<h3>History · " + (p.count || p.updates.length) + " update" + ((p.count || p.updates.length) === 1 ? "" : "s") + (p.count > p.updates.length ? ' <span class="meta">(latest ' + p.updates.length + " shown)</span>" : "") + "</h3>" + (p.deptName ? '<p class="meta" style="margin:-.4rem 0 .6rem">' + esc(p.deptName) + "</p>" : "") +
     (order.map(function(k){ return '<p class="month">' + (k === "—" ? "No date" : new Date(k + "-01T00:00:00").toLocaleDateString("en-IN", {month: "long", year: "numeric"})) + "</p>" + months[k].map(function(u){ return '<div class="upd' + (u.source === "dpr" ? " dpr" : "") + '"><span class="meta">' + dmy(u.date) + " · " + esc(u.by) + (u.tab ? " · " + esc(u.tab) : "") + "</span><br>" + esc(u.text) + "</div>"; }).join(""); }).join("") || '<p class="meta">No updates yet. Add one through your DPR on “My day”.</p>');
   document.getElementById("pdx").onclick = function(){ dlg.close(); };
   dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
@@ -931,6 +993,68 @@ function driveHtml(d){
     (v.sheet ? '<a class="btn ghost" href="' + esc(v.sheet) + '" target="_blank" rel="noopener">Task sheet' + (v.tab ? " · " + esc(v.tab) : "") + "</a>" : "") +
     (v.all ? '<a class="btn ghost" href="' + esc(v.all.url) + '" target="_blank" rel="noopener">All departments</a>' : "") + "</div>" + files +
     '<p class="meta" style="margin:.6rem 0 0">Opens in Google Drive – sign in with the department Google account.</p></div>';
+}
+
+/* ───────── Projects: every project of every department, upcoming → ongoing → completed ───────── */
+var AP_GROUPS = [["all", "All"], ["upcoming", "🔜 Upcoming"], ["live", "🚧 Ongoing"], ["completed", "✅ Completed"]];
+function apGroup(p){ return p.st.k === "upcoming" || p.st.k === "completed" ? p.st.k : "live"; }
+function allProjects(){
+  V().innerHTML = '<p class="meta">Gathering every project…</p>';
+  api("/projects").then(function(r){
+    r.projects.forEach(function(p){ p.st = statusOf(p); p.title = tidy(p.name); });
+    S.ap = r; apDraw();
+  }).catch(fail);
+}
+function apDraw(){
+  var r = S.ap, g = S.apG || "all", dk = S.apD || "", q = (S.apQ || "").toLowerCase();
+  var inDept = r.projects.filter(function(p){ return !dk || p.dept === dk; });
+  var n = {all: inDept.length, upcoming: 0, live: 0, completed: 0}; inDept.forEach(function(p){ n[apGroup(p)]++; });
+  var depts = []; r.projects.forEach(function(p){ if (!depts.some(function(x){ return x[0] === p.dept; })) depts.push([p.dept, p.deptName]); });
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">All projects</h1><p class="meta">Every Govianu project, from every department’s sheet – what’s coming up, what’s running and what’s done. Tap any project to read its story.</p></div></div>' +
+    '<div class="aptiles">' + AP_GROUPS.map(function(x){ return '<button data-g="' + x[0] + '" aria-pressed="' + (g === x[0]) + '"><span>' + x[1] + "</span><b>" + n[x[0]] + "</b></button>"; }).join("") + "</div>" +
+    '<div class="card" style="margin:1rem 0"><div class="dsearch"><input id="apq" type="search" aria-label="Search projects" placeholder="Search a project, place or person…" value="' + esc(S.apQ || "") + '"><select id="apd" aria-label="Department"><option value="">All departments</option>' + depts.map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === dk ? " selected" : "") + ">" + esc(x[1]) + "</option>"; }).join("") + "</select></div></div>" +
+    '<div id="apb"></div><dialog id="pd" class="pd" aria-label="Project details"></dialog>';
+  S.dd = {projects: r.projects};
+  apBoard();
+  V().querySelectorAll("[data-g]").forEach(function(b){ b.onclick = function(){ S.apG = b.dataset.g; S.apAll = ""; apDraw(); }; });
+  document.getElementById("apd").onchange = function(e){ S.apD = e.target.value; apDraw(); };
+  var t, q2 = document.getElementById("apq"); q2.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ S.apQ = q2.value; apBoard(); }, 200); };
+  document.getElementById("apb").onclick = function(e){ var c = e.target.closest("[data-p]"); if (c) openProject(c.dataset.p); var m = e.target.closest("[data-apall]"); if (m) { S.apAll = m.dataset.apall; apBoard(); } };
+}
+function apBoard(){
+  var r = S.ap, g = S.apG || "all", dk = S.apD || "", q = (S.apQ || "").toLowerCase();
+  var list = r.projects.filter(function(p){ return (!dk || p.dept === dk) && (g === "all" || apGroup(p) === g) && (!q || (p.name + " " + p.details + " " + p.who + " " + p.deptName + " " + p.updates.map(function(u){ return u.text; }).join(" ")).toLowerCase().indexOf(q) > -1); });
+  list.sort(function(a, b){ return lastDate(b).localeCompare(lastDate(a)) || a.title.localeCompare(b.title); });
+  var html = STATUS.map(function(s){
+    var grp = list.filter(function(p){ return p.st.k === s.k; });
+    if (!grp.length) return "";
+    var cut = !q && S.apAll !== s.k && grp.length > 9;
+    return '<section class="pgroup"><h3>' + esc(s.label) + ' <span class="meta">' + grp.length + '</span></h3><div class="pgrid">' + (cut ? grp.slice(0, 9) : grp).map(projCard).join("") + "</div>" +
+      (cut ? '<button class="btn ghost sm" data-apall="' + s.k + '">Show all ' + grp.length + " " + esc(s.label.toLowerCase()) + "</button>" : "") + "</section>";
+  }).join("");
+  document.getElementById("apb").innerHTML = html || '<p class="empty card">' + (r.projects.length ? "No project matches" + (q ? " “" + esc(S.apQ) + "”" : "") + "." : "No projects yet – they come from the department tabs of the Google Sheet.") + "</p>";
+}
+
+/* ───────── How it works: a short video and the day, step by step ───────── */
+function helpPage(){
+  var mgr = S.me.manager, o = S.me.office || {};
+  var step = function(ic, t, d){ return '<div class="hstep"><span class="hic">' + ic + "</span><div><b>" + t + "</b><p>" + d + "</p></div></div>"; };
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">How the dashboard works</h1><p class="meta">A two-minute tour. Watch it once – the steps below are your cheat-sheet.</p></div></div>' +
+    '<div class="card vidcard"><video controls preload="metadata" playsinline src="how-it-works.mp4"></video></div>' +
+    '<div class="grid g2" style="margin-top:1rem"><section class="card"><h2>Your day, in six steps</h2>' +
+      step("▶️", "Log in for the day", "When you start work, press <b>Log in for the day</b> on My day. Office is " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "; up to " + esc(o.inTime || "9:15 AM") + " is on time, after that you are late and HR is told.") +
+      step("✅", "Write today’s priority tasks", "On My day, write what you’ll get done – one per line – and press <b>Send tasks</b>. Tick each one when it’s done.") +
+      step("💼", "Do your work from Department", "Your calls, leads and potentials, JVs, projects and tasks are all there. Sales people see only their own rows.") +
+      step("🏗️", "Look up any project", "The Projects tab has every Govianu project – upcoming, ongoing and completed – with its full history.") +
+      step("📝", "Send your DPR", "Before midnight, write how the day went and press <b>Send DPR</b>. It is emailed and saved in the sheet.") +
+      step("🏁", "Log out for the day", "When you finish, press <b>Log out for the day</b>. Leaving before " + esc(o.outTime || "6:00 PM") + " without HR’s permission is marked early.") +
+    '</section><section class="card"><h2>Good to know</h2>' +
+      step("🌴", "Leave, late or early?", "Ask under <b>Leave & permission</b>. Once HR approves, it’s no longer marked red.") +
+      step("📁", "My drive", "Share your work folder once and its files show up here, always up to date.") +
+      step("🔑", "Forgot your password?", "On the sign-in page tap <b>Forgot password</b> – a code comes to your own email.") +
+      step("📱", "On your phone", "Open hub.govianu.com/crm in your browser and add it to your home screen.") +
+      (mgr ? step("📊", "For HR", "Overview shows who is in, late or missing a DPR. Approvals has leave and late/early requests. DPR & tasks and Attendance have the full records; Sales calls shows the team’s calls.") : "") +
+    "</section></div>";
 }
 
 /* ───────── leave and comp-off ───────── */
@@ -962,7 +1086,7 @@ function calendar(month, rows, leaves){
     var ds = month + "-" + String(d).padStart(2, "0"), a = rows.find(function(r){ return r.date === ds; }), l = leaves.find(function(x){ return x.from <= ds && x.to >= ds; });
     var past = ds < S.me.today, sun = new Date(ds).getDay() === 0;
     var red = a && a.in && ((a.late && !a.lateOk) || (a.early && !a.earlyOk));
-    out += '<div class="' + (a && a.in ? (red ? "p r" : "p") : l ? "l" : past && !sun ? "a" : "") + '"><b>' + d + "</b><br>" + (a && a.in ? time(a.in) + "–" + time(a.out) + (red ? "<br>" + (a.late && !a.lateOk ? a.late + " min late" : "") + (a.early && !a.earlyOk ? " " + a.early + " min early" : "") : "") : l ? esc(l.type) + " leave" : past && !sun ? "absent" : "") + "</div>";
+    out += '<div class="' + (a && a.in ? (red ? "p r" : "p") : l ? "l" : past && !sun ? "a" : "") + '"><b>' + d + "</b><br>" + (a && a.in ? time(a.in) + "–" + time(a.out) + (red ? "<br>" + (a.late && !a.lateOk ? "late" : "") + (a.early && !a.earlyOk ? " early" : "") : "") : l ? esc(l.type) + " leave" : past && !sun ? "absent" : "") + "</div>";
   }
   return '<div class="cal">' + out + "</div>";
 }
