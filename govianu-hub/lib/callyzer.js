@@ -42,7 +42,7 @@ function toCall(x, emp) {
     status: out ? (dur > 0 ? 'bridged' : 'no-answer') : missed ? 'missed' : 'bridged',
     talk: missed ? 0 : dur, startedAt: at, createdAt: at,
     legs: [{ type: 'agent', phone: empPhone, result: missed ? 'missed' : 'answered' }],
-    empName: e.emp_name || '', empPhone, clientName: x.client_name || '', note: x.note || '', crmStatus: x.crm_status || '',
+    empName: e.emp_name || '', empPhone, clientName: /^unknown$/i.test(String(x.client_name || '').trim()) ? '' : x.client_name || '', note: x.note || '', crmStatus: x.crm_status || '',
     recordingUrl: /^https?:\/\//.test(String(x.call_recording_url || '')) ? x.call_recording_url : '', callType: x.call_type || '',
   };
 }
@@ -81,12 +81,16 @@ async function pull() {
   if (busy) return { ok: false, error: 'A sync is already running' };
   busy = true;
   const to = Math.floor(Date.now() / 1000), from = st.lastSync ? Math.floor(st.lastSync / 1000) - 1800 : to - 7 * 86400;
+  // once an hour: re-read the last 36 hours by call time, so recordings and notes that reach Callyzer after the call
+  // (the phone uploads them later) are picked up too
+  const recheck = st.lastSync && Date.now() - (st.lastRecheck || 0) > 3600_000;
+  const range = recheck ? { call_from: to - 36 * 3600, call_to: to } : { synced_from: from, synced_to: to };
   let page = 1, added = 0, total = 0, tries = 0;
   try {
     for (;;) {
       const r = await fetch(BASE() + '/call-log/history', {
         method: 'POST', headers: { Authorization: 'Bearer ' + token(), 'content-type': 'application/json' },
-        body: JSON.stringify({ synced_from: from, synced_to: to, call_method: 'PhoneCall', call_mode: 'Voice', page_no: page, page_size: PAGE }),
+        body: JSON.stringify({ ...range, call_method: 'PhoneCall', call_mode: 'Voice', page_no: page, page_size: PAGE }),
       });
       if (r.status === 429 && tries++ < 5) { await sleep(5000); continue; }
       const j = await r.json().catch(() => ({}));
@@ -97,7 +101,7 @@ async function pull() {
       if (!list.length || page * PAGE >= total || page >= 300) break;
       page++; await sleep(2100); // one request per two seconds
     }
-    Object.assign(st, { lastSync: to * 1000, lastOk: Date.now(), error: '' }); save();
+    Object.assign(st, recheck ? { lastRecheck: Date.now(), lastOk: Date.now(), error: '' } : { lastSync: to * 1000, lastOk: Date.now(), error: '' }); save();
     if (added) console.log(`[callyzer] ${added} new calls`);
     return { ok: true, added, total };
   } catch (e) {
