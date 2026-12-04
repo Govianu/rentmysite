@@ -51,7 +51,7 @@ const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
 
 // ───────── store ─────────
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {}, expected: [], permissions: [], notices: {} });
+const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {}, expected: [], permissions: [], notices: {}, outings: [] });
 let db;
 try { db = { ...empty(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { db = empty(); }
 let timer;
@@ -393,7 +393,34 @@ function parseSummary(raw, tab) {
   });
   return { tab, at: now(), cols: cols.filter((c) => c.role === 'work').map(({ i, label, head: h, dept }) => ({ i, label, head: h, dept, deptName: DEPT[dept]?.name || '' })), sections, projects };
 }
-// the department project card with the same name (for its day-by-day history): "G.PALANI" = "Govianu Palani"
+// ───────── Tasks from the sheet: every task-log tab (DATE | ASSIGN BY | ASSIGNED TO | … | TASK ID | TASK NAME/SUMMARY |
+// DETAILS | PRESENT STATUS | NEXT STEP …). Each person sees the rows assigned to them in their department; HR / admin see all.
+function sheetTasks(dept, tab, raw) {
+  // the header row is the one naming ASSIGN… and TASK… (some tabs have a number or links above it)
+  const clean = (raw || []).map((r) => (r || []).map((c) => String(c ?? '').replace(/\s+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1')));
+  const hi = clean.slice(0, 10).findIndex((r) => r.some((c) => /ASSIGN|REQUESTED/i.test(c)) && r.some((c) => /TASK/i.test(c)));
+  const t = hi > -1 ? { head: clean[hi], rows: clean.slice(hi + 1).filter((r) => r.some(Boolean)) } : parseTable(raw), H = t.head;
+  const col = (re) => H.findIndex((h) => re.test(h));
+  const c = { by: col(/ASSIGN\s*BY/i), to: col(/ASSIGNED\s*TO|REQUESTED\s*TO|ASSIGNED$/i), id: col(/TASK\s*ID/i), title: col(/TASK\s*(NAME|SUMMARY)/i), details: col(/TASK\s*DETAIL/i), proj: col(/PROJECT|PARTIES/i),
+    status: col(/PRESENT|STATUS|STAGE/i), next: col(/NEXT/i), timeline: col(/TIMELINE/i), rating: col(/RATING/i), contact: col(/CONTACT/i), chall: col(/CHALLENGE/i) };
+  if (c.to < 0 || (c.title < 0 && c.id < 0)) return [];
+  const g = (r, i) => (i > -1 ? String(r[i] || '').trim() : '');
+  const out = [];
+  t.rows.forEach((r, i) => {
+    const title = g(r, c.title) || g(r, c.details), taskId = g(r, c.id);
+    if (!title && !taskId) return;
+    if (r.filter(Boolean).length < 2) return;
+    const status = g(r, c.status), details = g(r, c.details) !== title ? g(r, c.details) : '';
+    out.push({ id: crypto.createHash('sha1').update([dept, tab, i, taskId, title, r[0]].join('|')).digest('hex').slice(0, 16), dept, tab, label: tabLabel(tab),
+      date: anyDate(r[0]) || '', by: g(r, c.by), to: g(r, c.to), taskId, title: title || taskId, details, project: g(r, c.proj), status, next: g(r, c.next),
+      timeline: g(r, c.timeline), rating: g(r, c.rating), contact: g(r, c.contact), challenges: g(r, c.chall),
+      done: /\b(done|completed?|closed|finished|resolved|received|submitted)\b/i.test(status) && !/\bnot\s+(yet\s+)?(done|completed?)|pending/i.test(status) });
+  });
+  return out;
+}
+let lastSheetPull = 0;
+
+// the department project card with the same name (for its day-by-day history): "G.PALANI" = "Govianu Palani\"
 const looseKey = (k) => String(k || '').replace(/^(GOVIANU|G)(?=[A-Z0-9])/, '');
 function summaryLinks(p) {
   const out = [];
@@ -496,6 +523,10 @@ async function importFromSheet() {
 // { 'SALES.2027': rows, … } -> every department's projects and tables (also used by scripts/crm-import.js --file)
 function importAll(got) {
   const out = {};
+  const taskList = [];
+  for (const d of DEPARTMENTS) for (const t of [d.tab, ...(d.more || []), ...(d.tables || [])]) if (got[t] && !SECRET_TAB.test(t)) { try { taskList.push(...sheetTasks(d.key, t, got[t])); } catch (e) { console.error('[crm] tasks', t, e.message); } }
+  tables._tasks = { at: now(), list: taskList.slice(-12000) };
+  out.tasks = taskList.length;
   const sumTab = Object.keys(got).find((t) => SUMMARY_TAB.test(t) && !SECRET_TAB.test(t));
   if (sumTab) { try { tables._summary = parseSummary(got[sumTab], sumTab); out.summary = { projects: tables._summary.projects.length }; } catch (e) { out.summary = { error: e.message }; } }
   for (const d of DEPARTMENTS) {
@@ -541,7 +572,7 @@ router.post('/api/login', h((req, res) => {
 let mailer = async (to, subject, text, opts) => require('./mail').sendMail(to, subject, text, { ...(typeof opts === 'object' && opts ? opts : {}), brand: 'crm' });
 let mailReady = () => require('./mail').mailConfigured('crm');
 // office hours, late / early, "not logged in" and "no DPR" emails, the DPR email to support
-const rules = require('./crm-rules').createRules({ db, save, now, today, uid, onLeave, DEPT, HR_EMAIL, userById, mailer: () => mailer, callsFor: (u, d) => callsFor(u, d) });
+const rules = require('./crm-rules').createRules({ db, save, now, today, uid, onLeave, DEPT, HR_EMAIL, userById, mailer: () => mailer, callsFor: (u, d) => callsFor(u, d), ratingFor: (t) => ratingFor(t) });
 const mask = (e) => e.replace(/^(.{2}).*(@.*)$/, '$1•••$2');
 const codeTries = new Map();
 router.post('/api/code', h(async (req) => {
@@ -659,6 +690,7 @@ router.get('/api/me', h((req) => ({
   onLeave: onLeave(req.u.id, today()), workingDay: rules.workingDay(today()), office: rules.info(),
   dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()),
   compoffBalance: compoffBalance(req.u.id), maxTasks: MAX_TASKS,
+  outings: (db.outings || []).filter((o) => o.uid === req.u.id && o.date === today()).sort((a, b) => a.out - b.out), outReasons: OUT_REASONS,
   departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })),
   people: req.mgr ? db.users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, departments: u.departments })) : undefined,
   // calls show for Sales and for anyone whose phone number is linked to MyOperator
@@ -684,7 +716,9 @@ router.post('/api/attendance/in', h((req) => {
 router.post('/api/attendance/out', h((req) => {
   const a = db.attendance.find((x) => x.uid === req.u.id && x.date === today());
   if (!a?.in) throw err(400, 'Log in for the day first');
-  a.out = now(); save();
+  a.out = now();
+  for (const o of db.outings || []) if (o.uid === req.u.id && o.date === a.date && !o.back) { o.back = a.out; o.autoBack = true; }
+  save();
   rules.afterCheckOut(req.u, a);
   return rules.withFlags(a);
 }));
@@ -695,6 +729,35 @@ router.get('/api/attendance', h((req) => {
   const leaves = db.leaves.filter((l) => l.status === 'approved' && (all || l.uid === whoFor(req)) && (l.from.startsWith(month) || l.to.startsWith(month)));
   return { month, rows, leaves, holidays: (db.settings.holidays || []).filter((d) => d.startsWith(month)), office: rules.info() };
 }));
+// Going out during the day (site visit, lunch…): the reason and time out, then the time back. HR sees them under Attendance.
+const OUT_REASONS = ['Site visit', 'Lunch', 'Client meeting', 'Bank / government office', 'Personal work', 'Other'];
+const outOut = (o) => ({ ...o, name: userById(o.uid)?.name || '', mins: o.back ? Math.round((o.back - o.out) / 60000) : null });
+router.get('/api/outings', h((req) => {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : today();
+  const all = req.mgr && req.query.all;
+  let list = (db.outings || []).filter((o) => o.date === date && (all || o.uid === whoFor(req)));
+  if (all) list = list.filter((o) => req.dept === 'all' || (userById(o.uid)?.departments || []).includes(req.dept));
+  return { date, reasons: OUT_REASONS, outings: list.sort((a, b) => a.out - b.out).map(outOut) };
+}));
+router.post('/api/outings', h((req) => {
+  const reason = String(req.body.reason || '').trim(), note = String(req.body.note || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+  if (!OUT_REASONS.includes(reason)) throw err(400, 'Choose why you are going out');
+  if (['Site visit', 'Client meeting', 'Other'].includes(reason) && !note) throw err(400, reason === 'Site visit' ? 'Write which site you are going to' : 'Write a few words – where, or why');
+  const a = db.attendance.find((x) => x.uid === req.u.id && x.date === today());
+  if (!a?.in) throw err(400, 'Log in for the day first');
+  if (a.out) throw err(400, 'You have already logged out for the day');
+  if ((db.outings ||= []).some((o) => o.uid === req.u.id && o.date === today() && !o.back)) throw err(400, 'You are already out – press “I’m back” first');
+  const o = { id: uid(), uid: req.u.id, date: today(), reason, note, out: now() };
+  db.outings.push(o); save();
+  return outOut(o);
+}));
+router.post('/api/outings/:id/back', h((req) => {
+  const o = (db.outings || []).find((x) => x.id === req.params.id && x.uid === req.u.id);
+  if (!o) throw err(404, 'Not found');
+  if (!o.back) { o.back = now(); save(); }
+  return outOut(o);
+}));
+
 // Permission to come late / leave early on a day (HR approves it under Approvals)
 router.post('/api/permissions', h((req) => {
   const { date, kind = 'late', reason = '' } = req.body;
@@ -974,6 +1037,26 @@ router.get('/api/dept/:key/table', h((req) => {
   const t = tables[key]?.[String(req.query.tab || '')];
   if (!t || !(DEPT[key].tables || []).includes(t.tab)) throw err(404, 'This tab has not been read from the sheet yet – HR can press “Sync now” on the Overview');
   return tableFor(key, t, req);
+}));
+
+// Tasks from the department's sheet tabs: your own rows (HR / admin: everyone's)
+router.get('/api/sheet-tasks', h((req) => {
+  const key = String(req.query.dept || '');
+  if (!DEPT[key]) throw err(400, 'Choose the department');
+  if (!req.mgr && req.dept !== key && !(req.u.departments || []).includes(key)) throw err(403, 'Not your department');
+  const all = (tables._tasks?.list || []).filter((t) => t.dept === key);
+  const keys = nameKeys(req.u);
+  const list = req.mgr ? all : all.filter((t) => nameHit(t.to, keys));
+  list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  return { at: tables._tasks?.at || null, mineOnly: !req.mgr, tabs: [...new Set(all.map((t) => t.label))], tasks: list.slice(0, 2000) };
+}));
+// "Sync from the sheet": anyone can ask for a fresh read (at most once a minute for everybody)
+router.post('/api/sheet-sync', h(async () => {
+  if (Date.now() - lastSheetPull < 60_000) return { ok: true, at: tables._tasks?.at || null, recent: true };
+  lastSheetPull = Date.now();
+  const r = await importFromSheet();
+  if (r && r.skipped) throw err(400, r.skipped);
+  return { ok: true, at: tables._tasks?.at || null };
 }));
 
 // The SUMMARY tab: every project with its status in each department (Projects → Summary, and each Department)

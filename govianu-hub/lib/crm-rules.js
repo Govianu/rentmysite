@@ -145,10 +145,19 @@ function createRules(ctx) {
     if (tasks.length) lines.push('Priority tasks', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? '✓ done' + (t.doneAt > t.dueAt ? ' (on a later day)' : '') : 'not done yet'}`), '');
     if (a?.in) lines.push(`Logged in ${clock(minOf(a.in))}${a.out ? ' · logged out ' + clock(minOf(a.out)) : ''}`);
     if (calls?.totals?.calls || calls?.totals?.missed) lines.push(`Calls: ${calls.totals.calls} (${calls.totals.connected} connected), missed ${calls.totals.missed}, leads reached ${calls.totals.leadsApproached}`);
-    lines.push('', `Sent from the Govianu employee dashboard by ${u.name} <${u.email}>.`);
+    const outs = (db.outings || []).filter((o) => o.uid === u.id && o.date === d);
+    if (outs.length) lines.push('', 'Out of office', ...outs.map((o) => `• ${clock(minOf(o.out))}–${o.back ? clock(minOf(o.back)) : 'not back yet'} ${o.reason}${o.note ? ': ' + o.note : ''}`));
+    // the day's rating: the average of the day's ticked tasks (5 = done the same day)
+    const rated = tasks.map((t) => (ctx.ratingFor ? ctx.ratingFor(t) : null)).filter((x) => x);
+    const rating = rated.length ? Math.round(rated.reduce((s, x) => s + x, 0) / rated.length * 10) / 10 : null;
+    if (rating) lines.push('', `Rating for the day: ${rating}/5 (from ${rated.length} ticked task${rated.length === 1 ? '' : 's'})`);
+    lines.push('', `Sent from the Govianu employee dashboard by ${u.name} <${u.email}>. Reply to this email to answer ${u.name.split(' ')[0]}.`);
     const real = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email);
-    return mail(DPR_TO, `${again ? 'DPR (updated)' : 'DPR'} · ${u.name} · ${DEPT[r.dept]?.name || ''} · ${new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}`,
-      lines.join('\n'), { cc: DPR_CC, replyTo: real ? u.email : undefined, fromName: `${u.name} (Govianu)` });
+    // "DPR – Meena – 04-12-2026 – Rating 4.5/5 – Sales". Sent in the person's name, replies go to their own email,
+    // and they get a copy (a mail server cannot send as someone else's Gmail without their password)
+    const subject = [again ? 'DPR (updated)' : 'DPR', u.name, d.split('-').reverse().join('-'), rating ? `Rating ${rating}/5` : 'Rating –', DEPT[r.dept]?.name || ''].join(' – ');
+    const cc = [DPR_CC, real ? u.email : ''].filter(Boolean).join(', ');
+    return mail(DPR_TO, subject, lines.join('\n'), { cc, replyTo: real ? u.email : undefined, fromName: u.name });
   }
 
   let timer;

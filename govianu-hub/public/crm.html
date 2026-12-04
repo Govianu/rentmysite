@@ -355,6 +355,9 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .sli .sw .swl,.sdept dt{color:var(--muted)}
 .sli .sw .swl{font-size:.8rem;margin-right:.3rem}
 .slinks{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0}
+.outs{margin-top:.7rem;border-top:1px solid var(--line);padding-top:.5rem;font-size:.9rem}.outs>div{padding:.25rem 0}
+.stask{width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:.6rem 0;cursor:pointer;color:inherit;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.2rem 1rem}
+.stask:hover .tt{color:var(--brand)}.stask .tt{font-weight:600}.stask.done .tt{text-decoration:line-through;opacity:.65}
 .sdept{margin:.2rem 0 .9rem}.sdept h4{margin:.6rem 0 .3rem;font-size:.9rem}
 @media(max-width:820px){.sli{grid-template-columns:1fr auto}.sli .sg{display:none}.sli .sw{grid-column:1/-1}}
 @media(max-width:820px){.plh{display:none}.pli{grid-template-columns:1fr auto;gap:.25rem .8rem}.pli .pn{grid-column:1}.pli>span:nth-child(3){grid-column:2;grid-row:1}.pli .pdp,.pli .pw{display:none}.pli .pn small.pm{display:block}.pli .pu{grid-column:1/-1;font-size:.86rem}.pli .pu small{display:inline;margin-right:.4rem}}
@@ -500,13 +503,17 @@ function render(){
     if (a && a.in && !a.out && m.me.role !== "admin" && confirm("Are you done for the day?\n\nOK = log out for the day and sign out\nCancel = just sign out (I’ll come back later)")) endDay(bye); else bye();
   };
   var dsi = document.getElementById("dsin"); if (dsi) dsi.onclick = function(){ dayIn(render); };
+  var dsb = document.getElementById("dsback"); if (dsb) dsb.onclick = function(){ comeBack(outNow(S.me), function(){ refreshMe(render); }); };
   document.getElementById("pw").onclick = profile;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
   ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 // the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
 function needsDayIn(m){ var a = m.attendance; return m.me.role !== "admin" && m.workingDay && !m.onLeave && !(a && a.in); }
+function outNow(m){ return (m.outings || []).filter(function(o){ return !o.back; })[0]; }
 function dayStrip(m){
+  var on = outNow(m);
+  if (on && S.tab !== "today") return '<div class="wrap"><div class="daystrip"><span><b>You’re out</b> – ' + esc(on.reason) + (on.note ? ": " + esc(on.note) : "") + " since " + time(on.out) + '.</span><button class="btn sm" id="dsback">I’m back</button></div></div>';
   if (!needsDayIn(m) || S.tab === "today") return "";
   return '<div class="wrap"><div class="daystrip"><span><b>You haven’t logged in for the day yet.</b> Press the button when you start work.</span><button class="btn sm" id="dsin">Log in for the day</button></div></div>';
 }
@@ -516,6 +523,24 @@ function dayIn(after){
     toast(a.late && !a.lateOk ? "You’re logged in. You are late today – HR has been told." : "You’re logged in for the day.");
     (after || today)();
   }).catch(fail);
+}
+// going out during the day (site visit, lunch…) and coming back – both times are kept for HR
+function comeBack(o, after){ if (!o) return; api("/outings/" + o.id + "/back", {method: "POST"}).then(function(){ toast("Welcome back – noted at " + time(Date.now())); (after || today)(); }).catch(fail); }
+function outCard(m){
+  var att = m.attendance, outs = m.outings || [], on = outNow(m);
+  if (!att || !att.in || (att.out && !outs.length)) return "";
+  var list = outs.length ? '<div class="outs">' + outs.map(function(o){ return '<div><span class="meta">' + time(o.out) + " – " + (o.back ? time(o.back) : "now") + "</span> <b>" + esc(o.reason) + "</b>" + (o.note ? " · " + esc(o.note) : "") + (o.back ? ' <span class="meta">(' + mins(Math.round((o.back - o.out) / 1000)) + ")</span>" : "") + "</div>"; }).join("") + "</div>" : "";
+  if (att.out) return '<section class="card" style="margin-top:1rem"><h2>Out of the office today</h2>' + list + "</section>";
+  return '<section class="card" style="margin-top:1rem"><h2>Going out?</h2>' +
+    (on ? '<div class="banner" style="margin:0 0 .6rem"><span><b>You’re out</b> – ' + esc(on.reason) + (on.note ? ": " + esc(on.note) : "") + " since " + time(on.out) + '. Press the button when you’re back.</span><button class="btn sm" id="oback">I’m back</button></div>'
+      : '<p class="meta" style="margin-top:-.3rem">Site visit, lunch or anything else – tell us before you go, and press “I’m back” when you return. HR sees both times.</p>' +
+        '<div class="row"><div style="flex:0 0 220px"><label for="orz">Reason</label><select id="orz">' + (m.outReasons || []).map(function(r){ return opt(r, r, ""); }).join("") + '</select></div><div style="flex:2 1 240px"><label for="ont">Where / details</label><input id="ont" maxlength="300" placeholder="e.g. Kengeri site with the architect"></div><div style="flex:0;align-self:flex-end"><button class="btn" id="ogo" type="button">I’m going out</button></div></div>') +
+    list + "</section>";
+}
+function wireOut(){
+  var g = document.getElementById("ogo"), b = document.getElementById("oback");
+  if (g) g.onclick = function(){ g.disabled = true; api("/outings", {method: "POST", body: {reason: document.getElementById("orz").value, note: document.getElementById("ont").value}}).then(function(o){ toast(o.reason + " – noted at " + time(o.out) + ". Press “I’m back” when you return."); today(); }).catch(function(e){ g.disabled = false; fail(e); }); };
+  if (b) b.onclick = function(){ comeBack(outNow(S.me)); };
 }
 // end the working day; before office closing time it asks first
 function endDay(after){
@@ -823,6 +848,7 @@ function todayDraw(){
       chips.push('<span class="chip ' + (att.late && !att.lateOk ? "red" : "green") + '">Logged in at ' + time(att.in) + (att.late ? (att.lateOk ? " · late, allowed by HR" : " · late") : " · on time") + "</span>");
       if (att.out) chips.push('<span class="chip ' + (att.early && !att.earlyOk ? "red" : "green") + '">Logged out at ' + time(att.out) + (att.early ? (att.earlyOk ? " · early, allowed by HR" : " · early") : "") + "</span>");
     } else if (!m.onLeave && m.workingDay) chips.push('<span class="chip red">Not logged in yet</span>');
+    if (outNow(m)) chips.push('<span class="chip amber">Out: ' + esc(outNow(m).reason) + " since " + time(outNow(m).out) + "</span>");
     chips.push('<span class="chip ' + (m.dprToday ? "green" : "") + '">' + (m.dprToday ? "DPR sent ✓" : "DPR not sent yet") + "</span>");
     chips.push('<span class="chip ' + (m.tasksToday ? "green" : "") + '">' + (m.tasksToday ? doneToday.length + " done · " + open.length + " to do" : "No tasks for today yet") + "</span>");
     var canDay = m.me.role !== "admin" && m.workingDay && !m.onLeave;
@@ -834,7 +860,7 @@ function todayDraw(){
     else if (!m.dprToday && istMin() > (o.outMin || 1080) - 60 && m.workingDay && !m.onLeave) warn = '<div class="banner">Almost done for the day? Don’t forget your DPR – you can send it any time until midnight.</div>';
     V().innerHTML =
       '<section class="hero"><div class="hero-top"><div><p>' + new Date(m.today + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + "</p><h1>" + hello() + ", " + esc(firstName(m.me.name)) + "</h1><p>" + esc(m.deptName === "All departments" ? "Govianu" : m.deptName) + " · office " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "</p></div><div>" + act + "</div></div>" +
-        '<div class="chiprow">' + chips.join("") + "</div></section>" + warn +
+        '<div class="chiprow">' + chips.join("") + "</div></section>" + warn + outCard(m) +
       '<div class="grid g2">' +
       '<div class="card"><h2>Today’s priority tasks</h2><p class="meta" style="margin-top:-.3rem">What will you get done today? Write one per line and send. Tick each one when it’s done.</p>' +
         (open.concat(doneToday).map(taskRow).join("") || "") +
@@ -844,7 +870,7 @@ function todayDraw(){
         '<label for="ds">What did you do today?</label><textarea id="ds" placeholder="Calls made, visits, documents, follow-ups…">' + esc(dpr ? dpr.summary : "") + "</textarea>" +
         '<div id="items"></div><button class="btn ghost sm" id="addi" type="button" style="margin-top:.5rem">+ Add an update for a project</button>' +
         '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "Send updated DPR" : "Send DPR") + "</button> " + (dpr ? '<span class="pill ok">Sent at ' + time(dpr.at) + "</span>" : "") + "</div>" +
-        '<p class="note">It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b> (copy to <b>" + esc(o.dprCc || "maheshgovianu@gmail.com") + "</b>) in your name, and into the DAILY REPORTS tab of the sheet. Your ticked tasks are added to it.</p></div></div>";
+        '<p class="note">It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b> (copy to <b>" + esc(o.dprCc || "maheshgovianu@gmail.com") + "</b> and to you) in your name – replies come to <b>" + esc(m.me.email) + "</b>. Subject: DPR – your name – date – rating – department. It is also saved in the DAILY REPORTS tab of the sheet.</p></div></div>";
     var items = (dpr && dpr.items) || [];
     function itemsHtml(){ document.getElementById("items").innerHTML = items.map(function(it, i){ return '<div class="row" style="margin-top:.4rem"><div><select data-ip="' + i + '"><option value="">Project…</option>' + real.map(function(p){ return '<option value="' + p.id + '"' + (p.id === it.projectId ? " selected" : "") + ">" + esc(tidy(p.name)) + "</option>"; }).join("") + '</select></div><div style="flex:2"><input data-it="' + i + '" value="' + esc(it.text) + '" placeholder="What happened on this project"></div></div>'; }).join(""); }
     itemsHtml();
@@ -854,6 +880,7 @@ function todayDraw(){
     var ci = document.getElementById("cin"), ed = document.getElementById("endday");
     if (ci) ci.onclick = function(){ dayIn(today); };
     if (ed) ed.onclick = function(){ endDay(today); };
+    wireOut();
     V().querySelectorAll("[data-go-leave]").forEach(function(b){ b.onclick = function(){ S.tab = "leave"; S.permKind = "late"; render(); }; });
     var stt = document.getElementById("stt");
     if (stt) stt.onclick = function(){
@@ -911,7 +938,6 @@ function shortDate(d){ return d ? new Date(d + "T00:00:00").toLocaleDateString("
 function deptViews(d, key){
   var emp = !S.me.manager, v = [["overview", "Overview", ""]];
   if (emp && key === "sales") v.push(["calls", "My calls", ""]);
-  v.push(["summary", "Project summary", ""]);
   v.push(["tasks", emp ? "My tasks" : "Tasks", ""], ["dprs", emp ? "My DPRs" : "DPRs", ""]);
   (d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).forEach(function(t){ v.push([t.tab, t.label, t.total]); });
   return v;
@@ -1002,23 +1028,49 @@ function peopleOf(list){ var o = {}; list.forEach(function(x){ if (x.userName) o
 function deptTasks(box, key){
   var m = S.me, f = DF();
   box.innerHTML = '<p class="meta">Loading…</p>';
-  deptWork(key).then(function(w){
+  Promise.all([deptWork(key), api("/sheet-tasks?dept=" + key).catch(function(){ return {tasks: [], tabs: []}; })]).then(function(rr){
+    var w = rr[0], st = rr[1]; S.stasks = st.tasks;
     var draw = function(){
       var q = f.q.toLowerCase();
       var list = w.tasks.filter(function(t){ return (!f.who || t.userName === f.who) && (!f.st || (f.st === "open" ? !t.doneAt : t.doneAt)) && (!q || (t.title + " " + (t.project || "")).toLowerCase().indexOf(q) > -1); });
       var open = list.filter(function(t){ return !t.doneAt; }), done = list.filter(function(t){ return t.doneAt; }).sort(function(a, b){ return b.doneAt - a.doneAt; }).slice(0, 60);
-      document.getElementById("dlist").innerHTML =
+      var sl = st.tasks.filter(function(t){ return (!f.who || nameIn(t.to, f.who)) && (!f.st || (f.st === "open" ? !t.done : t.done)) && (!f.tab || t.label === f.tab) && (!q || [t.title, t.details, t.taskId, t.project, t.status, t.to, t.by].join(" ").toLowerCase().indexOf(q) > -1); });
+      var sheetHtml = '<section class="card" style="margin-top:1rem"><div class="row" style="align-items:center;justify-content:space-between"><h2 style="margin:0">From the sheet <span class="meta">' + sl.length + '</span></h2><div><span class="meta" id="stat">' + (st.at ? "Synced " + agoShort(st.at) : "Not synced yet") + '</span> <button class="btn ghost sm" id="ssync" type="button">Sync from sheet</button></div></div>' +
+        '<p class="meta" style="margin:.3rem 0 .4rem">' + (m.manager ? "Every task in this department’s sheet tabs (" + esc((st.tabs || []).join(", ") || "none yet") + ")." : "Tasks assigned to you in this department’s sheet tabs – the same rows HR sees.") + " The sheet is read again every few minutes.</p>" +
+        (sl.slice(0, S.stN || 80).map(sheetTaskRow).join("") || '<p class="empty">' + (st.tasks.length ? "No sheet task matches these filters." : m.manager ? "No tasks in the sheet tabs yet." : "No tasks with your name in the sheet yet.") + "</p>") +
+        (sl.length > (S.stN || 80) ? '<button class="btn ghost sm" id="stmore" style="margin-top:.6rem">Show more (' + (sl.length - (S.stN || 80)) + " left)</button>" : "") + "</section>";
+      document.getElementById("dlist").innerHTML = sheetHtml +
         (f.st !== "done" ? '<section class="card"><h2>Still to do <span class="meta">' + open.length + "</span></h2>" + (open.map(taskRow).join("") || '<p class="empty">' + (m.manager ? "No open tasks." : "Nothing pending.") + "</p>") + (m.manager ? "" : '<button class="btn ghost sm" id="gotd" style="margin-top:.8rem">Write today’s tasks on My day</button>') + "</section>" : "") +
         (f.st !== "open" ? '<section class="card" style="margin-top:1rem"><h2>Done <span class="meta">' + done.length + "</span></h2>" + (done.map(taskRow).join("") || '<p class="empty">Nothing done yet.</p>') + "</section>" : "");
       var g = document.getElementById("gotd"); if (g) g.onclick = function(){ S.tab = "today"; render(); };
+      var sm = document.getElementById("stmore"); if (sm) sm.onclick = function(){ S.stN = (S.stN || 80) + 200; draw(); };
+      var sy = document.getElementById("ssync"); if (sy) sy.onclick = function(){ sy.disabled = true; sy.textContent = "Syncing…"; api("/sheet-sync", {method: "POST"}).then(function(r){ toast(r.recent ? "The sheet was synced less than a minute ago" : "Synced from the sheet"); deptTasks(box, key); }).catch(function(e){ sy.disabled = false; sy.textContent = "Sync from sheet"; fail(e); }); };
+      document.querySelectorAll("#dlist [data-st]").forEach(function(b){ b.onclick = function(){ openSheetTask(b.dataset.st); }; });
       wireTasks(function(){ deptTasks(box, key); });
     };
     box.innerHTML = '<div class="fbar"><input id="fq" type="search" placeholder="Search tasks" value="' + esc(f.q) + '">' +
       '<select id="fst" aria-label="Status">' + opt("", "Open and done", f.st) + opt("open", "Open only", f.st) + opt("done", "Done only", f.st) + "</select>" +
-      (m.manager ? '<select id="fwho" aria-label="Person">' + opt("", "Everyone", f.who) + peopleOf(w.tasks).map(function(n){ return opt(n, n, f.who); }).join("") + "</select>" : "") + '</div><div id="dlist"></div>';
+      (m.manager ? '<select id="fwho" aria-label="Person">' + opt("", "Everyone", f.who) + sheetPeople(w.tasks, st.tasks).map(function(n){ return opt(n, n, f.who); }).join("") + "</select>" : "") +
+      ((st.tabs || []).length > 1 ? '<select id="ftab" aria-label="Sheet tab">' + opt("", "All sheet tabs", f.tab) + st.tabs.map(function(t){ return opt(t, t, f.tab); }).join("") + "</select>" : "") + '</div><div id="dlist"></div>';
     wireFilters(box, f, draw); draw();
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
 }
+// a task row from the sheet; it opens with every column in the side panel
+function sheetTaskRow(t){
+  return '<button class="stask' + (t.done ? " done" : "") + '" data-st="' + esc(t.id) + '"><span><span class="tt">' + esc(t.title) + '</span><br><span class="meta">' + [t.date ? shortDate(t.date) : "", esc(t.label), t.taskId ? esc(t.taskId) : "", S.me.manager && t.to ? "to " + esc(t.to) : "", t.by ? "by " + esc(t.by) : ""].filter(Boolean).join(" · ") + '</span></span><span class="meta" style="text-align:right;max-width:260px">' + esc(firstLine(t.status) || "") + "</span></button>";
+}
+function openSheetTask(id){
+  var t = (S.stasks || []).filter(function(x){ return x.id === id; })[0], dlg = document.getElementById("pd"); if (!t) return;
+  var f = [["Date", t.date ? dmy(t.date) : ""], ["Assigned by", t.by], ["Assigned to", t.to], ["Task ID", t.taskId], ["Details", t.details], ["Project / parties", t.project], ["Present status", t.status], ["Next step", t.next], ["Timeline", t.timeline], ["Rating", t.rating], ["Contact", t.contact], ["Challenges", t.challenges]].filter(function(x){ return x[1]; });
+  dlg.innerHTML = '<div class="pd-head"><div><span class="pill' + (t.done ? " done" : "") + '">' + esc(t.label) + (t.done ? " · done" : "") + "</span><h2>" + esc(t.title) + '</h2></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
+    '<dl class="facts">' + f.map(function(x){ return "<dt>" + x[0] + '</dt><dd><span class="pre">' + linkText(x[1]) + "</span></dd>"; }).join("") + "</dl>" +
+    '<p class="meta">From the “' + esc(t.tab) + "” tab of the sheet. To change it, edit the sheet – it shows here after the next sync.</p>";
+  dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+  dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
+  dlg.showModal(); dlg.scrollTop = 0;
+}
+function nameIn(cell, name){ var a = letters(name); return a && letters(cell).indexOf(a.slice(0, Math.max(4, a.length))) > -1 || String(cell || "").toLowerCase().indexOf(String(name).toLowerCase()) > -1; }
+function sheetPeople(tasks, sheet){ var o = {}; peopleOf(tasks).forEach(function(n){ o[n] = 1; }); (sheet || []).forEach(function(t){ String(t.to || "").split(/[,\/&]| and /i).forEach(function(n){ n = n.trim(); if (letters(n).length > 2 && n.length < 40) o[tidy(n)] = 1; }); }); return Object.keys(o).sort(); }
 function deptDprs(box, key){
   var m = S.me, f = DF();
   box.innerHTML = '<p class="meta">Loading…</p>';
@@ -1258,7 +1310,7 @@ function helpPage(){
   var mgr = S.me.manager, o = S.me.office || {};
   var n = 0, step = function(ic, t, d){ return '<div class="hstep"><span class="hic">' + (ic === "#" ? ++n : "") + "</span><div><b>" + t + "</b><p>" + d + "</p></div></div>"; };
   V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">How the dashboard works</h1><p class="meta">A two-minute tour. Watch it once – the steps below are a quick reference.</p></div></div>' +
-    '<div class="card vidcard"><video controls preload="metadata" playsinline src="' + API.replace(/\/api$/, "") + '/how-it-works.mp4?v=4"></video></div>' +
+    '<div class="card vidcard"><video controls preload="metadata" playsinline src="' + API.replace(/\/api$/, "") + '/how-it-works.mp4?v=5"></video></div>' +
     '<div class="grid g2" style="margin-top:1rem"><section class="card"><h2>Your day in six steps</h2>' +
       step("#", "Log in for the day", "When you start work, press <b>Log in for the day</b> on My day. Office is " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "; up to " + esc(o.inTime || "9:15 AM") + " is on time, after that you are late and HR is told.") +
       step("#", "Write today’s priority tasks", "On My day, write what you’ll get done – one per line – and press <b>Send tasks</b>. Tick each one when it’s done.") +
@@ -1470,8 +1522,20 @@ function register(){
       people.map(function(p){ var cells = "", pres = 0; for (var d = 1; d <= n; d++) { var ds = month + "-" + String(d).padStart(2, "0"), a = rows.find(function(x){ return x.uid === p.id && x.date === ds; }), l = leaves.find(function(x){ return x.uid === p.id && x.from <= ds && x.to >= ds; }); if (a && a.in) pres++; var red = a && a.in && ((a.late && !a.lateOk) || (a.early && !a.earlyOk)); cells += '<td' + (red ? ' class="redcell"' : "") + ' title="' + (a && a.in ? time(a.in) + "–" + time(a.out) + (a.late ? " · " + a.late + " min late" + (a.lateOk ? " (allowed)" : "") : "") + (a.early ? " · " + a.early + " min early" + (a.earlyOk ? " (allowed)" : "") : "") + (a.fixedBy ? " (fixed by " + esc(a.fixedBy) + ")" : "") : "") + '" style="text-align:center">' + (a && a.in ? "P" : l ? "L" : ds < S.me.today && new Date(ds).getDay() ? '<span style="color:var(--bad)">A</span>' : "") + "</td>"; } return "<tr><td><b>" + esc(p.name) + "</b></td>" + cells + "<td><b>" + pres + "</b></td></tr>"; }).join("") + '</tbody></table></div><p class="meta">P present · L leave · A absent · <span class="redcell" style="padding:0 .3rem;border-radius:4px">P</span> late login or early logout without permission. Hover a P to see the times.</p></div>' +
       '<div class="card" style="margin-top:1rem"><h2>Correct attendance</h2><p class="meta">Forgot to check in or out, worked at a site? Fix the day here; it shows who corrected it.</p><form id="ff" class="row"><div><label for="fu">Employee</label><select id="fu">' + people.map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + "</option>"; }).join("") + '</select></div><div><label for="fd">Date</label><input id="fd" type="date" required value="' + S.me.today + '"></div><div><label for="fi">In</label><input id="fi" type="time" value="09:30"></div><div><label for="fo">Out</label><input id="fo" type="time" value="18:30"></div><div style="flex:2"><label for="fn">Note</label><input id="fn" placeholder="e.g. at site visit in Tumkur"></div><div style="flex:0"><button class="btn">Save</button></div></form></div>';
     document.getElementById("rm").onchange = function(e){ S.month = e.target.value; register(); };
+    var ob = document.createElement("div"); ob.id = "outbox"; V().insertBefore(ob, V().firstChild); outingsCard(ob);
     document.getElementById("ff").onsubmit = function(e){ e.preventDefault(); api("/attendance/fix", {method: "POST", body: {uid: fu.value, date: fd.value, inTime: fi.value, outTime: fo.value, note: fn.value}}).then(function(){ toast("Attendance corrected"); register(); }).catch(fail); };
   }).catch(fail);
+}
+// HR: who went out on a day, why, and when they came back
+function outingsCard(box){
+  var d = S.outDate || S.me.today;
+  api("/outings?all=1&date=" + d).then(function(r){
+    box.innerHTML = '<div class="card" style="margin-bottom:1rem"><div class="row" style="align-items:flex-end;justify-content:space-between"><h2 style="margin:0">Out of the office</h2><div style="flex:0 0 180px"><label for="odt" style="margin-top:0">Day</label><input id="odt" type="date" value="' + d + '" max="' + S.me.today + '"></div></div>' +
+      '<div class="tw"><table><thead><tr><th>Employee</th><th>Reason</th><th>Where / details</th><th>Went out</th><th>Came back</th><th>Time out</th></tr></thead><tbody>' +
+      (r.outings.map(function(o){ return "<tr><td><b>" + esc(o.name) + "</b></td><td>" + esc(o.reason) + "</td><td>" + esc(o.note || "—") + "</td><td>" + time(o.out) + "</td><td>" + (o.back ? time(o.back) + (o.autoBack ? ' <span class="meta">(logged out)</span>' : "") : '<span class="pill warn">Still out</span>') + "</td><td>" + (o.back ? mins(Math.round((o.back - o.out) / 1000)) : "—") + "</td></tr>"; }).join("") || '<tr><td colspan=6 class="empty">Nobody went out ' + (d === S.me.today ? "today" : "that day") + ".</td></tr>") +
+      "</tbody></table></div></div>";
+    document.getElementById("odt").onchange = function(e){ S.outDate = e.target.value || S.me.today; outingsCard(box); };
+  }).catch(function(){ box.innerHTML = ""; });
 }
 function reports(){
   Promise.all([api("/dpr?all=1"), api("/tasks?all=1")]).then(function(r){
