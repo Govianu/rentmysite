@@ -556,6 +556,7 @@ const h = (fn) => async (req, res) => {
 router.get('/', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, '..', 'public', 'crm.html')));
 // the "How the dashboard works" video, served next to the page (whatever the hub's base path is)
 router.get('/how-it-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.mp4')));
+router.get('/how-it-works.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.jpg')));
 router.get('/api/departments', (req, res) => res.json({ departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })), setup: !db.users.length }));
 
 const tries = new Map();

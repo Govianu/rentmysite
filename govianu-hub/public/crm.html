@@ -245,7 +245,20 @@ dialog.pd{border-radius:20px}
 .aptiles button{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:.85rem 1rem;cursor:pointer;color:var(--muted);font-weight:600}
 .aptiles button b{font-size:1.6rem;color:var(--ink);font-family:"Libre Caslon Text",Georgia,serif;font-weight:400}
 .aptiles button[aria-pressed=true]{border-color:var(--brand);background:var(--brand-soft);color:var(--brand)}
-.vidcard{padding:.6rem}.vidcard video{display:block;width:100%;border-radius:12px;background:#0d1b1c;aspect-ratio:16/9}
+.card.vidcard{padding:0;overflow:hidden}
+.vidcard .vhead{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;padding:.8rem 1.1rem;background:linear-gradient(135deg,var(--brand),#0b5d5c);color:#fff}
+.vidcard .vhead b{font-size:1.02rem}.vidcard .vhead span{opacity:.85;font-size:.86rem}
+.vidcard .vbox{padding:.7rem;background:var(--brand-soft)}
+.vidcard video{display:block;width:100%;border-radius:12px;background:#0d1b1c;aspect-ratio:16/9;box-shadow:0 10px 30px -14px rgba(0,0,0,.45)}
+.chaps{display:flex;flex-wrap:wrap;gap:.4rem;padding:.75rem 1rem 1rem}
+.chaps button{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:.32rem .75rem;font:inherit;font-size:.84rem;cursor:pointer;color:var(--ink)}
+.chaps button span{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.78rem}
+.chaps button:hover{border-color:var(--brand)}
+.chaps button.on{background:var(--brand);border-color:var(--brand);color:#fff}.chaps button.on span{color:#fff;opacity:.8}
+.newc{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.7rem;margin-top:.4rem}
+.newc div{border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem;background:var(--bg)}
+.newc b.nt{display:block;font-weight:700;margin-bottom:.2rem}.newc p{margin:0;color:var(--muted);font-size:.9rem}
+.newc .tag{display:inline-block;font-size:.7rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--brand);margin-bottom:.25rem}
 .hstep{display:flex;gap:.8rem;padding:.7rem 0;border-top:1px solid var(--line)}.card h2+.hstep{border-top:0}
 .hstep .hic{flex:0 0 2.2rem;height:2.2rem;border-radius:12px;background:var(--brand-soft);display:grid;place-items:center;font-size:1.1rem}
 .hstep p{margin:.15rem 0 0;color:var(--muted);font-size:.92rem}
@@ -1440,8 +1453,20 @@ function openHistory(id){
 function helpPage(){
   var mgr = S.me.manager, o = S.me.office || {};
   var n = 0, step = function(ic, t, d){ return '<div class="hstep"><span class="hic">' + (ic === "#" ? ++n : "") + "</span><div><b>" + t + "</b><p>" + d + "</p></div></div>"; };
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">How the dashboard works</h1><p class="meta">A two-minute tour. Watch it once – the steps below are a quick reference.</p></div></div>' +
-    '<div class="card vidcard"><video controls preload="metadata" playsinline src="' + API.replace(/\/api$/, "") + '/how-it-works.mp4?v=6"></video></div>' +
+  var base = API.replace(/\/api$/, "");
+  // where each part of the training video starts (seconds)
+  var chaps = [[0, "Welcome"], [7, "Your dashboard"], [15.5, "Log in & attendance"], [34, "Daily tasks"], [47.5, "Department"], [60.5, "Projects"], [80, "DPR"], [97, "Leave & permission"], [108, "My drive"], [114, "Password reset"], [123, "On your phone"], [134.5, "HR dashboard"], [153.5, "Recap"]];
+  var mmss = function(s){ s = Math.floor(s); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); };
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">How the dashboard works</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div></div>' +
+    '<section class="card vidcard"><div class="vhead"><b>Govianu CRM – employee training</b><span>3 min · with sound</span></div>' +
+      '<div class="vbox"><video id="hvid" controls preload="metadata" playsinline poster="' + base + '/how-it-works.jpg?v=7" src="' + base + '/how-it-works.mp4?v=7"></video></div>' +
+      '<div class="chaps" role="list">' + chaps.map(function(c, i){ return '<button type="button" role="listitem" data-ch="' + i + '">' + esc(c[1]) + " <span>" + mmss(c[0]) + "</span></button>"; }).join("") + "</div></section>" +
+    '<section class="card" style="margin-top:1rem"><h2>New since this video</h2><div class="newc">' +
+      '<div><span class="tag">My day</span><b class="nt">Going out during the day</b><p>Leaving for a site visit, lunch, a client meeting or the bank? Press <b>Going out?</b>, pick the reason and press <b>I’m back</b> when you return. Both times are saved and go into your DPR.</p></div>' +
+      '<div><span class="tag">Department → Tasks</span><b class="nt">My sheet</b><p>Keep your daily report in your own Google Sheet? Share it with the dashboard as a Viewer and paste the link. It shows day by day – newest first, with your rating – and HR and admin see it too.</p></div>' +
+      (mgr ? '<div><span class="tag">For HR / admin</span><b class="nt">Team sheets</b><p>Department → Tasks lists everyone who has added a sheet, with their last entry. Select a name to see that person’s activity. Out-of-office times are under Attendance.</p></div>'
+           : '<div><span class="tag">Projects</span><b class="nt">Summary</b><p>Projects → Summary shows where every project stands in each department, straight from the SUMMARY tab of the sheet.</p></div>') +
+    "</div></section>" +
     '<div class="grid g2" style="margin-top:1rem"><section class="card"><h2>Your day in six steps</h2>' +
       step("#", "Log in for the day", "When you start work, press <b>Log in for the day</b> on My day. Office is " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "; up to " + esc(o.inTime || "9:15 AM") + " is on time, after that you are late and HR is told.") +
       step("#", "Write today’s priority tasks", "On My day, write what you’ll get done – one per line – and press <b>Send tasks</b>. Tick each one when it’s done.") +
@@ -1456,6 +1481,9 @@ function helpPage(){
       step("", "On your phone", "Open hub.govianu.com/crm in your browser and add it to your home screen.") +
       (mgr ? step("", "For HR", "Overview shows who is in, late or missing a DPR. Approvals has leave and late/early requests. DPR & tasks and Attendance have the full records; Sales calls shows the team’s calls.") : "") +
     "</section></div>";
+  var v = document.getElementById("hvid"), btns = V().querySelectorAll("[data-ch]");
+  btns.forEach(function(b){ b.onclick = function(){ v.currentTime = chaps[+b.dataset.ch][0]; v.play(); v.scrollIntoView({behavior: "smooth", block: "center"}); }; });
+  v.ontimeupdate = function(){ var cur = 0; chaps.forEach(function(c, i){ if (v.currentTime >= c[0]) cur = i; }); btns.forEach(function(b, i){ b.classList.toggle("on", i === cur && v.currentTime > 0); }); };
 }
 
 /* ───────── leave and comp-off ───────── */
