@@ -79,7 +79,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet) };
 const userById = (id) => db.users.find((u) => u.id === id);
 
 function addUser({ name, email, phone, role = 'employee', departments = [], password }) {
@@ -1049,9 +1049,25 @@ router.get('/api/dept/:key/table', h((req) => {
 // ───────── My sheet: each person's own Google Sheet (they share it with the service account, like a My drive folder).
 // Every tab and column is shown on Department → Tasks; read again every two minutes or on "Sync now". HR / admin can open anyone's.
 const userSheetCache = new Map();
-let userSheetReader = async (id, fresh) => {
-  const hit = userSheetCache.get(id);
-  if (!fresh && hit && Date.now() - hit.at < 120_000) return hit.data;
+// a personal sheet tab: like parseTable, but line breaks inside a cell are kept (numbered lists stay readable), the header
+// row that people copy above every day is dropped, and the date and rating columns are found for the activity view
+const BR = '\uE000';
+function parseMine(raw) {
+  const t = parseTable((raw || []).map((r) => (r || []).map((c) => String(c ?? '').replace(/\r?\n/g, BR))));
+  const fix = (c) => c.split(BR).map((x) => x.trim()).filter(Boolean).join('\n');
+  const head = t.head.map((h) => fix(h).replace(/\n/g, ' '));
+  const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const rows = t.rows.map((r) => r.map(fix)).filter((r) => {
+    const filled = r.filter(Boolean).length, same = r.filter((c, i) => c && norm(c) === norm(head[i])).length;
+    return !(same >= 2 && same >= filled / 2);
+  });
+  const isDate = (v) => anyDate(v) || (/[a-z]{3}/i.test(v) && /\d{4}/.test(v) && !isNaN(Date.parse(v)) ? new Date(Date.parse(v) + 43200000).toISOString().slice(0, 10) : null);
+  let dateCol = head.findIndex((h) => /date/i.test(h));
+  if (dateCol < 0) { const n = head.map((_, i) => rows.filter((r) => isDate(r[i])).length); const m = Math.max(0, ...n); dateCol = m && m >= rows.length / 3 ? n.indexOf(m) : -1; }
+  return { head, rows, total: rows.length, dateCol, ratingCol: head.findIndex((h) => /rating|score/i.test(h)), dates: rows.map((r) => (dateCol > -1 && isDate(r[dateCol])) || '') };
+}
+// reads the sheet's tabs as they are (replaced in tests): { title, tabs: [{ title, values }] }
+let userSheetFetch = async (id) => {
   const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
   if (!f || !fs.existsSync(f)) throw err(400, 'Google is not connected on the server yet – ask HR to add the Google key.');
   const { GoogleAuth } = require('google-auth-library');
@@ -1064,10 +1080,22 @@ let userSheetReader = async (id, fresh) => {
   }
   const titles = (meta.sheets || []).map((x) => x.properties).filter((p) => !p.hidden && !SECRET_TAB.test(p.title)).map((p) => p.title).slice(0, 30);
   const r = titles.length ? await c.request({ url: `${base}/values:batchGet?${titles.map((t) => 'ranges=' + encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:CZ3000`)).join('&')}` }) : { data: {} };
-  const data = { title: meta.properties?.title || '', at: now(), tabs: titles.map((t, i) => ({ title: t, ...parseTable(r.data.valueRanges?.[i]?.values || []) })).filter((t) => t.head.length || t.rows.length) };
+  return { title: meta.properties?.title || '', tabs: titles.map((t, i) => ({ title: t, values: r.data.valueRanges?.[i]?.values || [] })) };
+};
+const userSheetReader = async (id, fresh) => {
+  const hit = userSheetCache.get(id);
+  if (!fresh && hit && Date.now() - hit.at < 120_000) return hit.data;
+  const raw = await userSheetFetch(id);
+  const data = { title: raw.title || '', at: now(), tabs: (raw.tabs || []).filter((t) => !SECRET_TAB.test(t.title)).map((t) => ({ title: t.title, ...parseMine(t.values) })).filter((t) => t.head.length || t.rows.length) };
   userSheetCache.set(id, { at: Date.now(), data });
   return data;
 };
+// the newest dated entry of a sheet, for the HR list
+function lastEntry(d) {
+  let last = null, n = 0;
+  for (const t of d.tabs || []) { t.rows.forEach((r, i) => { const dt = t.dates[i]; if (dt) n++; if (dt && (!last || dt >= last.date)) last = { date: dt, rating: t.ratingCol > -1 ? r[t.ratingCol] : '', tab: t.title }; }); }
+  return { last, entries: n };
+}
 router.get('/api/my-sheet', h(async (req) => {
   const u = req.mgr && req.query.uid ? userById(req.query.uid) : req.u;
   if (!u) throw err(404, 'Not found');
@@ -1084,8 +1112,16 @@ router.post('/api/my-sheet', h(async (req) => {
   return { ok: true, sheet: req.u.taskSheet };
 }));
 router.delete('/api/my-sheet', h((req) => { delete req.u.taskSheet; save(); return { ok: true }; }));
-// HR / admin: who in this department has added a sheet
-router.get('/api/my-sheet/people', mgr, h((req) => ({ people: db.users.filter((u) => u.taskSheet && u.active !== false && (!req.query.dept || (u.departments || []).includes(String(req.query.dept)))).map((u) => ({ id: u.id, name: u.name, title: u.taskSheet.title || '' })).sort((a, b) => a.name.localeCompare(b.name)) })));
+// HR / admin: who in this department has added a sheet, with their latest entry
+router.get('/api/my-sheet/people', mgr, h(async (req) => {
+  const list = db.users.filter((u) => u.taskSheet && u.active !== false && (!req.query.dept || req.query.dept === 'all' || (u.departments || []).includes(String(req.query.dept))));
+  const people = await Promise.all(list.map(async (u) => {
+    const p = { id: u.id, name: u.name, keys: u.departments || [], depts: (u.departments || []).map((k) => DEPT[k]?.name || k), title: u.taskSheet.title || '', url: u.taskSheet.url };
+    try { const d = await userSheetReader(u.taskSheet.id); Object.assign(p, lastEntry(d), { at: d.at }); } catch (e) { p.error = e.message; }
+    return p;
+  }));
+  return { people: people.sort((a, b) => a.name.localeCompare(b.name)) };
+}));
 
 // Tasks from the department's sheet tabs: your own rows (HR / admin: everyone's)
 router.get('/api/sheet-tasks', h((req) => {
@@ -1370,4 +1406,4 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, setUserSheetReader: (fn) => { userSheetReader = fn; }, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
