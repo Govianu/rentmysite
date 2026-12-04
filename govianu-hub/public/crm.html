@@ -350,13 +350,13 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .pli .pu{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pli .pdp,.pli .pw{color:var(--muted)}
 .pli .pn small.pm{display:none}
-.slh,.sli{grid-template-columns:minmax(0,2fr) 150px 80px 90px minmax(0,2.6fr)}
+.slh,.sli{grid-template-columns:minmax(0,2fr) 150px 90px minmax(0,2.8fr)}
 .sli .sw>div{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:.15rem}
 .sli .sw .swl,.sdept dt{color:var(--muted)}
 .sli .sw .swl{font-size:.8rem;margin-right:.3rem}
 .slinks{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0}
 .sdept{margin:.2rem 0 .9rem}.sdept h4{margin:.6rem 0 .3rem;font-size:.9rem}
-@media(max-width:820px){.sli{grid-template-columns:1fr auto}.sli .sr,.sli .sg{display:none}.sli .sw{grid-column:1/-1}}
+@media(max-width:820px){.sli{grid-template-columns:1fr auto}.sli .sg{display:none}.sli .sw{grid-column:1/-1}}
 @media(max-width:820px){.plh{display:none}.pli{grid-template-columns:1fr auto;gap:.25rem .8rem}.pli .pn{grid-column:1}.pli>span:nth-child(3){grid-column:2;grid-row:1}.pli .pdp,.pli .pw{display:none}.pli .pn small.pm{display:block}.pli .pu{grid-column:1/-1;font-size:.86rem}.pli .pu small{display:inline;margin-right:.4rem}}
 dialog.pd{position:fixed;inset:0 0 0 auto;margin:0;width:min(600px,100vw);height:100dvh;max-height:100dvh;border:0;border-left:1px solid var(--line);border-radius:0;padding:1.4rem 1.5rem 2.5rem;overflow:auto;box-shadow:-30px 0 60px -30px rgba(10,20,22,.45)}
 dialog.pd[open]{animation:pdin .22s ease-out}
@@ -1098,7 +1098,7 @@ function openRow(i){
 function openProject(id){
   var p = S.dd.projects.filter(function(x){ return x.id === id; })[0]; if (!p) return;
   var link = function(v){ return /^https?:\/\//.test(String(v).trim()) ? '<a href="' + esc(String(v).trim()) + '" target="_blank" rel="noopener">Open</a>' : esc(v); };
-  var facts = (p.revenue ? [["Revenue", "₹" + esc(p.revenue) + " Cr"]] : []).concat(p.rating ? [["Rating", esc(p.rating)]] : [], p.pin ? [["Map", link(p.pin)]] : [], p.tabs && p.tabs.length > 1 ? [["In sheet tabs", esc(p.tabs.join(", "))]] : [], Object.keys(p.fields || {}).map(function(k){ return [esc(k.replace(/:\s*$/, "")), link(p.fields[k])]; }));
+  var facts = [].concat(p.rating ? [["Rating", esc(p.rating)]] : [], p.pin ? [["Map", link(p.pin)]] : [], p.tabs && p.tabs.length > 1 ? [["In sheet tabs", esc(p.tabs.join(", "))]] : [], Object.keys(p.fields || {}).map(function(k){ return [esc(k.replace(/:\s*$/, "")), link(p.fields[k])]; }));
   var months = {}, order = [];
   p.updates.forEach(function(u){ var k = (u.date || "").slice(0, 7) || "—"; if (!months[k]){ months[k] = []; order.push(k); } months[k].push(u); });
   var dlg = document.getElementById("pd");
@@ -1150,7 +1150,7 @@ function apDraw(box){
     '<select id="fdept" aria-label="Department">' + opt("", "All departments", f.dept) + depts.map(function(x){ return opt(x[0], x[1], f.dept); }).join("") + "</select>" +
     '<select id="fwho" aria-label="Handled by">' + opt("", "Handled by anyone", f.who) + Object.keys(people).sort().map(function(n){ return opt(n, n, f.who); }).join("") + "</select>" +
     (S.me.manager ? "" : '<select id="fmine" aria-label="Whose">' + opt("", "All projects", f.mine) + opt("1", "My projects", f.mine) + "</select>") +
-    '<select id="fsort" aria-label="Sort">' + opt("recent", "Latest activity", f.sort) + opt("name", "Name A–Z", f.sort) + opt("rev", "Revenue, high first", f.sort) + "</select></div>" +
+    '<select id="fsort" aria-label="Sort">' + opt("recent", "Latest activity", f.sort) + opt("name", "Name A–Z", f.sort) + "</select></div>" +
     '<div id="fsum" class="fsum"></div><div id="aplist"></div>';
   wireFilters(box, f, function(){ S.apN = 60; apList(); });
   apList();
@@ -1161,7 +1161,7 @@ function apList(){
     return (!f.dept || p.dept === f.dept) && (!f.st || (f.st === "live" ? apGroup(p) === "live" : p.st.k === f.st)) && (!f.who || letters(p.who).indexOf(letters(f.who)) > -1) && (!f.mine || p.mine) &&
       (!q || (p.name + " " + p.details + " " + p.who + " " + p.deptName + " " + p.updates.map(function(u){ return u.text; }).join(" ")).toLowerCase().indexOf(q) > -1);
   });
-  list.sort(f.sort === "name" ? function(a, b){ return a.title.localeCompare(b.title); } : f.sort === "rev" ? function(a, b){ return (parseFloat(b.revenue) || 0) - (parseFloat(a.revenue) || 0); } : function(a, b){ return lastDate(b).localeCompare(lastDate(a)) || a.title.localeCompare(b.title); });
+  list.sort(f.sort === "name" ? function(a, b){ return a.title.localeCompare(b.title); } : function(a, b){ return lastDate(b).localeCompare(lastDate(a)) || a.title.localeCompare(b.title); });
   var n = {upcoming: 0, live: 0, completed: 0}; list.forEach(function(p){ n[apGroup(p)]++; });
   var any = f.q || f.st || f.dept || f.who || f.mine;
   document.getElementById("fsum").innerHTML = "<b>" + plural(list.length, "project") + "</b> · " + n.upcoming + " upcoming · " + n.live + " ongoing · " + n.completed + " completed" + (any ? ' · <button class="linkbtn" id="fclr">Clear filters</button>' : "");
@@ -1198,7 +1198,7 @@ function sumDraw(box){
     '<select id="fst" aria-label="Status">' + opt("", "All statuses", f.st) + ["completed", "ongoing", "upcoming", "handover"].map(function(k){ return opt(k, SUM_ST[k][0], f.st); }).join("") + "</select>" +
     (fixed ? "" : '<select id="fdept" aria-label="Department">' + opt("", "All departments", f.dept) + depts.map(function(x){ return opt(x[0], x[1], f.dept); }).join("") + "</select>") +
     '<select id="fwork" aria-label="Which projects">' + opt("", "All projects", f.work) + opt("1", f.dept ? "Only with " + (deptLabel(f.dept) || "this department") + " notes" : "Only with notes", f.work) + "</select>" +
-    '<select id="fsort" aria-label="Sort">' + opt("sheet", "As in the sheet", f.sort) + opt("name", "Name A–Z", f.sort) + opt("rev", "Revenue, high first", f.sort) + opt("rating", "Rating, high first", f.sort) + "</select></div>" +
+    '<select id="fsort" aria-label="Sort">' + opt("sheet", "As in the sheet", f.sort) + opt("name", "Name A–Z", f.sort) + opt("rating", "Rating, high first", f.sort) + "</select></div>" +
     '<div id="skp"></div><div id="fsum" class="fsum"></div><div id="slist"></div>' +
     '<p class="meta" style="margin-top:.8rem">From the “' + esc(s.tab) + "” tab of the sheet" + (s.at ? ", read " + agoShort(s.at) : "") + ". It is read again every few minutes – change the sheet and the dashboard follows.</p>";
   wireFilters(box, f, function(){ S.sumN = 80; sumList(); });
@@ -1211,17 +1211,17 @@ function sumList(){
       (!q || (p.name + " " + p.details + " " + p.place + " " + p.section + " " + p.work.map(function(w){ return w.label + " " + w.text; }).join(" ")).toLowerCase().indexOf(q) > -1);
   });
   var num = function(v){ return parseFloat(String(v || "").replace(/[^\d.]/g, "")) || 0; };
-  list.sort(f.sort === "name" ? function(a, b){ return a.title.localeCompare(b.title); } : f.sort === "rev" ? function(a, b){ return num(b.revenue) - num(a.revenue) || a.n - b.n; } : f.sort === "rating" ? function(a, b){ return num(b.rating) - num(a.rating) || a.n - b.n; } : function(a, b){ return a.n - b.n; });
-  var n = {completed: 0, ongoing: 0, upcoming: 0, handover: 0}, rev = 0;
-  list.forEach(function(p){ if (n[p.status] !== undefined) n[p.status]++; rev += num(p.revenue); });
-  document.getElementById("skp").innerHTML = '<div class="kstrip"><div><b>' + list.length + '</b><span>Projects</span></div><div><b>' + n.ongoing + '</b><span>Ongoing</span></div><div><b>' + n.upcoming + '</b><span>Upcoming</span></div><div><b>' + n.completed + '</b><span>Completed</span></div><div><b>' + n.handover + '</b><span>Handover (govt works)</span></div><div><b>' + (rev ? "₹" + (Math.round(rev * 100) / 100) + " Cr" : "—") + "</b><span>Revenue</span></div></div>";
+  list.sort(f.sort === "name" ? function(a, b){ return a.title.localeCompare(b.title); } : f.sort === "rating" ? function(a, b){ return num(b.rating) - num(a.rating) || a.n - b.n; } : function(a, b){ return a.n - b.n; });
+  var n = {completed: 0, ongoing: 0, upcoming: 0, handover: 0};
+  list.forEach(function(p){ if (n[p.status] !== undefined) n[p.status]++; });
+  document.getElementById("skp").innerHTML = '<div class="kstrip"><div><b>' + list.length + '</b><span>Projects</span></div><div><b>' + n.ongoing + '</b><span>Ongoing</span></div><div><b>' + n.upcoming + '</b><span>Upcoming</span></div><div><b>' + n.completed + '</b><span>Completed</span></div><div><b>' + n.handover + '</b><span>Handover (govt works)</span></div></div>';
   var any = f.q || f.st || (f.dept && !f.key) || (f.work && !f.key) || (f.key && !f.work);
   document.getElementById("fsum").innerHTML = "<b>" + plural(list.length, "project") + "</b>" + (f.dept ? " · " + esc(deptLabel(f.dept)) + " columns: " + esc(s.cols.filter(function(c){ return c.dept === f.dept; }).map(function(c){ return c.label; }).join(", ")) : "") + (any ? ' · <button class="linkbtn" id="fclr">Clear filters</button>' : "");
   var c = document.getElementById("fclr"); if (c) c.onclick = function(){ S.sumF = null; summaryView(document.getElementById("slist").parentNode, f.key); };
-  document.getElementById("slist").innerHTML = list.length ? '<div class="plist"><div class="plh slh"><span>Project</span><span>Status</span><span>Revenue</span><span>Rating</span><span>' + (f.dept ? esc(deptLabel(f.dept)) + " notes" : "Where it stands") + "</span></div>" +
+  document.getElementById("slist").innerHTML = list.length ? '<div class="plist"><div class="plh slh"><span>Project</span><span>Status</span><span>Rating</span><span>' + (f.dept ? esc(deptLabel(f.dept)) + " notes" : "Where it stands") + "</span></div>" +
     list.slice(0, S.sumN).map(function(p){
       var w = sumWork(p, f), st = SUM_ST[p.status] || SUM_ST.other;
-      return '<button class="pli sli" data-s="' + p.n + '"><span class="pn"><b>' + esc(p.title) + "</b>" + (p.details || p.place ? "<small>" + esc([p.details, p.place].filter(Boolean).join(" · ")) + "</small>" : "") + '</span><span><span class="pill ' + st[1] + '">' + esc(st[0]) + '</span></span><span class="sr">' + (p.revenue ? "₹" + esc(p.revenue) + " Cr" : "—") + '</span><span class="sg">' + (/^[1-5]$/.test(p.rating) ? stars(+p.rating) : esc(p.rating || "—")) + '</span><span class="sw">' +
+      return '<button class="pli sli" data-s="' + p.n + '"><span class="pn"><b>' + esc(p.title) + "</b>" + (p.details || p.place ? "<small>" + esc([p.details, p.place].filter(Boolean).join(" · ")) + "</small>" : "") + '</span><span><span class="pill ' + st[1] + '">' + esc(st[0]) + '</span></span><span class="sg">' + (/^[1-5]$/.test(p.rating) ? stars(+p.rating) : esc(p.rating || "—")) + '</span><span class="sw">' +
         (w.length ? w.slice(0, 3).map(function(x){ return '<div><span class="swl">' + esc(x.label) + "</span>" + esc(x.text) + "</div>"; }).join("") + (w.length > 3 ? "<small>+" + (w.length - 3) + " more</small>" : "") : '<small>Nothing written yet</small>') + "</span></button>";
     }).join("") + "</div>" + (list.length > S.sumN ? '<button class="btn ghost sm" id="smore" style="margin-top:.8rem">Show more (' + (list.length - S.sumN) + " left)</button>" : "")
     : '<p class="empty card">No project matches these filters.</p>';
@@ -1234,7 +1234,7 @@ function openSummary(n){
   var groups = [], by = {};
   p.work.forEach(function(w){ var g = w.dept ? deptLabel(w.dept) || w.dept : "Other"; if (!by[g]) { by[g] = []; groups.push(g); } by[g].push(w); });
   var sec = (s.sections || []).filter(function(x){ return x.name === p.section; })[0];
-  var facts = [].concat(p.revenue ? [["Revenue", "₹" + esc(p.revenue) + " Cr"]] : [], p.rating ? [["Rating", /^[1-5]$/.test(p.rating) ? stars(+p.rating) + " " + esc(p.rating) + " of 5" : esc(p.rating)]] : [], p.place ? [["Place", esc(p.place)]] : [], [["In the sheet", esc(s.tab) + ", row " + p.row + (p.section ? " · " + esc(tidy(p.section)) : "")]]);
+  var facts = [].concat(p.rating ? [["Rating", /^[1-5]$/.test(p.rating) ? stars(+p.rating) + " " + esc(p.rating) + " of 5" : esc(p.rating)]] : [], p.place ? [["Place", esc(p.place)]] : [], [["In the sheet", esc(s.tab) + ", row " + p.row + (p.section ? " · " + esc(tidy(p.section)) : "")]]);
   dlg.innerHTML = '<div class="pd-head"><div><span class="pill ' + st[1] + '">' + esc(st[0]) + "</span><h2>" + esc(p.title) + '</h2></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
     (p.details ? '<p class="pd-det">' + esc(p.details) + "</p>" : "") +
     '<dl class="facts">' + facts.map(function(x){ return "<dt>" + x[0] + "</dt><dd>" + x[1] + "</dd>"; }).join("") + "</dl>" +
@@ -1258,7 +1258,7 @@ function helpPage(){
   var mgr = S.me.manager, o = S.me.office || {};
   var n = 0, step = function(ic, t, d){ return '<div class="hstep"><span class="hic">' + (ic === "#" ? ++n : "") + "</span><div><b>" + t + "</b><p>" + d + "</p></div></div>"; };
   V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">How the dashboard works</h1><p class="meta">A two-minute tour. Watch it once – the steps below are a quick reference.</p></div></div>' +
-    '<div class="card vidcard"><video controls preload="metadata" playsinline src="' + API.replace(/\/api$/, "") + '/how-it-works.mp4?v=3"></video></div>' +
+    '<div class="card vidcard"><video controls preload="metadata" playsinline src="' + API.replace(/\/api$/, "") + '/how-it-works.mp4?v=4"></video></div>' +
     '<div class="grid g2" style="margin-top:1rem"><section class="card"><h2>Your day in six steps</h2>' +
       step("#", "Log in for the day", "When you start work, press <b>Log in for the day</b> on My day. Office is " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "; up to " + esc(o.inTime || "9:15 AM") + " is on time, after that you are late and HR is told.") +
       step("#", "Write today’s priority tasks", "On My day, write what you’ll get done – one per line – and press <b>Send tasks</b>. Tick each one when it’s done.") +
