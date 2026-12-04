@@ -43,8 +43,14 @@ function toCall(x, emp) {
     talk: missed ? 0 : dur, startedAt: at, createdAt: at,
     legs: [{ type: 'agent', phone: empPhone, result: missed ? 'missed' : 'answered' }],
     empName: e.emp_name || '', empPhone, clientName: /^unknown$/i.test(String(x.client_name || '').trim()) ? '' : x.client_name || '', note: x.note || '', crmStatus: x.crm_status || '',
-    recordingUrl: /^https?:\/\//.test(String(x.call_recording_url || '')) ? x.call_recording_url : '', callType: x.call_type || '',
+    recordingUrl: recUrl(x), callType: x.call_type || '',
   };
+}
+// the recording link: call_recording_url, or any other field with "record" in its name that holds a web link
+function recUrl(x) {
+  const keys = ['call_recording_url', 'recording_url', 'call_recording'].concat(Object.keys(x).filter((k) => /record/i.test(k)));
+  for (const k of keys) { const v = String(x[k] || '').trim(); if (/^https?:\/\//i.test(v)) return v; }
+  return '';
 }
 function add(list) {
   let n = 0;
