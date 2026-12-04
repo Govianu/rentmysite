@@ -74,13 +74,15 @@ function fromWebhook(body) {
   return add(out);
 }
 
-// pull the calls synced to Callyzer since the last pull (with 30 minutes overlap); the first time, the last 7 days
+// pull the calls synced to Callyzer in the last 12 hours (the first time: the last 7 days)
 let busy = false;
 async function pull() {
   if (!token()) return { ok: false, error: 'CALLYZER_API_TOKEN is not set in the hub .env' };
   if (busy) return { ok: false, error: 'A sync is already running' };
   busy = true;
-  const to = Math.floor(Date.now() / 1000), from = st.lastSync ? Math.floor(st.lastSync / 1000) - 1800 : to - 7 * 86400;
+  // every pull reads 12 hours back (not only since the last pull): Callyzer's time filter may be read in IST rather
+  // than UTC, and phones upload late; calls already stored are just updated, never doubled
+  const to = Math.floor(Date.now() / 1000), from = st.lastSync ? Math.min(Math.floor(st.lastSync / 1000) - 1800, to - 12 * 3600) : to - 7 * 86400;
   // once an hour: re-read the last 36 hours by call time, so recordings and notes that reach Callyzer after the call
   // (the phone uploads them later) are picked up too
   const recheck = st.lastSync && Date.now() - (st.lastRecheck || 0) > 3600_000;
