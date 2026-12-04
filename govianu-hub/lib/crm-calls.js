@@ -3,6 +3,8 @@
 // matched to them by the phone number they add on their profile (the number MyOperator rings) or by their email.
 const IST = 'Asia/Kolkata';
 const hub = () => require('./store');
+// MyOperator calls (hub store) and the Sales team's own-phone calls from Callyzer (lib/callyzer.js)
+const allCalls = () => Object.values(hub().db.calls).concat(require('./callyzer').list());
 const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: IST });
 const startOf = (date) => new Date(date + 'T00:00:00+05:30').getTime();
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
@@ -39,8 +41,9 @@ function callOut(c, part) {
     // in plain words, for the list
     what: out ? (connected ? 'You called – they picked up' : 'You called – no answer') : part === 'missed' ? 'Rang on your phone – missed' : 'They called – you answered',
     talkSec: part === 'talked' ? Number(c.talk) || 0 : 0,
-    phone: c.phone, name: lead?.name || '', brand: c.brand || lead?.brand || '', stage: lead?.stage || '',
-    hasRecording: Boolean(c.recording_filename) && part === 'talked',
+    phone: c.phone, name: lead?.name || c.clientName || '', brand: c.source === 'callyzer' ? '' : c.brand || lead?.brand || '', stage: lead?.stage || '',
+    via: c.source === 'callyzer' ? 'phone' : 'myoperator', note: c.note || '', crmStatus: c.crmStatus || '',
+    hasRecording: Boolean(c.recording_filename || c.recordingUrl) && part === 'talked',
     calledBack: part === 'missed' ? calledBackAfter(c) : undefined,
   };
 }
@@ -48,7 +51,7 @@ function callOut(c, part) {
 function calledBackAfter(c) {
   const { db } = hub();
   const at = c.startedAt || c.createdAt;
-  return Object.values(db.calls).some((x) => x.phone === c.phone && x.id !== c.id && (x.startedAt || x.createdAt) > at && (x.direction === 'outgoing' || x.status === 'bridged'));
+  return allCalls().some((x) => x.phone === c.phone && x.id !== c.id && (x.startedAt || x.createdAt) > at && (x.direction === 'outgoing' || x.status === 'bridged'));
 }
 
 // One person's day (or days): the numbers and every call
@@ -57,7 +60,7 @@ function summary(u, from, to = from) {
   const { db } = hub();
   const me = identity(u), a = startOf(from), b = startOf(to) + 86_400_000;
   const calls = [];
-  for (const c of Object.values(db.calls)) {
+  for (const c of allCalls()) {
     const at = c.startedAt || c.createdAt;
     if (!(at >= a && at < b)) continue;
     const part = partIn(c, me);
@@ -90,7 +93,7 @@ function summary(u, from, to = from) {
 
 // Can this CRM user open this call (theirs, or HR / admin)?
 function canOpen(u, callId, manager) {
-  const c = hub().db.calls[callId];
+  const c = hub().db.calls[callId] || require('./callyzer').get(callId);
   if (!c) return null;
   return manager || partIn(c, identity(u)) === 'talked' ? c : null;
 }

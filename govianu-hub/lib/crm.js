@@ -556,6 +556,16 @@ router.post('/api/code/verify', h((req, res) => {
 }));
 router.post('/api/logout', (req, res) => { res.clearCookie(COOKIE, { path: '/' }); res.json({ ok: true }); });
 
+// Callyzer webhook: Callyzer → Connectors → API & Webhook → Webhook Config, URL
+//   https://hub.govianu.com/crm/api/webhooks/callyzer?key=<CALLYZER_WEBHOOK_KEY>
+router.post('/api/webhooks/callyzer', express.json({ limit: '10mb' }), (req, res) => {
+  const want = String(process.env.CALLYZER_WEBHOOK_KEY || '');
+  const got = String(req.query.key || req.get('x-webhook-key') || req.get('secret') || req.get('x-secret') || '').replace(/^Bearer\s+/i, '');
+  if (!want || got.length !== want.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) return res.status(401).json({ error: 'Key not accepted' });
+  const n = callyzer.fromWebhook(req.body);
+  res.json({ ok: true, added: n });
+});
+
 // Everything below needs a signed-in employee
 router.use('/api', (req, res, next) => {
   try {
@@ -582,7 +592,7 @@ router.get('/api/me', h((req) => ({
   people: req.mgr ? db.users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, departments: u.departments })) : undefined,
   // calls show for Sales and for anyone whose phone number is linked to MyOperator
   // My calls shows only for people whose calls come through the company MyOperator number (810); own-SIM phones are not visible to us
-  calls: { show: isSales(req.u) && calls.identity(req.u).ids.size > 0, linked: isSales(req.u) && calls.linked(req.u), sales: isSales(req.u) },
+  calls: { show: isSales(req.u) && calls.linked(req.u), linked: isSales(req.u) && calls.linked(req.u), sales: isSales(req.u) },
 })));
 router.post('/api/password', h((req) => {
   if (!checkPw(req.body.old, req.u.pw)) throw err(400, 'Current password is wrong');
@@ -734,6 +744,7 @@ function applyDpr(r, u, manager) {
 
 // ───────── calls (MyOperator, through the hub) and the Google Sheet ─────────
 const calls = require('./crm-calls');
+const callyzer = require('./callyzer');
 // calls belong to Sales only: nobody else gets a calls card, call numbers in the DPR email or in the sheet
 const isSales = (u) => Boolean(u && (u.departments || []).includes('sales'));
 const callsFor = (u, date) => { if (!isSales(u)) return null; try { return calls.summary(u, date); } catch { return null; } };
@@ -790,11 +801,17 @@ router.get('/api/calls/:id/recording', h(async (req, res) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Calls are only for the Sales team');
   const c = calls.canOpen(req.u, req.params.id, req.mgr);
   if (!c) throw err(404, 'Recording not found');
+  if (c.recordingUrl) return res.redirect(c.recordingUrl); // Callyzer: its own link
   const myop = require('./myop');
   if (!c.recording_filename) throw err(404, 'This call has no recording');
   if (!myop.callingConfigured()) throw err(503, 'Recordings are not switched on yet: set MYOP_CALL_TOKEN (or the tokens in MYOP_LINES) in the hub .env');
   res.redirect(await myop.recordingLink(c.recording_filename, c.line));
 }));
+
+// Callyzer (Sales phones): status for HR, and "Sync now"
+const salesPhones = () => new Set(db.users.filter((u) => u.active !== false && isSales(u)).map((u) => require('./store').normPhone(u.phone)).filter(Boolean));
+router.get('/api/callyzer', mgr, h(() => callyzer.status(salesPhones())));
+router.post('/api/callyzer/sync', mgr, h(async () => ({ ...(await callyzer.pull()), ...callyzer.status(salesPhones()) })));
 
 // Google Sheet: status, and "Sync now" for HR / admin
 const sheetLib = require('./crm-sheet');
@@ -1137,4 +1154,4 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, startRules: () => rules.start(), setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); } };
+module.exports = { router, addExpected, rules, startRules: () => { rules.start(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; }, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };

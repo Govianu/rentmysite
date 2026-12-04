@@ -563,7 +563,7 @@ function callTiles(t){
 function callRow(c){
   var who = c.name ? esc(c.name) + ' <span class="meta">' + esc(showPhone(c.phone)) + "</span>" : esc(showPhone(c.phone));
   var icon = c.part === "missed" ? "c-miss" : c.direction === "out" ? (c.connected ? "c-out" : "c-none") : "c-in";
-  return '<li class="crow"><span class="cdot ' + icon + '" aria-hidden="true"></span><div class="cmain"><div><b>' + who + '</b></div><div class="meta">' + time(c.at) + " · " + esc(c.what) + (c.talkSec ? " · " + mins(c.talkSec) : "") + (c.brand ? " · " + (c.brand === "pmb" ? "PartnerMyBusiness" : c.brand === "rentmysite" ? "RentMySite" : c.brand.charAt(0).toUpperCase() + c.brand.slice(1)) : "") + "</div></div>" +
+  return '<li class="crow"><span class="cdot ' + icon + '" aria-hidden="true"></span><div class="cmain"><div><b>' + who + '</b></div><div class="meta">' + time(c.at) + " · " + esc(c.what) + (c.talkSec ? " · " + mins(c.talkSec) : "") + (c.via === "phone" ? " · mobile" : "") + (c.crmStatus ? " · " + esc(c.crmStatus) : "") + (c.brand ? " · " + (c.brand === "pmb" ? "PartnerMyBusiness" : c.brand === "rentmysite" ? "RentMySite" : c.brand.charAt(0).toUpperCase() + c.brand.slice(1)) : "") + "</div></div>" +
     '<div class="cact">' + (c.hasRecording ? '<button class="btn ghost sm" data-play="' + esc(c.id) + '">Play</button>' : "") +
     (c.part === "missed" ? (c.calledBack ? '<span class="pill ok">Called back</span>' : !(S.me.calls && S.me.calls.sales) ? '<span class="pill bad">Not called back</span>' : '<a class="btn sm" href="tel:' + esc(telOf("+" + c.phone)) + '">Call back</a>') : "") + "</div></li>";
 }
@@ -618,9 +618,20 @@ function salesCalls(){
       '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls</th><th>Connected</th><th>Missed</th><th>Leads reached</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
       (d.rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + "</div></td><td>" + r.calls + (r.calls ? ' <span class="meta">(' + r.callsOut + " out, " + r.callsIn + " in)</span>" : "") + "</td><td>" + r.connected + "</td><td>" + (r.missed ? (r.missedNotCalledBack ? '<span class="pill bad">' + r.missed + " · " + r.missedNotCalledBack + " to call back</span>" : r.missed + ' <span class="meta">all called back</span>') : "0") + "</td><td>" + r.leadsApproached + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
+    var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });
   }).catch(fail);
+}
+// Callyzer (calls from the Sales team's own phones): when it last synced, and phones not linked to anyone yet
+function czLine(el){
+  api("/callyzer").then(function(s){
+    if (!s.api && !s.webhook) { el.innerHTML = "Mobile calls (Callyzer): not connected – add CALLYZER_API_TOKEN to the hub .env."; return; }
+    el.innerHTML = "Mobile calls (Callyzer): " + (s.error ? '<span style="color:var(--bad)">' + esc(s.error) + "</span>" : s.lastOk || s.lastWebhook ? "synced " + agoShort(Math.max(s.lastOk || 0, s.lastWebhook || 0)) : "waiting for the first sync") + " · " + plural(s.calls, "call") + " stored" +
+      (s.api ? ' · <button class="linkbtn" id="czs">Sync now</button>' : "") +
+      (s.unmatched.length ? '<br><span style="color:var(--warn)">Not linked to anyone yet: ' + s.unmatched.map(function(u){ return esc(u.name || "?") + " (" + esc(showPhone(u.phone)) + ")"; }).join(", ") + " – set that number as the person’s mobile in their profile (Employees).</span>" : "");
+    var b = document.getElementById("czs"); if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Syncing…"; api("/callyzer/sync", {method: "POST"}).then(function(r){ toast(r.ok ? plural(r.added, "new call") + " from Callyzer" : r.error); salesCalls(); }).catch(fail); };
+  }).catch(function(){ el.innerHTML = ""; });
 }
 function personCalls(uid, date){
   api("/calls?uid=" + uid + "&date=" + date).then(function(d){
