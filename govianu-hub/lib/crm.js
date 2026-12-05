@@ -924,7 +924,7 @@ router.get('/api/poa', h((req) => {
 }));
 router.post('/api/poa', h((req) => {
   const items = (Array.isArray(req.body.items) ? req.body.items : String(req.body.text || '').split('\n'))
-    .map((x) => String(x || '').replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim().slice(0, 300)).filter(Boolean).slice(0, 30);
+    .map((x) => String(x || '').replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim()).filter(Boolean);
   if (!items.length) throw err(400, 'Write at least one thing you will do today');
   const dept = req.dept === 'all' ? String(req.body.dept || (req.u.departments || [])[0] || '') : req.dept;
   const d = today();
@@ -948,7 +948,7 @@ router.post('/api/dpr', h((req) => {
   const dept = req.dept === 'all' ? String(req.body.dept || '') : req.dept;
   if (!DEPT[dept]) throw err(400, 'Choose the department for this report');
   const summary = String(req.body.summary || '').trim();
-  const items = (Array.isArray(req.body.items) ? req.body.items : []).filter((i) => i && String(i.text || '').trim()).slice(0, 30);
+  const items = (Array.isArray(req.body.items) ? req.body.items : []).filter((i) => i && String(i.text || '').trim());
   if (!summary && !items.length) throw err(400, 'Write what you did today');
   const d = today();
   let r = db.dprs.find((x) => x.uid === req.u.id && x.date === d && x.dept === dept);

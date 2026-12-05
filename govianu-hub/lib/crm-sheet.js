@@ -72,10 +72,13 @@ function createSync(ctx) {
     return +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31 ? `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
   };
 
+  // a Google Sheets cell holds at most 50,000 characters: a very long DPR is shortened in the sheet only (the dashboard
+  // and the email keep all of it), and that shortened copy counts as the same DPR when the sheet is read back
+  const CELL = 49000, clip = (x) => { const t = String(x ?? ''); return t.length > CELL ? t.slice(0, CELL) + ' …(continued in the dashboard)' : t; };
   function rowFor(r, u, calls) {
     const t = calls?.totals;
     const row = new Array(HEAD.length).fill('');
-    Object.assign(row, { [C.date]: toDmy(r.date), [C.name]: u.name, [C.email]: u.email, [C.dept]: DEPT[r.dept]?.name || r.dept, [C.summary]: r.summary || '', [C.updates]: updatesText(r) });
+    Object.assign(row, { [C.date]: toDmy(r.date), [C.name]: u.name, [C.email]: u.email, [C.dept]: DEPT[r.dept]?.name || r.dept, [C.summary]: clip(r.summary || ''), [C.updates]: clip(updatesText(r)) });
     if (t) Object.assign(row, { [C.calls]: t.calls, [C.picked]: t.connected, [C.missed]: t.missed, [C.leads]: t.leadsApproached, [C.talk]: Math.round(t.talkSec / 60), [C.recs]: t.recordings });
     row[C.from] = r.source === 'sheet' ? 'Sheet' : 'Dashboard';
     return row.map((x) => (x === undefined || x === null ? '' : x));
@@ -216,7 +219,7 @@ function createSync(ctx) {
           if (!summary && !upd) return;
           const h = hash(summary, upd);
           let r = db.dprs.find((x) => x.uid === u.id && x.date === date && x.dept === d.key);
-          if (r && (r.sheetHash === h || hash(r.summary, updatesText(r)) === h)) { r.sheetHash = h; return; }
+          if (r && (r.sheetHash === h || hash(r.summary, updatesText(r)) === h || hash(clip(r.summary || '').trim(), clip(updatesText(r)).trim()) === h)) { r.sheetHash = h; return; }
           if (r && r.at > (r.syncedAt || 0)) return; // changed in the dashboard since the last sync: the dashboard wins
           if (!r) { r = { id: uid(), uid: u.id, date, dept: d.key }; db.dprs.push(r); }
           Object.assign(r, { summary, items: parseUpdates(d.key, upd), at: now(), source: 'sheet' });
