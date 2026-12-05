@@ -1196,34 +1196,25 @@ function deptOverview(box, d, key){
 // filter bar state for the Department lists
 function DF(){ return S.df || (S.df = {q: "", who: "", st: "", month: ""}); }
 function peopleOf(list){ var o = {}; list.forEach(function(x){ if (x.userName) o[x.userName] = 1; }); return Object.keys(o).sort(); }
+// Department → Tasks: the team board (HR / admin) or your own sheets, then the dashboard's tasks
+// (the department sheet's task tabs are no longer listed here – it was confusing)
 function deptTasks(box, key){
   var m = S.me, f = DF();
   box.innerHTML = '<p class="meta">Loading…</p>';
-  Promise.all([deptWork(key), api("/sheet-tasks?dept=" + key).catch(function(){ return {tasks: [], tabs: []}; })]).then(function(rr){
-    var w = rr[0], st = rr[1]; S.stasks = st.tasks;
+  deptWork(key).then(function(w){
     var draw = function(){
       var q = f.q.toLowerCase();
       var list = w.tasks.filter(function(t){ return (!f.who || t.userName === f.who) && (!f.st || (f.st === "open" ? !t.doneAt : t.doneAt)) && (!q || (t.title + " " + (t.project || "")).toLowerCase().indexOf(q) > -1); });
       var open = list.filter(function(t){ return !t.doneAt; }), done = list.filter(function(t){ return t.doneAt; }).sort(function(a, b){ return b.doneAt - a.doneAt; }).slice(0, 60);
-      var sl = st.tasks.filter(function(t){ return (!f.who || nameIn(t.to, f.who)) && (!f.st || (f.st === "open" ? !t.done : t.done)) && (!f.tab || t.label === f.tab) && (!f.sst || t.status === f.sst) && (!q || (t.title + " " + (t.fields || []).map(function(x){ return x[1]; }).join(" ")).toLowerCase().indexOf(q) > -1); });
-      var sheetHtml = '<section class="card" style="margin-top:1rem"><div class="row" style="align-items:center;justify-content:space-between"><h2 style="margin:0">From the sheet <span class="meta">' + sl.length + '</span></h2><div><span class="meta" id="stat">' + (st.at ? "Synced " + agoShort(st.at) : "Not synced yet") + '</span> <button class="btn ghost sm" id="ssync" type="button">Sync from sheet</button></div></div>' +
-        '<p class="meta" style="margin:.3rem 0 .4rem">' + (m.manager ? "Every task in this department’s sheet tabs (" + esc((st.tabs || []).join(", ") || "none yet") + ")." : "Tasks assigned to you in this department’s sheet tabs – the same rows HR sees.") + " The sheet is read again every few minutes.</p>" +
-        (sheetGroups(sl.slice(0, S.stN || 80)) || '<p class="empty">' + (st.tasks.length ? "No sheet task matches these filters." : m.manager ? "No tasks in the sheet tabs yet." : "No tasks with your name in the sheet yet.") + "</p>") +
-        (sl.length > (S.stN || 80) ? '<button class="btn ghost sm" id="stmore" style="margin-top:.6rem">Show more (' + (sl.length - (S.stN || 80)) + " left)</button>" : "") + "</section>";
-      document.getElementById("dlist").innerHTML = sheetHtml +
+      document.getElementById("dlist").innerHTML =
         (f.st !== "done" ? '<section class="card"><h2>Still to do <span class="meta">' + open.length + "</span></h2>" + (open.map(taskRow).join("") || '<p class="empty">' + (m.manager ? "No open tasks." : "Nothing pending.") + "</p>") + (m.manager ? "" : '<button class="btn ghost sm" id="gotd" style="margin-top:.8rem">Write today’s tasks on My day</button>') + "</section>" : "") +
         (f.st !== "open" ? '<section class="card" style="margin-top:1rem"><h2>Done <span class="meta">' + done.length + "</span></h2>" + (done.map(taskRow).join("") || '<p class="empty">Nothing done yet.</p>') + "</section>" : "");
       var g = document.getElementById("gotd"); if (g) g.onclick = function(){ S.tab = "today"; render(); };
-      var sm = document.getElementById("stmore"); if (sm) sm.onclick = function(){ S.stN = (S.stN || 80) + 200; draw(); };
-      var sy = document.getElementById("ssync"); if (sy) sy.onclick = function(){ sy.disabled = true; sy.textContent = "Syncing…"; api("/sheet-sync", {method: "POST"}).then(function(r){ toast(r.recent ? "The sheet was synced less than a minute ago" : "Synced from the sheet"); deptTasks(box, key); }).catch(function(e){ sy.disabled = false; sy.textContent = "Sync from sheet"; fail(e); }); };
-      document.querySelectorAll("#dlist [data-st]").forEach(function(b){ b.onclick = function(){ openSheetTask(b.dataset.st); }; });
       wireTasks(function(){ deptTasks(box, key); });
     };
     box.innerHTML = '<div id="mysheet"></div><div class="fbar"><input id="fq" type="search" placeholder="Search tasks" value="' + esc(f.q) + '">' +
       '<select id="fst" aria-label="Status">' + opt("", "Open and done", f.st) + opt("open", "Open only", f.st) + opt("done", "Done only", f.st) + "</select>" +
-      (m.manager ? '<select id="fwho" aria-label="Person">' + opt("", "Everyone", f.who) + sheetPeople(w.tasks, st.tasks).map(function(n){ return opt(n, n, f.who); }).join("") + "</select>" : "") +
-      ((st.tabs || []).length > 1 ? '<select id="ftab" aria-label="Sheet tab">' + opt("", "All sheet tabs", f.tab) + st.tabs.map(function(t){ return opt(t, t, f.tab); }).join("") + "</select>" : "") +
-      (function(){ var o = {}; st.tasks.forEach(function(t){ if (t.status && t.status.length < 60) o[t.status] = (o[t.status] || 0) + 1; }); var k = Object.keys(o).sort(function(a, b){ return o[b] - o[a]; }); return k.length > 1 && k.length <= 40 ? '<select id="fsst" aria-label="Sheet status">' + opt("", "Any sheet status", f.sst) + k.map(function(x){ return opt(x, x + " (" + o[x] + ")", f.sst); }).join("") + "</select>" : ""; })() + '</div><div id="dlist"></div>';
+      (m.manager ? '<select id="fwho" aria-label="Person">' + opt("", "Everyone", f.who) + peopleOf(w.tasks).map(function(n){ return opt(n, n, f.who); }).join("") + "</select>" : "") + '</div><div id="dlist"></div>';
     wireFilters(box, f, draw); draw();
     mySheetInit(key);
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
