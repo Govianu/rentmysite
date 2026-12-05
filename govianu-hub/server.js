@@ -367,10 +367,10 @@ r.post('/api/notifications/read', h((req) => {
 }));
 
 // ───── imports & campaign (admin) ─────
-r.post('/api/import/csv', admin, h((req) => leadsLib.importCsv(req.body, { brand: brandOf(req) || 'rentmysite', tab: req.query.tab || 'csv' })));
+r.post('/api/import/csv', admin, h((req) => leadsLib.importCsv(req.body, { brand: brandOf(req) || 'rentmysite', tab: req.query.tab || 'csv', segment: req.query.segment || undefined })));
 r.post('/api/import/sheet', admin, h(async (req) => {
   if (!leadsLib.sheetsConfigured()) throw new Error('Google service account not set up – use CSV upload, or see README');
-  return leadsLib.importSheet(req.body.tab || 'Enq - Owner', brandOf(req) || 'rentmysite');
+  return leadsLib.importSheet(req.body.tab || 'Enq - Owner', brandOf(req) || 'rentmysite', req.body.segment || undefined);
 }));
 r.post('/api/import/dnd', admin, h((req) => leadsLib.importDnd(req.body?.tab)));
 r.post('/api/import/site', admin, h((req) => leadsLib.syncFromSite(brandOf(req) || 'rentmysite')));
@@ -450,6 +450,42 @@ r.post('/api/campaign/clear', admin, h(() => {
 r.post('/api/campaign/:action', admin, h((req) => {
   if (req.params.action === 'start' && !db.settings.waPhoneNumberId && !myop.DRY_RUN) throw new Error('WhatsApp number id not known yet: set the MyOperator webhook first and let one customer message come in, or enter it in Settings');
   engine.setCampaignRunning(req.params.action === 'start');
+}));
+
+// ───── PMB outreach: first approach to lists (schools now) from the PMB number ─────
+r.get('/api/outreach', admin, h(async () => {
+  const out = require('./lib/outreach');
+  return { settings: out.settings(), segments: Object.fromEntries(Object.entries(out.SEGMENTS).map(([k, v]) => [k, { label: v.label, template: v.template, text: v.text }])),
+    templates: await out.templateStatus(), stats: out.stats(), running: Boolean(db.outreachRunning), status: db.outreachStatus || 'off', pausedReason: db.outreachPausedReason || '',
+    sentToday: db.sentToday.date === new Date().toISOString().slice(0, 10) ? db.sentToday.pmb || 0 : 0, pmbNumber: Boolean(myop.pmbWaId()) };
+}));
+r.post('/api/outreach/templates', admin, h(() => require('./lib/outreach').createTemplates()));
+r.post('/api/outreach/test', admin, h(async (req) => {
+  const out = require('./lib/outreach');
+  const phone = require('./lib/store').normPhone(req.body.phone);
+  if (!phone) throw new Error('Enter a valid Indian mobile number');
+  const seg = out.SEGMENTS[req.body.segment] ? req.body.segment : 'school';
+  const f = out.firstMessage({ name: String(req.body.name || '').trim(), segment: seg });
+  const r2 = await myop.sendTemplate(phone, f.template, { body: f.body, brand: 'pmb' });
+  logActivity(req.user.id, 'test_send', null, `Test PMB outreach template "${f.template}" to +${phone}`);
+  return { ok: true, messageId: r2.messageId, dryRun: myop.DRY_RUN };
+}));
+r.post('/api/outreach/start', admin, h(async (req) => {
+  const out = require('./lib/outreach'), o = out.settings();
+  if (!myop.pmbWaId() && !myop.DRY_RUN) throw new Error('Set PMB_WA_PHONE_NUMBER_ID in the hub .env first, so these go from the PMB number');
+  const perDay = Math.min(Math.max(Number(req.body.perDay) || 50, 10), 250);
+  const segs = (Array.isArray(req.body.segments) ? req.body.segments : ['school']).filter((k) => out.SEGMENTS[k]);
+  Object.assign(o, { autopilot: true, segments: segs.length ? segs : ['school'], dailyCap: perDay, startHour: 10, endHour: 18, gapSec: Math.max(60, Math.floor((8 * 3600) / perDay)) });
+  db.outreachPausedReason = '';
+  await out.autopilotTick(leadsLib.skipReason);
+  return { status: db.outreachStatus, running: Boolean(db.outreachRunning) };
+}));
+r.post('/api/outreach/stop', admin, h(() => {
+  require('./lib/outreach').settings().autopilot = false;
+  db.outreachRunning = false;
+  db.outreachStatus = 'off';
+  save();
+  return { ok: true };
 }));
 
 r.post('/api/settings', admin, h((req) => {

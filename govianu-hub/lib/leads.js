@@ -85,7 +85,8 @@ const COLS = {
   date: /^date/i,
 };
 
-function importRows(rows, { brand, tab }) {
+function importRows(rows, { brand, tab, segment }) {
+  const seg = brand === 'pmb' && segment ? require('./outreach').SEGMENTS[segment] : null;
   const headerIdx = rows.findIndex((r) => r.some((c) => COLS.phone.test(String(c))));
   if (headerIdx < 0) throw new Error('Could not find a header row with a Number/Phone column');
   const header = rows[headerIdx].map((h) => String(h).trim());
@@ -107,11 +108,12 @@ function importRows(rows, { brand, tab }) {
     seen.add(phone);
     const { lead, isNew } = upsertLead(
       phone,
-      { name: get('name'), area: get('area'), email: get('email'), sheetStatus: get('status'), remarks: get('remarks'), source: get('source') || tab,
+      { name: get('name'), area: get('area'), email: get('email'), sheetStatus: get('status'), remarks: get('remarks'), source: get('source') || (seg ? seg.source : tab), segment: seg ? segment : undefined,
         driveLink: /^https?:\/\//.test(get('drive')) ? get('drive') : undefined, landSize: get('size'), roadSize: get('road'),
         mapLink: /^\s*https?:\/\//.test(get('map')) ? get('map').trim() : undefined, sheetDate: get('date') },
       { brand },
     );
+    if (seg && lead.brand !== 'pmb') res.otherBrand = (res.otherBrand || 0) + 1; // already a RentMySite contact: left there
     autoAssign(lead, get('assigned'));
     isNew ? res.added++ : res.updated++;
   }
@@ -136,8 +138,8 @@ async function readSheet(range) {
   return r.data.values || [];
 }
 
-async function importSheet(tab, brand) {
-  return importRows(await readSheet(`'${tab}'`), { brand, tab });
+async function importSheet(tab, brand, segment) {
+  return importRows(await readSheet(`'${tab}'`), { brand, tab, segment });
 }
 
 async function importDnd(tab = 'DND') {

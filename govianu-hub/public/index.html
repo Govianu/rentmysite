@@ -515,10 +515,36 @@ async function showTimeline(id) {
   box.scrollIntoView({ behavior: 'smooth' });
 }
 
+// PMB: first approach to lists we upload (schools now), from the PMB number, with its own switch and daily limit
+async function outreachCard() {
+  const d = await api('outreach');
+  const st = d.stats.school || {}, tpl = d.templates.school, seg = d.segments.school;
+  const pill = tpl === 'approved' ? 'ok' : tpl === 'not created' ? 'bad' : 'warn';
+  return `<div class="card"><h2>🏫 School outreach (first approach, from the PMB number)</h2>
+    <p class="small muted">Upload a list of schools, and the hub sends each one the school introduction on WhatsApp – up to the daily limit, 10:00–18:00. When a school replies, the AI takes over: it sells the campus opportunities, explains plan 1 / plan 2 and gets them to sign the CTA. Ready-to-invest schools move to 🔴 Potential leads. Anyone who replies STOP is never messaged again.</p>
+    ${d.pmbNumber ? '' : '<p><span class="pill bad">PMB_WA_PHONE_NUMBER_ID is not set in the hub .env – messages can’t go from the PMB number yet</span></p>'}
+    <p>Template <b>${esc(seg.template)}</b>: <span class="pill ${pill}">${esc(tpl)}</span> · ${d.settings.autopilot ? '<span class="pill ok">ON</span>' : '<span class="pill">off</span>'} ${esc(d.status)}${d.pausedReason ? ' · <span class="pill bad">' + esc(d.pausedReason) + '</span>' : ''}</p>
+    <p>Schools <b>${st.leads || 0}</b> · queued <b>${st.queued || 0}</b> · sent <b>${st.sent || 0}</b> · replied <b>${st.replied || 0}</b> · 🔴 potential <b>${st.potential || 0}</b> · CTA signed <b>${st.signed || 0}</b> · stopped <b>${st.optedOut || 0}</b> · failed <b>${st.failed || 0}</b> · sent today ${d.sentToday}/${d.settings.dailyCap}</p>
+    <details><summary class="small">The first message</summary><pre class="small" style="white-space:pre-wrap">${esc(seg.text)}</pre></details>
+    <label>1 · Upload the school list (CSV with columns: School name, Phone, Area, Email – Excel → Save as CSV)</label><div class="row"><input type="file" id="oCsv" accept=".csv"><button class="btn ghost" id="oUp">Upload schools</button></div>
+    <label>2 · Create the template in the PMB WhatsApp account (once – Meta approves it, usually within a day)</label><div class="row"><button class="btn ghost" id="oTpl">Create template</button></div>
+    <label>3 · Test it on your own phone</label><div class="row"><input id="oPh" placeholder="Your mobile number" style="max-width:200px"><input id="oNm" placeholder="School name for the test" style="max-width:220px"><button class="btn ghost" id="oTest">Send test</button></div>
+    <label>4 · Start: schools a day (it waits for Meta's approval by itself)</label><div class="row"><input id="oDay" type="number" value="${d.settings.dailyCap}" style="max-width:120px"><button class="btn" id="oGo">▶ Start school outreach</button><button class="btn danger" id="oStop">❚❚ Stop</button></div></div>`;
+}
+function wireOutreach(re) {
+  if (!$('#oUp')) return;
+  $('#oUp').onclick = async () => { const f = $('#oCsv').files[0]; if (!f) return toast('Choose the CSV file'); const t = await f.text(); run(() => api(`import/csv?brand=pmb&segment=school&tab=${encodeURIComponent(f.name)}`, t), (r) => `+${r.added} schools, ${r.updated} updated, ${r.invalid} bad numbers${r.otherBrand ? `, ${r.otherBrand} already RentMySite contacts (left there)` : ''}`).then(re); };
+  $('#oTpl').onclick = () => run(() => api('outreach/templates', {}), (r) => r.map((x) => `${x.name}: ${x.ok ? 'sent for approval' : x.error}`).join(' · ')).then(re);
+  $('#oTest').onclick = () => run(() => api('outreach/test', { phone: $('#oPh').value, name: $('#oNm').value, segment: 'school' }), 'Test sent from the PMB number');
+  $('#oGo').onclick = () => confirm(`Start messaging schools, up to ${+$('#oDay').value} a day (10:00–18:00)?`) && run(() => api('outreach/start', { perDay: +$('#oDay').value, segments: ['school'] }), (r) => r.status).then(re);
+  $('#oStop').onclick = () => run(() => api('outreach/stop', {}), 'Stopped').then(re);
+}
+
 async function campaignTab(brand) {
   const o = await api(`overview?brand=${brand}&range=all`);
   const s = ME.settings.campaign;
-  return { html: `<div class="grid2">
+  const oc = brand === 'pmb' ? await outreachCard().catch((e) => `<div class="card"><p class="small">School outreach: ${esc(e.message)}</p></div>`) : '';
+  return { html: oc + `<div class="grid2">
     <div class="card"><h2>1 · Import leads into ${esc(ME.brands[brand].name)}</h2>
       <label>Upload CSV (Google Sheets → File → Download → CSV of “Enq - Owner”)</label><div class="row"><input type="file" id="csv" accept=".csv"><button class="btn ghost" id="upCsv">Upload</button></div>
       <label>Or import straight from the Google Sheet tab ${ME.configured.sheets ? '' : '<span class="pill warn">service account not set</span>'}</label><div class="row"><input id="tab" value="Enq - Owner"><button class="btn ghost" id="impSheet">Import</button><button class="btn ghost" id="impDnd">Import DND tab</button></div>
@@ -538,6 +564,7 @@ async function campaignTab(brand) {
       <p class="small muted">Replies land in the Inbox, the assigned employee is alerted, and the AI answers in the meantime.</p></div>`,
     wire: () => {
       const re = () => brandView(brand, 'campaign');
+      wireOutreach(re);
       $('#upCsv').onclick = async () => { const f = $('#csv').files[0]; if (!f) return toast('Choose a CSV file'); const t = await f.text(); run(() => api(`import/csv?brand=${brand}&tab=${encodeURIComponent(f.name)}`, t), (r) => `+${r.added} new, ${r.updated} updated, ${r.invalid} bad numbers`).then(re); };
       $('#impSheet').onclick = () => run(() => api('import/sheet', { brand, tab: $('#tab').value }), (r) => `+${r.added} new, ${r.updated} updated, ${r.invalid} bad numbers`).then(re);
       $('#impDnd').onclick = () => run(() => api('import/dnd', {}), (r) => `DND list ${r.dnd} numbers`).then(re);

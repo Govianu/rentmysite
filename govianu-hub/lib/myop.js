@@ -184,7 +184,7 @@ async function listUsers() {
 // The WhatsApp Business Account id (needed to create templates). MyOperator's responses carry several ids
 // (internal uuid, Meta's WABA id, …) and the field name isn't documented, so collect every candidate:
 // MYOP_WABA_ID first, then every waba-like id on the WhatsApp phone numbers.
-let goodWaba = null;
+const goodWaba = {}; // brand ('' main, 'pmb') -> the WhatsApp Business Account id that worked
 function collectWaba(obj, out, depth = 0) {
   if (!obj || typeof obj !== 'object' || depth > 4) return;
   for (const [k, v] of Object.entries(obj)) {
@@ -195,11 +195,13 @@ function collectWaba(obj, out, depth = 0) {
     } else if (v && typeof v === 'object') collectWaba(v, out, depth + 1);
   }
 }
-async function wabaCandidates() {
+async function wabaCandidates(brand) {
+  const b = brand === 'pmb' ? 'pmb' : '';
   const out = new Set();
-  if (goodWaba) out.add(goodWaba);
-  if (process.env.MYOP_WABA_ID) out.add(process.env.MYOP_WABA_ID);
-  const p = await waRequest('GET', '/chat/phonenumbers?limit=10&offset=0&expand=waba_account').catch(() => null);
+  if (goodWaba[b]) out.add(goodWaba[b]);
+  const env = b === 'pmb' ? process.env.PMB_WABA_ID : process.env.MYOP_WABA_ID;
+  if (env) out.add(env);
+  const p = await waRequest('GET', '/chat/phonenumbers?limit=10&offset=0&expand=waba_account', undefined, b).catch(() => null);
   for (const row of p?.data?.results || []) collectWaba(row, out);
   return [...out];
 }
@@ -209,17 +211,18 @@ async function wabaId() {
   return c.join(' / ');
 }
 
-async function createTemplate(t) {
+async function createTemplate(t, brand) {
   if (DRY_RUN) {
     console.log('[MYOP DRY RUN] create template', t.name);
     return { data: { id: 'dry' } };
   }
-  const cands = await wabaCandidates();
+  const b = brand === 'pmb' ? 'pmb' : '';
+  const cands = await wabaCandidates(b);
   let last = new Error('no WhatsApp Business Account id found');
   for (const id of cands) {
     try {
-      const r = await waRequest('POST', '/chat/templates', { ...t, waba_id: id });
-      goodWaba = id;
+      const r = await waRequest('POST', '/chat/templates', { ...t, waba_id: id }, b);
+      goodWaba[b] = id;
       console.log('[templates] created', t.name, 'waba', id, JSON.stringify(r).slice(0, 300));
       return r;
     } catch (e) {

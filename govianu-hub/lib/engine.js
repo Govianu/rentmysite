@@ -237,6 +237,16 @@ async function handleWhatsApp(ev) {
       if (lineBrand) console.log(`[pmb] WhatsApp received on the PMB number from …${String(phone).slice(-4)}${isStaff ? ' – a staff phone, so not added as a lead' : ''}`);
       if (isStaff) return; // staff replying to an alert
       const text = textOf(p.data);
+      // someone we approached first answers STOP / not interested: no more messages, no AI reply
+      if (require('./outreach').isOutreach(db.leads[phone]) && require('./outreach').OPT_OUT.test(String(text))) {
+        const l = db.leads[phone];
+        Object.assign(l, { optedOut: true, dnd: true, lastInboundAt: Date.parse(p.created || ev.timestamp) || now(), waWindowUntil: Date.parse(conv.expire_at) || now() + 24 * 60 * MIN });
+        if (l.campaign?.state === 'queued' || l.campaign?.state === 'sent') l.campaign.state = 'replied';
+        db.messages.push({ id: uid(), myopId: p.id, phone, brand: l.brand, dir: 'in', by: 'customer', text, at: l.lastInboundAt, status: 'received' });
+        l.stage = 'lost';
+        await hubSend(null, phone, { text: 'Understood, we will not message you again. Thank you for your time.', by: 'system' }).catch(() => {});
+        return save();
+      }
       const at = Date.parse(p.created || ev.timestamp) || now();
       const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' }, { brand: lineBrand || undefined });
       // someone who writes to the PMB number is a PMB lead (unless the team fixed the site by hand)
@@ -844,19 +854,23 @@ async function reminderTick() {
 let nextSendAt = 0;
 async function campaignTick() {
   const c = db.settings.campaign;
-  if (!db.campaignRunning || now() < nextSendAt) return;
+  const out = require('./outreach'), o = out.settings();
+  if ((!db.campaignRunning && !db.outreachRunning) || now() < nextSendAt) return;
   const h = new Date().getHours();
-  if (h < c.startHour || h >= c.endHour) return;
   const today = new Date().toISOString().slice(0, 10);
-  if (db.sentToday.date !== today) db.sentToday = { date: today, count: 0 };
-  if (db.sentToday.count >= c.dailyCap) return;
-  const lead = Object.values(db.leads).find((l) => l.campaign?.state === 'queued');
-  if (!lead) {
-    db.campaignRunning = false;
-    save();
-    return;
-  }
-  nextSendAt = now() + c.gapSec * 1000;
+  if (db.sentToday.date !== today) db.sentToday = { date: today, count: 0, pmb: 0 };
+  // PMB outreach (schools …) runs on its own switch, hours and daily limit; everything else is the main campaign
+  const sentPmb = db.sentToday.pmb || 0;
+  const can = (l) => (out.isOutreach(l)
+    ? db.outreachRunning && h >= o.startHour && h < o.endHour && sentPmb < o.dailyCap
+    : db.campaignRunning && h >= c.startHour && h < c.endHour && db.sentToday.count - sentPmb < c.dailyCap);
+  const queued = Object.values(db.leads).filter((l) => l.campaign?.state === 'queued');
+  if (db.campaignRunning && !queued.some((l) => !out.isOutreach(l))) { db.campaignRunning = false; save(); }
+  if (db.outreachRunning && !queued.some(out.isOutreach)) { db.outreachRunning = false; save(); }
+  const lead = queued.find(can);
+  if (!lead) return;
+  const isOut = out.isOutreach(lead);
+  nextSendAt = now() + (isOut ? o.gapSec : c.gapSec) * 1000;
   const why = skipReason(lead);
   if (why) {
     lead.campaign = { state: 'skipped', note: why };
@@ -865,7 +879,12 @@ async function campaignTick() {
   }
   try {
     let used = c.templateName;
-    if (c.mode === 'personal') {
+    if (isOut) {
+      const f = out.firstMessage(lead);
+      await hubSend(null, lead.phone, { template: f.template, templateBody: f.body, shownText: f.text, by: 'campaign' });
+      used = f.template;
+      db.sentToday.pmb = sentPmb + 1;
+    } else if (c.mode === 'personal') {
       const f = await require('./followup').build(lead);
       await hubSend(null, lead.phone, { template: f.template, templateBody: f.body, shownText: f.text, by: 'campaign' });
       used = `${f.template} (${f.kind})`;
@@ -875,7 +894,7 @@ async function campaignTick() {
     lead.campaign = { state: 'sent', sentAt: now(), template: used };
     db.sentToday.count++;
     failStreak = 0;
-    if (lead.email && mailConfigured(lead.brand)) {
+    if (!isOut && lead.email && mailConfigured(lead.brand)) {
       const subject = fill(c.emailSubject, lead);
       await sendMail(lead.email, subject, fill(c.emailBody, lead), lead.brand)
         .then(() => {
@@ -890,6 +909,12 @@ async function campaignTick() {
     failStreak++;
     // Something is wrong for everyone (number id, template, account): stop instead of failing the whole list.
     if (/phone_number_id/.test(e.message) || failStreak >= 3) {
+      if (isOut) {
+        db.outreachRunning = false;
+        db.outreachPausedReason = `Paused after ${failStreak} failed sends: ${e.message}`;
+        for (const a of admins()) notify(a.id, `⚠️ PMB outreach paused – ${e.message}`);
+        return save();
+      }
       db.campaignRunning = false;
       db.campaignPausedReason = `Paused after ${failStreak} failed sends: ${e.message}`;
       for (const a of admins()) notify(a.id, `⚠️ Campaign paused – ${e.message}`);
@@ -978,6 +1003,7 @@ function startEngine() {
   setInterval(() => campaignTick().catch((e) => console.error('[campaign]', e.message)), 1000);
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
+  setInterval(() => require('./outreach').autopilotTick(require('./leads').skipReason).catch((e) => console.error('[outreach]', e.message)), 5 * 60_000);
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);
   setInterval(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 15 * 60_000);
   setInterval(() => require('./site').opportunityTick({ send: true }).catch((e) => console.error('[opportunity]', e.message)), 30 * 60_000);
@@ -1023,4 +1049,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
