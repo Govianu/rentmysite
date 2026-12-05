@@ -1016,7 +1016,7 @@ function waText(kind, m, x){
   if (kind === "back") return waHead("*Back in the office*", m) + "\n" + date + " · " + time(x.back) + " (out since " + time(x.out) + ", " + x.reason + ")";
   if (kind === "leave") return waHead("*Leave request*", m) + "\n" + (x.type === "leave" ? "Leave" : x.type.charAt(0).toUpperCase() + x.type.slice(1) + " leave") + ": " + dmy(x.from) + (x.to !== x.from ? " to " + dmy(x.to) : "") + "\nReason: " + x.reason + "\nStatus: " + x.status;
   if (kind === "perm") return waHead("*Permission request*", m) + "\n" + (x.kind === "late" ? "Coming late" : x.kind === "early" ? "Leaving early" : "Coming late and leaving early") + " on " + dmy(x.date) + "\nReason: " + x.reason + "\nStatus: " + x.status;
-  if (kind === "in") return "*Logged in*\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.in) + (x.late ? " (late)" : "");
+  if (kind === "in") return "*Logged in*\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.in);
   if (kind === "out") return "*Logged out*\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.out) + " (logged in " + time(x.in) + ")";
   var head = "*" + [kind === "poa" ? "POA" : "DPR", name, date, deptOf(x.dept)].filter(Boolean).join(" – ") + "*\n\n";
   if (kind === "poa") return head + x.items.map(function(t, i){ return (i + 1) + ". " + t; }).join("\n");
