@@ -580,6 +580,44 @@ router.get('/how-it-works.jpg', (req, res) => res.set('Cache-Control', 'public, 
 router.get('/api/departments', (req, res) => res.json({ departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })), setup: !db.users.length }));
 
 const tries = new Map();
+// ───────── Two accounts on one device: each login is remembered (signed, httpOnly cookie, same 12 h as the login
+// itself) so the person can switch between them without typing the password again. At most MAX_ACCOUNTS.
+const ACCOUNTS = 'crm_accounts', MAX_ACCOUNTS = 2, SESSION_MS = 12 * 3600_000;
+const cookieOpts = (req, ms) => ({ httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: ms, path: '/' });
+function readAccounts(req) {
+  try { return (jwt.verify(req.cookies?.[ACCOUNTS] || '', SECRET).list || []).filter((a) => a && a.uid && a.exp > now()); } catch { return []; }
+}
+function writeAccounts(req, res, list) {
+  list = list.filter((a, i) => list.findIndex((b) => b.uid === a.uid) === i).slice(0, MAX_ACCOUNTS);
+  if (!list.length) return res.clearCookie(ACCOUNTS, { path: '/' });
+  const ms = Math.max(...list.map((a) => a.exp)) - now();
+  res.cookie(ACCOUNTS, jwt.sign({ list }, SECRET, { expiresIn: Math.ceil(ms / 1000) }), cookieOpts(req, ms));
+}
+function currentSession(req) {
+  try { const p = jwt.verify(req.cookies?.[COOKIE] || '', SECRET); return { uid: p.uid, dept: p.dept, exp: p.exp * 1000 }; } catch { return null; }
+}
+function setSessionCookie(req, res, a) {
+  const ms = a.exp - now();
+  res.cookie(COOKIE, jwt.sign({ uid: a.uid, dept: a.dept }, SECRET, { expiresIn: Math.ceil(ms / 1000) }), cookieOpts(req, ms));
+}
+function startSession(req, res, u, dept) {
+  const a = { uid: u.id, dept, exp: now() + SESSION_MS };
+  setSessionCookie(req, res, a);
+  const cur = currentSession(req), list = readAccounts(req);
+  if (cur && cur.uid !== u.id && !list.some((x) => x.uid === cur.uid)) list.unshift(cur);
+  writeAccounts(req, res, [a, ...list.filter((x) => x.uid !== u.id)]);
+}
+const accountsOut = (req, curId) => readAccounts(req).map((a) => ({ a, u: userById(a.uid) })).filter((x) => x.u && x.u.active !== false)
+  .map(({ a, u }) => ({ id: u.id, name: u.name, email: u.email, dept: a.dept === 'all' ? 'All departments' : DEPT[a.dept]?.name || '', current: u.id === curId }));
+router.post('/api/accounts/switch', h((req, res) => {
+  const list = readAccounts(req), a = list.find((x) => x.uid === String(req.body.id || ''));
+  const u = a && userById(a.uid);
+  if (!u || u.active === false) throw err(400, 'That account is signed out on this device – log in to it again');
+  setSessionCookie(req, res, a);
+  writeAccounts(req, res, [a, ...list.filter((x) => x !== a)]);
+  return { ok: true, dept: a.dept };
+}));
+
 router.post('/api/login', h((req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const t = tries.get(email) || { n: 0, at: 0 };
@@ -591,7 +629,7 @@ router.post('/api/login', h((req, res) => {
   if (dept === 'all' ? !isManager(u) : !DEPT[dept] || (!isManager(u) && !(u.departments || []).includes(dept))) throw err(403, dept === 'all' ? 'Only HR and admin can open all departments' : 'You are not in this department. Choose your department, or ask HR to add you.');
   u.lastLoginAt = now();
   save();
-  res.cookie(COOKIE, jwt.sign({ uid: u.id, dept }, SECRET, { expiresIn: '12h' }), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 12 * 3600_000, path: '/' });
+  startSession(req, res, u, dept);
   return { ok: true };
 }));
 
@@ -686,7 +724,7 @@ router.post('/api/signup', h(async (req, res) => {
   mailer(HR_EMAIL, `New employee on the Govianu dashboard: ${u.name} (${DEPT[dept].name})`,
     `${u.name} created their account on the Govianu employee dashboard.\n\nEmail: ${email}\nPhone: ${u.phone || '—'}\nDepartment: ${DEPT[dept].name}\n\nIf this person does not work with Govianu, open the dashboard → Employees and press Deactivate.`)
     .catch((e) => console.error('[crm] signup mail:', e.message));
-  res.cookie(COOKIE, jwt.sign({ uid: u.id, dept }, SECRET, { expiresIn: '12h' }), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 12 * 3600_000, path: '/' });
+  startSession(req, res, u, dept);
   return { ok: true, dept };
 }));
 router.post('/api/code/verify', h((req, res) => {
@@ -704,10 +742,16 @@ router.post('/api/code/verify', h((req, res) => {
   db.codes = db.codes.filter((x) => x !== c);
   u.lastLoginAt = now(); save();
   const dept = isManager(u) && !(u.departments || []).length ? 'all' : (u.departments || [])[0] || 'all';
-  res.cookie(COOKIE, jwt.sign({ uid: u.id, dept }, SECRET, { expiresIn: '12h' }), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 12 * 3600_000, path: '/' });
+  startSession(req, res, u, dept);
   return { ok: true, dept };
 }));
-router.post('/api/logout', (req, res) => { res.clearCookie(COOKIE, { path: '/' }); res.json({ ok: true }); });
+router.post('/api/logout', (req, res) => {
+  const cur = currentSession(req);
+  const rest = req.body?.all ? [] : readAccounts(req).filter((a) => a.uid !== cur?.uid && userById(a.uid)?.active !== false);
+  if (rest.length) { setSessionCookie(req, res, rest[0]); writeAccounts(req, res, rest); return res.json({ ok: true, switched: true, dept: rest[0].dept }); }
+  res.clearCookie(COOKIE, { path: '/' }); res.clearCookie(ACCOUNTS, { path: '/' });
+  res.json({ ok: true });
+});
 
 // Callyzer webhook: Callyzer → Connectors → API & Webhook → Webhook Config, URL
 //   https://hub.govianu.com/crm/api/webhooks/callyzer?key=<CALLYZER_WEBHOOK_KEY>
@@ -768,7 +812,7 @@ function hrFilter(req, list, dayOf) {
 const filtered = (req) => Boolean(req.query.uid || req.query.from || req.query.to || req.query.dept);
 
 router.get('/api/me', h((req) => ({
-  me: pub(req.u), gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
+  me: pub(req.u), accounts: accountsOut(req, req.u.id), maxAccounts: MAX_ACCOUNTS, gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
   // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
   attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
   onLeave: onLeave(req.u.id, today()), workingDay: rules.workingDay(today()), office: rules.info(),
@@ -1442,6 +1486,30 @@ router.post('/api/compoffs', h((req) => {
   db.compoffs.push(c); save();
   return c;
 }));
+const emailTries = new Map();
+router.post('/api/requests/:id/email', h(async (req) => {
+  const id = String(req.params.id);
+  let kind = 'leave', x = db.leaves.find((l) => l.id === id);
+  if (!x) { kind = 'permission'; x = db.permissions.find((l) => l.id === id); }
+  if (!x) { kind = 'compoff'; x = db.compoffs.find((l) => l.id === id); }
+  if (!x || x.uid !== req.u.id) throw err(404, 'Request not found');
+  if (now() - (emailTries.get(id) || 0) < 60_000) throw err(429, 'Already emailed – wait a minute before sending it again');
+  emailTries.set(id, now());
+  const u = req.u, dmy = (d) => String(d || '').split('-').reverse().join('-');
+  const title = { leave: 'Leave request', permission: 'Permission request', compoff: 'Comp-off claim' }[kind];
+  const what = kind === 'leave' ? `${x.type === 'leave' ? 'Leave' : x.type.charAt(0).toUpperCase() + x.type.slice(1) + ' leave'}: ${dmy(x.from)}${x.to !== x.from ? ' to ' + dmy(x.to) : ''}`
+    : kind === 'permission' ? `${x.kind === 'late' ? 'Coming late' : x.kind === 'early' ? 'Leaving early' : 'Coming late and leaving early'} on ${dmy(x.date)}`
+    : `Worked ${x.hours} h on ${dmy(x.date)} – ${x.days} day${x.days === 1 ? '' : 's'} of comp-off`;
+  const depts = deptsOf(u).map((k) => DEPT[k].name).join(', ');
+  const real = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email);
+  const text = [`${title} from ${u.name}${depts ? ' (' + depts + ')' : ''}`, '', what, `Reason: ${x.reason || '—'}`, `Status: ${x.status}${x.decidedBy ? ' (by ' + x.decidedBy + ')' : ''}`, '',
+    `Sent from the Govianu employee dashboard by ${u.name} <${u.email}>. HR approves it on the dashboard under Approvals. Reply to this email to answer ${u.name.split(' ')[0]}.`].join('\n');
+  const subject = [title, u.name, kind === 'leave' ? dmy(x.from) : dmy(x.date)].join(' – ');
+  try { await deliver(rules.DPR_TO, subject, text, { cc: real ? u.email : undefined, replyTo: real ? u.email : undefined, fromName: u.name, asUser: u.id }); }
+  catch (e) { emailTries.delete(id); throw err(400, 'Could not send the email: ' + e.message); }
+  x.emailedAt = now(); save();
+  return { ok: true, to: rules.DPR_TO, emailedAt: x.emailedAt };
+}));
 router.patch('/api/leaves/:id', mgr, h((req) => {
   const l = db.leaves.find((x) => x.id === req.params.id) || db.compoffs.find((x) => x.id === req.params.id) || db.permissions.find((x) => x.id === req.params.id);
   if (!l) throw err(404, 'Not found');
@@ -1573,6 +1641,45 @@ router.get('/api/hr/person/:id', mgr, h((req) => {
     leaves: db.leaves.filter((l) => l.uid === u.id).sort((a, b) => b.at - a.at).slice(0, 5),
   };
 }));
+
+router.get('/api/hr/person/:id/sheets', mgr, h(async (req) => {
+  const u = userById(req.params.id);
+  if (!u) throw err(404, 'Not found');
+  if (!hasSources(u)) return { sheets: [], more: 0, problems: [] };
+  const { sheets, problems } = await sheetsOf(u);
+  const d7 = dayBefore(today(), 6), d30 = dayBefore(today(), 29), MAX = 12;
+  const out = await Promise.all(sheets.slice(0, MAX).map(async (s) => {
+    try { return { title: s.title, url: s.url, from: s.from, ...sheetSummary(await userSheetReader(s.sid), d7, d30) }; } catch (e) { return { title: s.title, url: s.url, from: s.from, error: e.message }; }
+  }));
+  return { sheets: out, more: Math.max(0, sheets.length - MAX), problems: problems.map((p) => p.error) };
+}));
+// what a person's sheet says, in short: entries this week / month, the average rating, the latest lines
+function sheetSummary(d, d7, d30) {
+  const r = { tabs: d.tabs.length, rows: 0, entries: 0, week: 0, month: 0, rating: null, last: null, recent: [] };
+  const ratings = [], dated = [];
+  const line = (t, row) => row.filter((c, j) => c && j !== t.dateCol && j !== t.ratingCol).join(' · ').replace(/\n/g, ' ').slice(0, 220);
+  for (const t of d.tabs) {
+    r.rows += t.rows.length;
+    t.rows.forEach((row, i) => {
+      const dt = t.dates[i];
+      if (!dt) return;
+      r.entries++;
+      if (dt >= d7) r.week++;
+      const rt = t.ratingCol > -1 ? parseFloat(row[t.ratingCol]) : NaN;
+      if (dt >= d30) { r.month++; if (rt >= 1 && rt <= 5) ratings.push(rt); }
+      dated.push({ date: dt, tab: t.title, text: line(t, row), rating: rt >= 1 && rt <= 5 ? rt : null });
+    });
+  }
+  dated.sort((a, b) => b.date.localeCompare(a.date));
+  r.last = dated[0]?.date || null;
+  r.rating = ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10 : null;
+  r.recent = dated.slice(0, 5);
+  if (!r.recent.length) { // no dates in the sheet: its last rows (people add at the bottom)
+    const t = [...d.tabs].sort((a, b) => b.rows.length - a.rows.length)[0];
+    if (t) r.recent = t.rows.slice(-3).reverse().map((row) => ({ date: null, tab: t.title, text: line(t, row), rating: null })).filter((x) => x.text);
+  }
+  return r;
+}
 
 // HR / admin: sign-up and reset codes waiting to be passed on
 router.get('/api/codes', mgr, h(() => ({ codes: (db.codes || []).filter((c) => c.exp > now() && c.kind !== 'reset').map((c) => ({ id: c.id, kind: c.kind, name: c.name, email: c.email, phone: c.phone || '', dept: DEPT[c.dept]?.name || '', code: c.code, at: c.at, exp: c.exp })) })));

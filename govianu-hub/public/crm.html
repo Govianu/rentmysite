@@ -490,7 +490,10 @@ function login(mode){
       '<label for="vp2">Type it again</label><input id="vp2" type="password" autocomplete="new-password" minlength="8" required>' +
       '<p class="err" id="verr"></p><button class="btn" style="width:100%;justify-content:center">' + (mode === "join" ? "Create my account" : "Save new password") + "</button></form>" +
       '<div class="alt"><button class="linkbtn" data-mode="login">← Back to log in</button></div>';
-    app.innerHTML = '<div class="login"><div class="card"><div class="logo" style="font-size:1.4rem">Govianu <span>Employees</span></div><h1 class="lh">' + (mode === "join" ? "Create your account" : mode === "reset" ? "Reset your password" : "Employee login") + "</h1>" + body + "</div></div>";
+    app.innerHTML = '<div class="login"><div class="card"><div class="logo" style="font-size:1.4rem">Govianu <span>Employees</span></div><h1 class="lh">' + (S.adding && mode === "login" ? "Add another account" : mode === "join" ? "Create your account" : mode === "reset" ? "Reset your password" : "Employee login") + "</h1>" +
+      (S.adding ? '<p class="meta">You stay signed in as <b>' + esc(S.adding) + '</b> – switch between the two from the header.</p>' : "") + body +
+      (S.adding ? '<div class="alt"><button class="linkbtn" id="lback" type="button">← Back to ' + esc(S.adding) + "</button></div>" : "") + "</div></div>";
+    var lb = document.getElementById("lback"); if (lb) lb.onclick = function(){ start(); };
     app.querySelectorAll("[data-mode]").forEach(function(b){ b.onclick = function(){ login(b.dataset.mode); }; });
     if (mode === "login") {
       if (last) document.getElementById("ld").value = last;
@@ -540,7 +543,24 @@ function login(mode){
     };
   });
 }
-function start(){ gmailReturn(); api("/me").then(function(m){ S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.me = null; login(); }); }
+function start(){ gmailReturn(); api("/me").then(function(m){ S.adding = null; S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.adding = null; S.me = null; login(); }); }
+// two accounts on one device: switch without typing the password again (each stays signed in for its 12 hours)
+function accountsMenu(){
+  var m = S.me, list = m.accounts || [], dlg = document.getElementById("accd");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "accd"; dlg.className = "pd"; dlg.setAttribute("aria-label", "Accounts"); dlg.style.maxWidth = "420px"; document.body.appendChild(dlg); }
+  var room = list.length < (m.maxAccounts || 2);
+  dlg.innerHTML = '<div class="pd-head"><h2 style="margin:0">Accounts on this device</h2><button class="btn ghost sm" id="accx" aria-label="Close">✕</button></div>' +
+    list.map(function(a){ return '<div class="fi" style="align-items:center"><span class="av">' + initials(a.name) + '</span><div style="flex:1"><b>' + esc(a.name) + '</b><div class="meta">' + esc(a.email) + (a.dept ? " · " + esc(a.dept) : "") + "</div></div>" +
+      (a.current ? '<span class="pill ok">Using now</span>' : '<button class="btn sm" type="button" data-accsw="' + esc(a.id) + '">Switch</button>') + "</div>"; }).join("") +
+    (room ? '<button class="btn ghost" id="accadd" type="button" style="width:100%;justify-content:center;margin-top:.8rem">+ Add another account</button>'
+      : '<p class="meta" style="margin-top:.8rem">Up to ' + (m.maxAccounts || 2) + " accounts on one device. Sign out of one to add another.</p>") +
+    '<p class="meta" style="margin-top:.6rem">Each account stays signed in for 12 hours, then asks for its password again. Sign out signs out only the account you are using.</p>';
+  dlg.querySelector("#accx").onclick = function(){ dlg.close(); };
+  dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
+  dlg.querySelectorAll("[data-accsw]").forEach(function(b){ b.onclick = function(){ b.disabled = true; api("/accounts/switch", {method: "POST", body: {id: b.dataset.accsw}}).then(function(r){ try { localStorage.setItem("crm_dept", r.dept); } catch (e) {} dlg.close(); start(); toast("Switched account"); }).catch(function(e){ b.disabled = false; fail(e); }); }; });
+  var add = dlg.querySelector("#accadd"); if (add) add.onclick = function(){ dlg.close(); S.adding = m.me.name; S.me = null; login(); };
+  if (!dlg.open) dlg.showModal();
+}
 function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catch(fail); }
 function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["projects", "Projects"], ["mydrive", "My drive"], ["leave", "Leave & permission"], ["attendance", "My attendance"], ["help", "How the dashboard works"]];
@@ -556,16 +576,17 @@ function render(){
   if (!S.me) return login();
   var m = S.me;
   app.innerHTML = '<header class="top"><div class="wrap"><div class="logo"><span class="mark">G</span><span>Govianu <span>Employees</span></span></div><span class="pill">' + esc(m.deptName) + '</span>' +
-    '<div class="who"><span>' + esc(m.me.name) + (m.me.role !== "employee" ? " · " + esc(m.me.role.toUpperCase()) : "") + '</span><span class="av" title="' + esc(m.me.name) + '">' + initials(m.me.name) + '</span><button class="btn ghost sm" id="pw">My profile</button><button class="btn ghost sm" id="lo">Sign out</button></div></div>' +
+    '<div class="who"><span>' + esc(m.me.name) + (m.me.role !== "employee" ? " · " + esc(m.me.role.toUpperCase()) : "") + '</span><span class="av" title="' + esc(m.me.name) + '">' + initials(m.me.name) + '</span><button class="btn ghost sm" id="pw">My profile</button><button class="btn ghost sm" id="acc" title="Switch or add an account">' + ((m.accounts || []).length > 1 ? "Switch account (" + m.accounts.length + ")" : "+ Account") + '</button><button class="btn ghost sm" id="lo">Sign out</button></div></div>' +
     '<div class="wrap"><nav class="tabs" role="tablist">' + tabsFor().map(function(t){ return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + '</nav></div></header>' + dayStrip(m) + '<main class="wrap" id="view"></main><dialog id="pf" class="pd" aria-label="My profile"></dialog>';
   document.getElementById("lo").onclick = function(){
-    var a = m.attendance, bye = function(){ api("/logout", {method: "POST"}).then(function(){ S.me = null; login(); }); };
+    var a = m.attendance, bye = function(){ api("/logout", {method: "POST"}).then(function(r){ if (r.switched) { try { localStorage.setItem("crm_dept", r.dept); } catch (e) {} toast("Signed out – now using your other account"); start(); } else { S.me = null; login(); } }); };
     // logging out is not the end of the day unless they say so
     if (a && a.in && !a.out && m.me.role !== "admin" && confirm("Are you done for the day?\n\nOK = log out for the day and sign out\nCancel = just sign out (I’ll come back later)")) endDay(bye); else bye();
   };
   var dsi = document.getElementById("dsin"); if (dsi) dsi.onclick = function(){ dayIn(render); };
   var dsb = document.getElementById("dsback"); if (dsb) dsb.onclick = function(){ comeBack(outNow(S.me), function(){ refreshMe(render); }); };
   document.getElementById("pw").onclick = profile;
+  document.getElementById("acc").onclick = accountsMenu;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
   ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
 }
@@ -1230,7 +1251,8 @@ function mySheetInit(key){
   }).catch(function(e){ el.innerHTML = '<section class="card" style="margin-bottom:1rem"><p class="err">' + esc(e.message) + "</p></section>"; });
 }
 function teamSheetOpen(el, key, uid){
-  el.innerHTML = '<p style="margin:0 0 .5rem"><button class="linkbtn" id="mshback" type="button">← All team sheets</button></p><div id="mshbox"></div>';
+  el.innerHTML = '<p style="margin:0 0 .5rem"><button class="linkbtn" id="mshback" type="button">← All team sheets</button></p>' + (uid === S.me.me.id ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Summary</h2><div id="mshsum"><p class="meta">Reading their sheets…</p></div></section>') + '<div id="mshbox"></div>';
+  sheetSumLoad(document.getElementById("mshsum"), uid);
   document.getElementById("mshback").onclick = function(){ S.mshUid = ""; mySheetInit(key); };
   mySheetCard(document.getElementById("mshbox"), uid === S.me.me.id ? "" : uid);
 }
@@ -1632,6 +1654,8 @@ function helpPage(){
 }
 
 /* ───────── leave and comp-off ───────── */
+// emails the request to support (from their Gmail when connected, else the dashboard's mailbox in their name)
+function mailBtn(x){ return ' <button class="btn sm ghost" type="button" data-mailreq="' + esc(x.id) + '" title="Email this request to ' + esc((S.me.office || {}).dprTo || "support@govianu.com") + '">✉ ' + (x.emailedAt ? "Emailed ✓ · again" : "Email support") + "</button>"; }
 function leave(){
   api("/leaves").then(function(d){
     var st = function(s){ return '<span class="pill ' + (s === "approved" ? "ok" : s === "rejected" ? "bad" : "warn") + '">' + s + "</span>"; };
@@ -1643,11 +1667,12 @@ function leave(){
         '<label for="cr">What you worked on</label><textarea id="cr" required></textarea><button class="btn" style="margin-top:.6rem">Claim</button></form></div></div>' +
       '<div class="card" style="margin-top:1rem"><h2>Ask permission to come late or leave early</h2><p class="meta" style="margin-top:-.3rem">Office hours are ' + esc((S.me.office || {}).startTime || "9:00 AM") + " – " + esc((S.me.office || {}).outTime || "6:00 PM") + ", log in by " + esc((S.me.office || {}).inTime || "9:15 AM") + '. With HR’s OK it is not marked red and HR is not alerted. Ask before, or the same day.</p><form id="pmf" class="row"><div style="flex:0 0 170px"><label for="pmd">Day</label><input id="pmd" type="date" required value="' + S.me.today + '"></div><div style="flex:0 0 200px"><label for="pmk">For</label><select id="pmk"><option value="late">Coming late</option><option value="early">Leaving early</option><option value="both">Both</option></select></div><div style="flex:2 1 260px"><label for="pmr">Reason</label><input id="pmr" required placeholder="e.g. Bank visit for the Parkview loan"></div><div style="flex:0"><button class="btn">Ask HR</button></div></form></div>' +
       '<div class="card" style="margin-top:1rem"><h2>My requests</h2><div class="tw"><table><thead><tr><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>' +
-        ((d.permissions || []).map(function(p){ return "<tr><td>Permission – " + (p.kind === "late" ? "coming late" : p.kind === "early" ? "leaving early" : "late and early") + "</td><td>" + dmy(p.date) + "</td><td>" + esc(p.reason) + "</td><td>" + st(p.status) + (p.decidedBy ? ' <span class="meta">by ' + esc(p.decidedBy) + "</span>" : "") + "</td><td>" + waLink(waText("perm", S.me, p), "att", "Share") + "</td></tr>"; }).join("") + d.leaves.map(function(l){ return "<tr><td>" + (l.type === "leave" ? "Leave" : esc(l.type) + " leave") + (l.source === "hr" ? " (marked by HR)" : "") + "</td><td>" + dmy(l.from) + (l.to !== l.from ? " – " + dmy(l.to) : "") + "</td><td>" + esc(l.reason) + "</td><td>" + st(l.status) + (l.decidedBy ? ' <span class="meta">by ' + esc(l.decidedBy) + "</span>" : "") + "</td><td>" + (l.source === "hr" ? "" : waLink(waText("leave", S.me, l), "att", "Share")) + "</td></tr>"; }).concat(d.compoffs.map(function(c){ return "<tr><td>Comp-off claim (" + c.days + " day)</td><td>" + dmy(c.date) + " · " + c.hours + " h</td><td>" + esc(c.reason) + "</td><td>" + st(c.status) + "</td><td></td></tr>"; })).join("") || '<tr><td colspan=5 class="empty">Nothing yet</td></tr>') + "</tbody></table></div></div>";
+        ((d.permissions || []).map(function(p){ return "<tr><td>Permission – " + (p.kind === "late" ? "coming late" : p.kind === "early" ? "leaving early" : "late and early") + "</td><td>" + dmy(p.date) + "</td><td>" + esc(p.reason) + "</td><td>" + st(p.status) + (p.decidedBy ? ' <span class="meta">by ' + esc(p.decidedBy) + "</span>" : "") + "</td><td>" + waLink(waText("perm", S.me, p), "att", "Share") + mailBtn(p) + "</td></tr>"; }).join("") + d.leaves.map(function(l){ return "<tr><td>" + (l.type === "leave" ? "Leave" : esc(l.type) + " leave") + (l.source === "hr" ? " (marked by HR)" : "") + "</td><td>" + dmy(l.from) + (l.to !== l.from ? " – " + dmy(l.to) : "") + "</td><td>" + esc(l.reason) + "</td><td>" + st(l.status) + (l.decidedBy ? ' <span class="meta">by ' + esc(l.decidedBy) + "</span>" : "") + "</td><td>" + (l.source === "hr" ? "" : waLink(waText("leave", S.me, l), "att", "Share") + mailBtn(l)) + "</td></tr>"; }).concat(d.compoffs.map(function(c){ return "<tr><td>Comp-off claim (" + c.days + " day)</td><td>" + dmy(c.date) + " · " + c.hours + " h</td><td>" + esc(c.reason) + "</td><td>" + st(c.status) + "</td><td>" + mailBtn(c) + "</td></tr>"; })).join("") || '<tr><td colspan=5 class="empty">Nothing yet</td></tr>') + "</tbody></table></div></div>";
+    V().querySelectorAll("[data-mailreq]").forEach(function(b){ b.onclick = function(){ b.disabled = true; api("/requests/" + encodeURIComponent(b.dataset.mailreq) + "/email", {method: "POST"}).then(function(r){ toast("Emailed to " + r.to + " – you get a copy"); leave(); }).catch(function(e){ b.disabled = false; fail(e); }); }; });
     if (S.permKind) { document.getElementById("pmk").value = S.permKind; S.permKind = ""; document.getElementById("pmr").focus(); }
-    document.getElementById("pmf").onsubmit = function(e){ e.preventDefault(); api("/permissions", {method: "POST", body: {date: pmd.value, kind: pmk.value, reason: pmr.value}}).then(function(){ toast("Sent to HR – share it on WhatsApp from My requests below"); leave(); }).catch(fail); };
-    document.getElementById("lf").onsubmit = function(e){ e.preventDefault(); api("/leaves", {method: "POST", body: {from: lf1.value, to: lf2.value, type: lt.value, reason: lr.value}}).then(function(){ toast("Sent to HR – share it on WhatsApp from My requests below"); leave(); }).catch(fail); };
-    document.getElementById("cf").onsubmit = function(e){ e.preventDefault(); api("/compoffs", {method: "POST", body: {date: cd.value, hours: ch.value, reason: cr.value}}).then(function(){ toast("Comp-off claimed"); leave(); }).catch(fail); };
+    document.getElementById("pmf").onsubmit = function(e){ e.preventDefault(); api("/permissions", {method: "POST", body: {date: pmd.value, kind: pmk.value, reason: pmr.value}}).then(function(){ toast("Sent to HR – share it on WhatsApp or email support from My requests below"); leave(); }).catch(fail); };
+    document.getElementById("lf").onsubmit = function(e){ e.preventDefault(); api("/leaves", {method: "POST", body: {from: lf1.value, to: lf2.value, type: lt.value, reason: lr.value}}).then(function(){ toast("Sent to HR – share it on WhatsApp or email support from My requests below"); leave(); }).catch(fail); };
+    document.getElementById("cf").onsubmit = function(e){ e.preventDefault(); api("/compoffs", {method: "POST", body: {date: cd.value, hours: ch.value, reason: cr.value}}).then(function(){ toast("Comp-off claimed – email support from My requests below"); leave(); }).catch(fail); };
   }).catch(fail);
 }
 
@@ -1795,12 +1820,32 @@ function personOpen(id){
       '<h3>Last 14 days</h3><div class="d14">' + cal + '</div><p class="meta" style="margin:.3rem 0 0"><i class="key p"></i>present <i class="key l"></i>leave <i class="key a"></i>absent · ✓ DPR sent</p>' +
       "<h3>Projects</h3>" + (p.projects.length ? '<div class="plist">' + p.projects.map(function(x){ return '<div><b>' + esc(tidy(x.name)) + '</b> <span class="pill ' + (x.status === "ongoing" ? "ok" : x.status === "completed" ? "done" : "") + '">' + esc(ST_LABEL[x.status] || x.status) + '</span><div class="meta">' + esc(x.dept) + (x.handled ? " · handles it" : "") + (x.updates ? " · " + x.updates + " update" + (x.updates > 1 ? "s" : "") : "") + (x.last ? " · last " + shortDate(x.last.date) + ": " + esc(x.last.text) : "") + "</div></div>"; }).join("") + "</div>" : '<p class="meta">No projects linked yet. Sales projects come from “Employee: Handled” in the sheet; others appear when they add project updates in their DPR.</p>') +
       "<h3>Tasks</h3>" + (p.tasks.length ? p.tasks.slice(0, 12).map(function(t){ return '<div class="fi"><span class="ai ' + (t.doneAt ? "t-task" : t.overdue ? "t-late" : "t-open") + '"></span><div><div class="fh"><b>' + esc(t.title) + "</b> " + (t.doneAt ? stars(t.rating) : t.overdue ? '<span class="pill bad">overdue</span>' : '<span class="pill">open</span>') + '</div><div class="meta">' + (t.project ? esc(t.project) + " · " : "") + (t.doneAt ? "done " + when(t.doneAt) : "due " + when(t.dueAt)) + " · by " + esc(t.by || "") + "</div></div></div>"; }).join("") : '<p class="meta">No tasks yet.</p>') +
+      '<h3>Their sheets</h3><div id="hdsh"><p class="meta">Reading their sheets…</p></div>' +
       ((p.poas || []).length ? "<h3>Recent POAs</h3>" + p.poas.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + '</span><ol style="margin:.3rem 0 0 1.1rem;padding:0">' + r.items.map(function(i){ return "<li>" + esc(i) + "</li>"; }).join("") + "</ol></div>"; }).join("") : "") +
       "<h3>Recent DPRs</h3>" + (p.dprs.length ? p.dprs.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + "</span><br>" + esc(r.summary) + (r.items.length ? '<ul style="margin:.3rem 0">' + r.items.map(function(i){ return "<li>" + esc(i.text) + "</li>"; }).join("") + "</ul>" : "") + "</div>"; }).join("") : '<p class="meta">No DPRs yet.</p>');
     document.getElementById("hdx").onclick = function(){ dlg.close(); };
     dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
     if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
+    sheetSumLoad(document.getElementById("hdsh"), id);
   }).catch(fail);
+}
+// a short summary of the sheets a person keeps (entries this week / month, last entry, latest lines) – HR / admin
+function sheetSumLoad(el, id){
+  if (!el) return;
+  api("/hr/person/" + encodeURIComponent(id) + "/sheets").then(function(r){ el.innerHTML = sheetSumHtml(r); }).catch(function(e){ el.innerHTML = '<p class="err">' + esc(e.message) + "</p>"; });
+}
+function sheetSumHtml(r){
+  if (!r.sheets.length) return '<p class="meta">' + (r.problems.length ? esc(r.problems[0]) : "No sheets added yet – they add them under Department → Tasks → My sheets.") + "</p>";
+  var t = {w: 0, m: 0, l: null};
+  r.sheets.forEach(function(x){ if (x.error) return; t.w += x.week; t.m += x.month; if (x.last && (!t.l || x.last > t.l)) t.l = x.last; });
+  var ago = t.l ? daysAgo(t.l) : 0;
+  return '<div class="mystats"><div><span class="meta">Sheets</span><b>' + r.sheets.length + (r.more ? "+" : "") + '</b></div><div><span class="meta">Entries (7 d)</span><b>' + t.w + '</b></div><div><span class="meta">Entries (30 d)</span><b>' + t.m + '</b></div><div><span class="meta">Last entry</span><b style="font-size:1rem">' + (t.l ? esc(dmy(t.l)) + (ago > 1 ? '<br><span style="color:var(--bad);font-size:.85rem">' + ago + " days ago</span>" : "") : "—") + "</b></div></div>" +
+    r.sheets.map(function(x){
+      return '<div class="upd"><b><a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title) + "</a></b>" + (x.from ? ' <span class="meta">· ' + esc(x.from) + "</span>" : "") +
+        (x.error ? '<div class="err">' + esc(x.error) + "</div>"
+          : '<div class="meta">' + plural(x.tabs, "tab") + " · " + plural(x.rows, "row") + (x.entries ? " · " + x.week + " this week · " + x.month + " in 30 days" : "") + (x.rating ? " · average " + x.rating + " ★" : "") + "</div>" +
+            (x.recent.length ? '<ul style="margin:.3rem 0 0 1.1rem;padding:0">' + x.recent.map(function(e){ return '<li><span class="meta">' + (e.date ? esc(dmy(e.date)) : "latest") + " · " + esc(e.tab) + "</span> " + esc(e.text) + (e.rating ? " " + stars(Math.round(e.rating)) : "") + "</li>"; }).join("") + "</ul>" : "")) + "</div>";
+    }).join("") + (r.more ? '<p class="meta">+ ' + r.more + " more sheets</p>" : "");
 }
 
 function approvals(){
