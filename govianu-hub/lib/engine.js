@@ -223,7 +223,7 @@ async function handleWhatsApp(ev) {
   // which of our WhatsApp numbers this is about: the PMB number (PMB_WA_PHONE_NUMBER_ID) or the main one
   const lineBrand = myop.brandOfWaId(p.phone_number_id || ev.system_identifier);
   { const wid = String(p.phone_number_id || ev.system_identifier || ''); // each WhatsApp number id is logged once, to help set PMB_WA_PHONE_NUMBER_ID
-    if (wid && !(db.settings.waSeenIds ||= []).includes(wid)) { db.settings.waSeenIds.push(wid); console.log(`[myop] WhatsApp message on number id ${wid}${lineBrand ? ' (PartnerMyBusiness)' : db.settings.waPhoneNumberId && db.settings.waPhoneNumberId !== wid ? ' (not the main number – is this the PMB number?)' : ' (main number)'}`); } }
+    const seen = wid + (lineBrand ? ':' + lineBrand : ''); if (wid && !(db.settings.waSeenIds ||= []).includes(seen)) { db.settings.waSeenIds.push(seen); console.log(`[myop] WhatsApp message on number id ${wid}${lineBrand ? ' (PartnerMyBusiness)' : db.settings.waPhoneNumberId && db.settings.waPhoneNumberId !== wid ? ' (not the main number – is this the PMB number?)' : ' (main number)'}`); } }
   if (!lineBrand && !db.settings.waPhoneNumberId && (p.phone_number_id || ev.system_identifier)) {
     db.settings.waPhoneNumberId = String(p.phone_number_id || ev.system_identifier);
     console.log(`[myop] learned WhatsApp phone_number_id ${db.settings.waPhoneNumberId}`);
@@ -234,6 +234,7 @@ async function handleWhatsApp(ev) {
 
   switch (ev.event_type) {
     case 'message.received': {
+      if (lineBrand) console.log(`[pmb] WhatsApp received on the PMB number from …${String(phone).slice(-4)}${isStaff ? ' – a staff phone, so not added as a lead' : ''}`);
       if (isStaff) return; // staff replying to an alert
       const text = textOf(p.data);
       const at = Date.parse(p.created || ev.timestamp) || now();
