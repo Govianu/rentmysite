@@ -85,8 +85,8 @@ const COLS = {
   date: /^date/i,
 };
 
-function importRows(rows, { brand, tab, segment }) {
-  const seg = brand === 'pmb' && segment ? require('./outreach').SEGMENTS[segment] : null;
+function importRows(rows, { brand, tab }) {
+  const seg = null;
   const headerIdx = rows.findIndex((r) => r.some((c) => COLS.phone.test(String(c))));
   if (headerIdx < 0) throw new Error('Could not find a header row with a Number/Phone column');
   const header = rows[headerIdx].map((h) => String(h).trim());

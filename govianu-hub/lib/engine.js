@@ -250,8 +250,6 @@ async function handleWhatsApp(ev) {
       }
       const at = Date.parse(p.created || ev.timestamp) || now();
       const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' }, { brand: lineBrand || undefined });
-      // a reply to our institution email (it carries "Ref PMB-XXXXXX"): the chat belongs to that institution
-      require('./outreach').linkReply(lead, text);
       // someone who writes to the PMB number is a PMB lead (unless the team fixed the site by hand)
       if (lineBrand && lead.brand !== lineBrand && !lead.brandLocked) lead.brand = lineBrand;
       // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
@@ -1006,7 +1004,6 @@ function startEngine() {
   setInterval(() => campaignTick().catch((e) => console.error('[campaign]', e.message)), 1000);
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
-  setInterval(() => require('./outreach').emailTick(sendMail).catch((e) => console.error('[outreach email]', e.message)), 30_000);
   setInterval(() => require('./outreach').autopilotTick(require('./leads').skipReason).catch((e) => console.error('[outreach]', e.message)), 5 * 60_000);
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);
   setInterval(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 15 * 60_000);

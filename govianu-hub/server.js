@@ -91,11 +91,6 @@ r.post('/api/auth/logout', h((req, res) => {
   return { ok: true };
 }));
 
-// one-click unsubscribe from the PMB institution emails (no login; signed link)
-r.get('/api/outreach/unsubscribe', (req, res) => {
-  const ok = require('./lib/outreach').unsubscribe(req.query.e, String(req.query.s || ''));
-  res.type('html').send(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:system-ui;max-width:520px;margin:4rem auto;padding:0 1rem"><h2>${ok ? 'You are unsubscribed' : 'This link is not valid'}</h2><p>${ok ? 'You will not receive any more emails from PartnerMyBusiness.ai.' : 'Please reply to our email with “unsubscribe” and we will remove you.'}</p></body>`);
-});
 r.use('/api', auth.requireUser);
 const admin = auth.requireAdmin;
 
@@ -372,7 +367,7 @@ r.post('/api/notifications/read', h((req) => {
 }));
 
 // ───── imports & campaign (admin) ─────
-r.post('/api/import/csv', admin, h((req) => leadsLib.importCsv(req.body, { brand: brandOf(req) || 'rentmysite', tab: req.query.tab || 'csv', segment: req.query.segment || undefined })));
+r.post('/api/import/csv', admin, h((req) => leadsLib.importCsv(req.body, { brand: brandOf(req) || 'rentmysite', tab: req.query.tab || 'csv' })));
 r.post('/api/import/sheet', admin, h(async (req) => {
   if (!leadsLib.sheetsConfigured()) throw new Error('Google service account not set up – use CSV upload, or see README');
   return leadsLib.importSheet(req.body.tab || 'Enq - Owner', brandOf(req) || 'rentmysite', req.body.segment || undefined);
@@ -457,58 +452,37 @@ r.post('/api/campaign/:action', admin, h((req) => {
   engine.setCampaignRunning(req.params.action === 'start');
 }));
 
-// ───── PMB outreach to institutions: email (lists with emails) and WhatsApp (lists with mobile numbers) ─────
+// ───── PMB outreach on WhatsApp: academies and institutions from the lists we upload ─────
 r.get('/api/outreach', admin, h(async () => {
-  const out = require('./lib/outreach'), o = out.settings();
-  const today = new Date().toISOString().slice(0, 10);
-  const sample = Object.values(out.prospects()).find((p) => p.state === 'new') || Object.values(out.prospects())[0];
-  return { settings: o, segments: Object.fromEntries(Object.entries(out.SEGMENTS).map(([k, v]) => [k, { label: v.label, template: v.template, text: v.text }])),
-    templates: await out.templateStatus(), stats: out.stats(), running: Boolean(db.outreachRunning), status: db.outreachStatus || 'off', pausedReason: db.outreachPausedReason || '',
-    sentToday: db.sentToday.date === today ? db.sentToday.pmb || 0 : 0, pmbNumber: Boolean(myop.pmbWaId()),
-    email: { status: db.outreachEmailStatus || (o.email.on ? 'starting' : 'off'), sentToday: db.emailedToday?.date === today ? db.emailedToday.count : 0, mailbox: require('./lib/mail').mailConfigured('pmb'),
-      sample: sample ? { to: sample.email, name: sample.name, ...out.emailFor(sample) } : null } };
-}));
-r.post('/api/outreach/prospects', admin, h((req) => require('./lib/outreach').importProspects(req.body)));
-r.post('/api/outreach/email/test', admin, h(async (req) => {
   const out = require('./lib/outreach');
-  const to = String(req.body.to || '').trim();
-  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(to)) throw new Error('Enter your email address');
-  const p = Object.values(out.prospects()).find((x) => x.state === 'new') || Object.values(out.prospects())[0];
-  if (!p) throw new Error('Upload the institution list first');
-  const m = out.emailFor(p);
-  await require('./lib/mail').sendMail(to, '[TEST] ' + m.subject, m.text, { brand: 'pmb', fromName: 'PartnerMyBusiness.ai' });
-  logActivity(req.user.id, 'test_send', null, `Test institution email (${p.name}) to ${to}`);
-  return { ok: true, institution: p.name };
+  const today = new Date().toISOString().slice(0, 10);
+  const lists = out.stats();
+  const samples = {};
+  for (const [label, c] of Object.entries(lists)) {
+    const l = Object.values(db.leads).find((x) => out.isOutreach(x) && x.kind === c.kind && (x.campaign?.state || 'none') === 'none') || Object.values(db.leads).find((x) => out.isOutreach(x) && x.kind === c.kind);
+    if (l) samples[label] = { to: l.name, text: out.firstMessage(l).text };
+  }
+  return { settings: out.settings(), lists, samples, templates: await out.templateStatus(), running: Boolean(db.outreachRunning), status: db.outreachStatus || 'off', pausedReason: db.outreachPausedReason || '',
+    sentToday: db.sentToday.date === today ? db.sentToday.pmb || 0 : 0, pmbNumber: Boolean(myop.pmbWaId()) };
 }));
-r.post('/api/outreach/email/start', admin, h((req) => {
-  const out = require('./lib/outreach'), e = out.settings().email;
-  if (!require('./lib/mail').mailConfigured('pmb')) throw new Error('The PMB mailbox is not set (PMB_SMTP_HOST, PMB_SMTP_USER, PMB_SMTP_PASS in the hub .env)');
-  Object.assign(e, { on: true, dailyCap: Math.min(Math.max(Number(req.body.perDay) || 40, 5), 200), startHour: 10, endHour: 18 });
-  db.outreachEmailStatus = `sending – up to ${e.dailyCap} a day (10:00–18:00)`;
-  save();
-  return { status: db.outreachEmailStatus };
-}));
-r.post('/api/outreach/email/stop', admin, h(() => {
-  require('./lib/outreach').settings().email.on = false;
-  db.outreachEmailStatus = 'off';
-  save();
-  return { ok: true };
-}));
+// upload a list: the .xlsx as it is (or a CSV)
+r.post('/api/outreach/import', admin, express.raw({ type: () => true, limit: '25mb' }), h((req) => require('./lib/outreach').importList(req.body, String(req.query.file || ''))));
 r.post('/api/outreach/templates', admin, h(() => require('./lib/outreach').createTemplates()));
 r.post('/api/outreach/test', admin, h(async (req) => {
   const out = require('./lib/outreach');
   const phone = require('./lib/store').normPhone(req.body.phone);
   if (!phone) throw new Error('Enter a valid Indian mobile number');
-  const f = out.firstMessage({ name: String(req.body.name || '').trim(), segment: 'institution' });
+  const sample = Object.values(db.leads).find((x) => out.isOutreach(x) && x.kind === req.body.kind) || { kind: req.body.kind, name: 'Your Academy', area: 'Bengaluru', contactName: '' };
+  const f = out.firstMessage(sample);
   const r2 = await myop.sendTemplate(phone, f.template, { body: f.body, brand: 'pmb' });
-  logActivity(req.user.id, 'test_send', null, `Test PMB outreach template "${f.template}" to +${phone}`);
-  return { ok: true, messageId: r2.messageId, dryRun: myop.DRY_RUN };
+  logActivity(req.user.id, 'test_send', null, `Test PMB outreach "${f.template}" (${sample.name}) to +${phone}`);
+  return { ok: true, template: f.template, as: sample.name, messageId: r2.messageId, dryRun: myop.DRY_RUN };
 }));
 r.post('/api/outreach/start', admin, h(async (req) => {
   const out = require('./lib/outreach'), o = out.settings();
   if (!myop.pmbWaId() && !myop.DRY_RUN) throw new Error('Set PMB_WA_PHONE_NUMBER_ID in the hub .env first, so these go from the PMB number');
   const perDay = Math.min(Math.max(Number(req.body.perDay) || 50, 10), 250);
-  Object.assign(o, { autopilot: true, segments: ['institution'], dailyCap: perDay, startHour: 10, endHour: 18, gapSec: Math.max(60, Math.floor((8 * 3600) / perDay)) });
+  Object.assign(o, { autopilot: true, dailyCap: perDay, startHour: 10, endHour: 18, gapSec: Math.max(60, Math.floor((8 * 3600) / perDay)) });
   db.outreachPausedReason = '';
   await out.autopilotTick(leadsLib.skipReason);
   return { status: db.outreachStatus, running: Boolean(db.outreachRunning) };

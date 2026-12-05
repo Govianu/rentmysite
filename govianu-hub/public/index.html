@@ -515,40 +515,41 @@ async function showTimeline(id) {
   box.scrollIntoView({ behavior: 'smooth' });
 }
 
-// PMB: first approach to institutions – email for lists with emails, WhatsApp for lists with mobile numbers
+// PMB: first approach on WhatsApp to academies and institutions from uploaded lists, one first message per kind
 async function outreachCard() {
   const d = await api('outreach');
-  const em = d.stats.email, wa = d.stats.whatsapp.institution || {}, tpl = d.templates.institution, seg = d.segments.institution;
-  const pill = tpl === 'approved' ? 'ok' : tpl === 'not created' ? 'bad' : 'warn';
-  const kinds = Object.entries(em.kinds || {}).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
-  return `<div class="card"><h2>🏫 Institution outreach (PartnerMyBusiness – first approach)</h2>
-    <p class="small muted">Each institution gets a pitch for how it runs: an evening college is free in the daytime, a degree college after 4 pm, an engineering college has labs, a law college a moot court, a hotel-management college a kitchen. No investment from them – PMB takes 25% of what they earn. When they reply on WhatsApp, the AI takes over and works towards the CTA; those who agree move to 🔴 Potential leads.</p>
-    <h3 style="margin:.8rem 0 .3rem">✉️ By email (lists with emails, like the “Institution” sheet)</h3>
-    ${d.email.mailbox ? '' : '<p><span class="pill bad">The PMB mailbox (PMB_SMTP_…) is not set in the hub .env</span></p>'}
-    <p>Institutions <b>${em.total}</b> · to email <b>${em.new || 0}</b> · emailed <b>${em.emailed || 0}</b> · replied on WhatsApp <b>${em.replied || 0}</b> · unsubscribed <b>${em.unsubscribed || 0}</b> · failed <b>${em.failed || 0}</b> · emailed today ${d.email.sentToday}/${d.settings.email.dailyCap} · ${d.settings.email.on ? '<span class="pill ok">ON</span>' : '<span class="pill">off</span>'} ${esc(d.email.status)}</p>
-    ${kinds ? `<p class="small muted">${kinds}</p>` : ''}
-    ${d.email.sample ? `<details><summary class="small">Example email – ${esc(d.email.sample.name)} (${esc(d.email.sample.kind)})</summary><pre class="small" style="white-space:pre-wrap"><b>To:</b> ${esc(d.email.sample.to)}\n<b>Subject:</b> ${esc(d.email.sample.subject)}\n\n${esc(d.email.sample.text)}</pre></details>` : ''}
-    <label>1 · Upload the institution list (Google Sheets → the tab → File → Download → CSV). Placement / HR contacts are skipped (they are for the student outreach), one email per institution (principal first).</label><div class="row"><input type="file" id="pCsv" accept=".csv"><button class="btn ghost" id="pUp">Upload institutions</button></div>
-    <label>2 · Send the first one to yourself</label><div class="row"><input id="pTo" placeholder="you@partnermybusiness.ai" style="max-width:260px"><button class="btn ghost" id="pTest">Send test email</button></div>
-    <label>3 · Start: emails a day (10:00–18:00; keep it low so the mailbox is not marked as spam)</label><div class="row"><input id="pDay" type="number" value="${d.settings.email.dailyCap}" style="max-width:120px"><button class="btn" id="pGo">▶ Start emails</button><button class="btn danger" id="pStop">❚❚ Stop</button></div>
-    <h3 style="margin:1.2rem 0 .3rem">💬 By WhatsApp (lists with mobile numbers)</h3>
-    ${d.pmbNumber ? '' : '<p><span class="pill bad">PMB_WA_PHONE_NUMBER_ID is not set in the hub .env</span></p>'}
-    <p>Template <b>${esc(seg.template)}</b>: <span class="pill ${pill}">${esc(tpl)}</span> · ${d.settings.autopilot ? '<span class="pill ok">ON</span>' : '<span class="pill">off</span>'} ${esc(d.status)}${d.pausedReason ? ' · <span class="pill bad">' + esc(d.pausedReason) + '</span>' : ''}</p>
-    <p>Institutions <b>${wa.leads || 0}</b> · queued <b>${wa.queued || 0}</b> · sent <b>${wa.sent || 0}</b> · replied <b>${wa.replied || 0}</b> · 🔴 potential <b>${wa.potential || 0}</b> · CTA signed <b>${wa.signed || 0}</b> · stopped <b>${wa.optedOut || 0}</b> · sent today ${d.sentToday}/${d.settings.dailyCap}</p>
-    <details><summary class="small">The first WhatsApp message</summary><pre class="small" style="white-space:pre-wrap">${esc(seg.text)}</pre></details>
-    <div class="row" style="margin-top:6px"><input type="file" id="oCsv" accept=".csv"><button class="btn ghost" id="oUp">Upload (Name, Phone, Area)</button><button class="btn ghost" id="oTpl">Create template</button></div>
-    <div class="row"><input id="oPh" placeholder="Your mobile" style="max-width:160px"><input id="oNm" placeholder="Institution name" style="max-width:200px"><button class="btn ghost" id="oTest">Send test</button><input id="oDay" type="number" value="${d.settings.dailyCap}" style="max-width:90px"><button class="btn" id="oGo">▶ Start WhatsApp</button><button class="btn danger" id="oStop">❚❚ Stop</button></div></div>`;
+  const lists = Object.entries(d.lists);
+  const tpls = Object.entries(d.templates);
+  const pill = (st) => `<span class="pill ${st === 'approved' ? 'ok' : st === 'not created' ? 'bad' : 'warn'}">${esc(st)}</span>`;
+  const tot = lists.reduce((a, [, c]) => { for (const k of ['leads', 'queued', 'sent', 'replied', 'potential', 'signed', 'optedOut', 'failed']) a[k] = (a[k] || 0) + c[k]; return a; }, {});
+  return `<div class="card"><h2>🏫 PMB outreach on WhatsApp – academies &amp; institutions</h2>
+    <p class="small muted">Upload a list (the Excel file as it is) and each centre gets a first WhatsApp written for its kind and how it runs – busy after school and on weekends, empty in the mornings – with the coach's name and area. No investment from them: PMB takes 25% of what they earn. When they reply, the AI takes over with everything the sheet says about them (chain, rating, address, remarks) and works towards the CTA; those who agree move to 🔴 Potential leads. STOP = never messaged again.</p>
+    ${d.pmbNumber ? '' : '<p><span class="pill bad">PMB_WA_PHONE_NUMBER_ID is not set in the hub .env – messages can’t go from the PMB number yet</span></p>'}
+    <p>${d.settings.autopilot ? '<span class="pill ok">ON</span>' : '<span class="pill">off</span>'} ${esc(d.status)}${d.pausedReason ? ' · <span class="pill bad">' + esc(d.pausedReason) + '</span>' : ''} · sent today ${d.sentToday}/${d.settings.dailyCap}</p>
+    ${lists.length ? `<div class="tw"><table><thead><tr><th>List</th><th>Centres</th><th>Queued</th><th>Sent</th><th>Replied</th><th>🔴 Potential</th><th>CTA signed</th><th>Stopped</th><th>Failed</th><th>Template</th></tr></thead><tbody>
+      ${lists.map(([label, c]) => `<tr><td><b>${esc(label)}</b></td><td>${c.leads}</td><td>${c.queued}</td><td>${c.sent}</td><td>${c.replied}</td><td>${c.potential}</td><td>${c.signed}</td><td>${c.optedOut}</td><td>${c.failed}</td><td class="small">${esc(c.template)} ${pill(d.templates[c.template] || 'not created')}</td></tr>`).join('')}
+      <tr><td><b>Total</b></td><td><b>${tot.leads}</b></td><td>${tot.queued}</td><td>${tot.sent}</td><td>${tot.replied}</td><td><b>${tot.potential}</b></td><td><b>${tot.signed}</b></td><td>${tot.optedOut}</td><td>${tot.failed}</td><td></td></tr></tbody></table></div>` : '<p class="muted">No lists uploaded yet.</p>'}
+    ${Object.entries(d.samples).map(([label, s]) => `<details><summary class="small">First message – ${esc(label)} (e.g. ${esc(s.to)})</summary><pre class="small" style="white-space:pre-wrap">${esc(s.text)}</pre></details>`).join('')}
+    <label>1 · Upload lists (the .xlsx files as they are – several at once is fine)</label><div class="row"><input type="file" id="oFiles" accept=".xlsx,.csv" multiple><button class="btn ghost" id="oUp">Upload</button></div>
+    <label>2 · Create the WhatsApp templates in the PMB account (once – Meta approves them, usually within a day)</label><div class="row"><button class="btn ghost" id="oTpl">Create templates</button><span class="small muted">${tpls.map(([n, st]) => esc(n) + ' ' + pill(st)).join(' ')}</span></div>
+    <label>3 · Test on your own phone</label><div class="row"><select id="oKind">${lists.map(([label, c]) => `<option value="${esc(c.kind)}">${esc(label)}</option>`).join('')}</select><input id="oPh" placeholder="Your mobile number" style="max-width:200px"><button class="btn ghost" id="oTest">Send test</button></div>
+    <label>4 · Start: messages a day (10:00–18:00; each list starts as soon as its template is approved)</label><div class="row"><input id="oDay" type="number" value="${d.settings.dailyCap}" style="max-width:120px"><button class="btn" id="oGo">▶ Start</button><button class="btn danger" id="oStop">❚❚ Stop</button></div></div>`;
 }
 function wireOutreach(re) {
-  if (!$('#pUp')) return;
-  $('#pUp').onclick = async () => { const f = $('#pCsv').files[0]; if (!f) return toast('Choose the CSV file'); const t = await f.text(); run(() => api('outreach/prospects', t), (r) => `+${r.added} institutions, ${r.updated} updated · ${r.noEmail} without email · ${r.skippedRole} placement/HR contacts skipped · ${r.duplicates} duplicates`).then(re); };
-  $('#pTest').onclick = () => run(() => api('outreach/email/test', { to: $('#pTo').value }), (r) => `Test email (${r.institution}) sent`);
-  $('#pGo').onclick = () => confirm(`Start emailing institutions, up to ${+$('#pDay').value} a day (10:00–18:00)?`) && run(() => api('outreach/email/start', { perDay: +$('#pDay').value }), (r) => r.status).then(re);
-  $('#pStop').onclick = () => run(() => api('outreach/email/stop', {}), 'Stopped').then(re);
-  $('#oUp').onclick = async () => { const f = $('#oCsv').files[0]; if (!f) return toast('Choose the CSV file'); const t = await f.text(); run(() => api(`import/csv?brand=pmb&segment=institution&tab=${encodeURIComponent(f.name)}`, t), (r) => `+${r.added} institutions, ${r.updated} updated, ${r.invalid} bad numbers${r.otherBrand ? `, ${r.otherBrand} already RentMySite contacts (left there)` : ''}`).then(re); };
+  if (!$('#oUp')) return;
+  $('#oUp').onclick = async () => {
+    const files = [...$('#oFiles').files]; if (!files.length) return toast('Choose the Excel files');
+    const msgs = [];
+    for (const f of files) {
+      const res = await fetch('api/outreach/import?file=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await f.arrayBuffer() });
+      const j = await res.json().catch(() => ({}));
+      msgs.push(res.ok ? `${f.name}: +${j.added} new${j.updated ? ', ' + j.updated + ' updated' : ''}${j.duplicates ? ', ' + j.duplicates + ' branches sharing a number' : ''}${j.noPhone ? ', ' + j.noPhone + ' without a mobile' : ''}${j.otherBrand ? ', ' + j.otherBrand + ' already RentMySite contacts' : ''}` : `${f.name}: ${j.error || res.statusText}`);
+    }
+    alert(msgs.join('\n')); re();
+  };
   $('#oTpl').onclick = () => run(() => api('outreach/templates', {}), (r) => r.map((x) => `${x.name}: ${x.ok ? 'sent for approval' : x.error}`).join(' · ')).then(re);
-  $('#oTest').onclick = () => run(() => api('outreach/test', { phone: $('#oPh').value, name: $('#oNm').value }), 'Test sent from the PMB number');
-  $('#oGo').onclick = () => confirm(`Start WhatsApp to institutions, up to ${+$('#oDay').value} a day (10:00–18:00)?`) && run(() => api('outreach/start', { perDay: +$('#oDay').value }), (r) => r.status).then(re);
+  $('#oTest').onclick = () => run(() => api('outreach/test', { phone: $('#oPh').value, kind: $('#oKind').value }), (r) => `Test sent from the PMB number (${r.template}, as ${r.as})`);
+  $('#oGo').onclick = () => confirm(`Start WhatsApp to the uploaded lists, up to ${+$('#oDay').value} a day (10:00–18:00)?`) && run(() => api('outreach/start', { perDay: +$('#oDay').value }), (r) => r.status).then(re);
   $('#oStop').onclick = () => run(() => api('outreach/stop', {}), 'Stopped').then(re);
 }
 
