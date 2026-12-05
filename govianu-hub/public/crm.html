@@ -379,6 +379,8 @@ ol.steps{margin:.3rem 0 .6rem 1.1rem;padding:0;font-size:.9rem;line-height:1.6}
 .srcl li a{font-weight:600;flex:1 1 200px}.srcl li .err{flex-basis:100%;margin:0;font-size:.82rem}
 .srck{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.05rem .4rem}
 .shname{font-size:1rem;margin:.8rem 0 0}
+.btn.wa{background:#25d366;border-color:#25d366;color:#fff;display:inline-flex;align-items:center;gap:.35rem;text-decoration:none}.btn.wa:hover{background:#1ebe5b;border-color:#1ebe5b;color:#fff}.btn.wa svg{width:16px;height:16px;flex:0 0 auto}
+.actcol{display:flex;flex-direction:column;align-items:flex-end;gap:.45rem}@media(max-width:600px){.actcol{align-items:flex-start}}
 .mshead .slinks{flex-wrap:wrap}
 @media(max-width:600px){.mshead{flex-direction:column;align-items:flex-start!important}.mshead .slinks{justify-content:flex-start}}
 .ppl{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.6rem}
@@ -903,6 +905,8 @@ function todayDraw(){
   Promise.all([api("/tasks"), api("/dpr?date=" + m.today), myDept ? api("/dept/" + myDept).catch(function(){ return {projects: []}; }) : Promise.resolve({projects: []})]).then(function(r){
     var att = m.attendance, tasks = r[0].tasks, dpr = r[1].dprs[0], dp = r[2], o = m.office || {};
     var real = (dp.projects || []).filter(function(p){ return statusOf(p).k !== "people"; });
+    tasks = tasks.filter(function(t){ return t.by && t.by !== m.me.name; });
+    var poa = m.poa, poaText = poa ? poa.items.join("\n") : "";
     var open = tasks.filter(function(t){ return !t.doneAt; }).sort(function(a, b){ return (a.createdAt || 0) - (b.createdAt || 0); });
     var doneToday = tasks.filter(function(t){ return t.doneAt && dayOfMs(t.doneAt) === m.today; });
     // the chips under the greeting: logged in, DPR, tasks
@@ -915,9 +919,10 @@ function todayDraw(){
     } else if (!m.onLeave && m.workingDay) chips.push('<span class="chip red">Not logged in yet</span>');
     if (outNow(m)) chips.push('<span class="chip amber">Out: ' + esc(outNow(m).reason) + " since " + time(outNow(m).out) + "</span>");
     chips.push('<span class="chip ' + (m.dprToday ? "green" : "") + '">' + (m.dprToday ? "DPR sent ✓" : "DPR not sent yet") + "</span>");
-    chips.push('<span class="chip ' + (m.tasksToday ? "green" : "") + '">' + (m.tasksToday ? doneToday.length + " done · " + open.length + " to do" : "No tasks for today yet") + "</span>");
+    chips.push('<span class="chip ' + (poa ? "green" : "") + '">' + (poa ? "POA sent ✓" : "POA not sent yet") + "</span>");
+    if (open.length) chips.push('<span class="chip">' + plural(open.length, "task") + " from HR to do</span>");
     var canDay = m.me.role !== "admin" && m.workingDay && !m.onLeave;
-    var act = !canDay ? "" : !att || !att.in ? '<button class="btn big" id="cin">Log in for the day</button>' : !att.out ? '<button class="btn big ghost" id="endday">Log out for the day</button>' : '<span class="chip green">Day complete</span>';
+    var act = !canDay ? "" : !att || !att.in ? '<button class="btn big" id="cin">Log in for the day</button>' : !att.out ? '<div class="actcol"><button class="btn big ghost" id="endday">Log out for the day</button>' + waLink(waText("in", m, att), "Share login on WhatsApp") + "</div>" : '<div class="actcol"><span class="chip green">Day complete</span>' + waLink(waText("out", m, att), "Share logout on WhatsApp") + "</div>";
     var warn = "";
     if (canDay && (!att || !att.in)) warn = '<div class="banner"><span>Press <b>Log in for the day</b> when you start work. Office starts at ' + esc(o.startTime || "9:00 AM") + " – logging in by " + esc(o.inTime || "9:15 AM") + " is on time.</span></div>";
     else if (att && att.late && !att.lateOk && !att.latePending) warn = '<div class="banner red"><span>You are late today. HR has been told. If there was a reason, let HR know.</span><button class="btn sm" data-go-leave>Ask permission</button></div>';
@@ -927,18 +932,16 @@ function todayDraw(){
       '<section class="hero"><div class="hero-top"><div><p>' + new Date(m.today + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + "</p><h1>" + hello() + ", " + esc(firstName(m.me.name)) + "</h1><p>" + esc(m.deptName === "All departments" ? "Govianu" : m.deptName) + " · office " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "</p></div><div>" + act + "</div></div>" +
         '<div class="chiprow">' + chips.join("") + "</div></section>" + warn + outCard(m) +
       '<div class="grid g2">' +
-      '<div class="card"><h2>Today’s priority tasks</h2><p class="meta" style="margin-top:-.3rem">What will you get done today? Write one per line and send. Tick each one when it’s done.</p>' +
-        (open.concat(doneToday).map(taskRow).join("") || "") +
-        (open.length < m.maxTasks ? '<label for="tt">' + (open.length || doneToday.length ? "Anything else today?" : "Your tasks for today") + '</label><textarea id="tt" rows="4" placeholder="Call the Parkview owner&#10;Send the JV papers to Legal&#10;Site visit at Kengeri"></textarea>' +
-          '<div style="margin-top:.7rem"><button class="btn" id="stt" type="button">Send tasks</button></div>' : '<p class="meta" style="margin-top:.8rem">You have ' + m.maxTasks + " open tasks. Tick off the finished ones to add more.</p>") + "</div>" +
+      '<div class="card"><h2>Today’s plan (POA)</h2><p class="meta" style="margin-top:-.3rem">What will you do today? Write one per line and press Send – it is emailed like your DPR. Then share it on WhatsApp if your group wants it.</p>' +
+        '<label for="tt">Today I will</label><textarea id="tt" rows="5" placeholder="Call the Parkview owner&#10;Send the JV papers to Legal&#10;Site visit at Kengeri">' + esc(poaText) + "</textarea>" +
+        '<div style="margin-top:.7rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="stt" type="button">' + (poa ? "Send updated POA" : "Send POA") + "</button>" + (poa && poa.mailedAt ? '<span class="pill ok">Sent at ' + time(poa.mailedAt) + "</span>" + waLink(waText("poa", m, poa)) : "") + "</div>" +
+        mailNote(m, o, "POA") +
+        (open.length || doneToday.length ? '<h3 style="font-size:.95rem;margin:1.1rem 0 .3rem">Tasks given to you</h3>' + open.concat(doneToday).map(taskRow).join("") : "") + "</div>" +
       '<div class="card"><h2>Today’s report (DPR)</h2><p class="meta" style="margin-top:-.3rem">Tell us how the day went – a few lines is enough. You can send it any time until midnight.</p>' +
         '<label for="ds">What did you do today?</label><textarea id="ds" placeholder="Calls made, visits, documents, follow-ups…">' + esc(dpr ? dpr.summary : "") + "</textarea>" +
         '<div id="items"></div><button class="btn ghost sm" id="addi" type="button" style="margin-top:.5rem">+ Add an update for a project</button>' +
-        '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "Send updated DPR" : "Send DPR") + "</button> " + (dpr ? '<span class="pill ok">Sent at ' + time(dpr.at) + "</span>" : "") + "</div>" +
-        (m.gmail && m.gmail.email
-          ? '<p class="note">It goes from <b>your Gmail (' + esc(m.gmail.email) + ")</b> to <b>" + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b>)" : "") + ". Subject: DPR – your name – date – department. It is also saved in the DAILY REPORTS tab of the sheet.</p>"
-          : '<p class="note">It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b> and to you)" : "") + " in your name – replies come to <b>" + esc(m.me.email) + "</b>. Subject: DPR – your name – date – department. It is also saved in the DAILY REPORTS tab of the sheet.</p>" +
-            (m.gmail && m.gmail.ready ? '<div class="gmc" style="margin-top:.6rem"><b style="display:block;margin-bottom:.3rem">Send it from your own Gmail?</b>' + gmailBox() + "</div>" : "")) +
+        '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "Send updated DPR" : "Send DPR") + "</button> " + (dpr ? '<span class="pill ok">Sent at ' + time(dpr.at) + "</span>" + waLink(waText("dpr", m, dpr)) : "") + "</div>" +
+        mailNote(m, o, "DPR") +
         "</div></div>";
     var items = (dpr && dpr.items) || [];
     function itemsHtml(){ document.getElementById("items").innerHTML = items.map(function(it, i){ return '<div class="row" style="margin-top:.4rem"><div><select data-ip="' + i + '"><option value="">Project…</option>' + real.map(function(p){ return '<option value="' + p.id + '"' + (p.id === it.projectId ? " selected" : "") + ">" + esc(tidy(p.name)) + "</option>"; }).join("") + '</select></div><div style="flex:2"><input data-it="' + i + '" value="' + esc(it.text) + '" placeholder="What happened on this project"></div></div>'; }).join(""); }
@@ -954,14 +957,35 @@ function todayDraw(){
     var stt = document.getElementById("stt");
     if (stt) stt.onclick = function(){
       var v = document.getElementById("tt").value;
-      if (!v.trim()) { toast("Write at least one task first"); return; }
+      if (!v.trim()) { toast("Write at least one thing you’ll do today"); return; }
       stt.disabled = true;
-      api("/tasks", {method: "POST", body: {title: v}}).then(function(r){ toast((r.tasks ? r.tasks.length + " tasks" : "Task") + " saved. Tick them when they’re done."); today(); }).catch(function(e){ stt.disabled = false; fail(e); });
+      api("/poa", {method: "POST", body: {text: v, dept: myDept}}).then(function(){ toast((poa ? "Updated POA" : "POA") + " sent. Share it on WhatsApp if your group wants it."); today(); }).catch(function(e){ stt.disabled = false; fail(e); });
     };
     wireTasks(today);
   }).catch(fail);
 }
-// a priority task: tick when done – no times, no forms
+// where the POA / DPR email goes – from their Gmail when connected (the Gmail box shows once, under the POA)
+function mailNote(m, o, kind){
+  var tail = " Subject: " + kind + " – your name – date – department." + (kind === "DPR" ? " It is also saved in the DAILY REPORTS tab of the sheet." : "");
+  return m.gmail && m.gmail.email
+    ? '<p class="note">It goes from <b>your Gmail (' + esc(m.gmail.email) + ")</b> to <b>" + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b>)" : "") + "." + tail + "</p>"
+    : '<p class="note">It goes to <b>' + esc(o.dprTo || "support@govianu.com") + "</b>" + (o.dprCc ? " (copy to <b>" + esc(o.dprCc) + "</b> and to you)" : "") + " in your name – replies come to <b>" + esc(m.me.email) + "</b>." + tail + "</p>" +
+      (kind === "POA" && m.gmail && m.gmail.ready ? '<div class="gmc" style="margin-top:.6rem"><b style="display:block;margin-bottom:.3rem">Send your POA and DPR from your own Gmail?</b>' + gmailBox() + "</div>" : "");
+}
+// WhatsApp: opens WhatsApp on their phone (or WhatsApp Web) with the message written – they pick the group and press send
+var WA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.2-1.2-.2-.2-.4-.3z"/></svg>';
+function waLink(text, label){ return '<a class="btn sm wa" href="https://wa.me/?text=' + encodeURIComponent(text) + '" target="_blank" rel="noopener">' + WA_ICON + esc(label || "Send on WhatsApp") + "</a>"; }
+function waText(kind, m, x){
+  var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : "";
+  var deptOf = function(k){ var d = (m.departments || []).filter(function(y){ return y.key === k; })[0]; return d ? d.name : dept; };
+  var date = String(m.today).split("-").reverse().join("-");
+  if (kind === "in") return "*Logged in* ✅\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.in) + (x.late ? " (late)" : "");
+  if (kind === "out") return "*Logged out* 🏁\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.out) + " (logged in " + time(x.in) + ")";
+  var head = "*" + [kind === "poa" ? "POA" : "DPR", name, date, deptOf(x.dept)].filter(Boolean).join(" – ") + "*\n\n";
+  if (kind === "poa") return head + x.items.map(function(t, i){ return (i + 1) + ". " + t; }).join("\n");
+  return head + (x.summary || "") + ((x.items || []).length ? "\n\n*Project updates*\n" + x.items.map(function(i){ return "• " + i.text; }).join("\n") : "");
+}
+// a task HR gave: tick when done
 function taskRow(t){
   var from = dayOfMs(t.createdAt || t.dueAt), old = !t.doneAt && from !== S.me.today;
   var note = t.doneAt ? "Done ✓ " + time(t.doneAt) + (dayOfMs(t.doneAt) !== S.me.today ? ", " + shortDate(dayOfMs(t.doneAt)) : "") : old ? "From " + shortDate(from) + " – still to do" : "For today";
@@ -1533,7 +1557,7 @@ function helpPage(){
     "</div></section>" +
     '<div class="grid g2" style="margin-top:1rem"><section class="card"><h2>Your day in six steps</h2>' +
       step("#", "Log in for the day", "When you start work, press <b>Log in for the day</b> on My day. Office is " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "; up to " + esc(o.inTime || "9:15 AM") + " is on time, after that you are late and HR is told.") +
-      step("#", "Write today’s priority tasks", "On My day, write what you’ll get done – one per line – and press <b>Send tasks</b>. Tick each one when it’s done.") +
+      step("#", "Send today’s plan (POA)", "On My day, write what you’ll do today – one per line – and press <b>Send POA</b>. It is emailed like the DPR. Press the green <b>WhatsApp</b> button to share it in your group.") +
       step("#", "Your department", "Department has your tasks, your reports and the department’s trackers. Sales people also get their calls, leads and JVs – only their own rows.") +
       step("#", "Look up any project", "Projects lists every Govianu project. Filter by status, department or person and open one to read its full history. “Summary” shows where every project stands in each department, straight from the sheet’s SUMMARY tab.") +
       step("#", "Send your DPR", "Before midnight, write how the day went and press <b>Send DPR</b>. It is emailed and saved in the sheet.") +

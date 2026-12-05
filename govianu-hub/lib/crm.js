@@ -51,7 +51,7 @@ const DEPT = Object.fromEntries(DEPARTMENTS.map((d) => [d.key, d]));
 
 // ───────── store ─────────
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {}, expected: [], permissions: [], notices: {}, outings: [] });
+const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {}, expected: [], permissions: [], notices: {}, outings: [], poas: [] });
 let db;
 try { db = { ...empty(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { db = empty(); }
 let timer;
@@ -81,6 +81,23 @@ function checkPw(pw, stored) {
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
 const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '' };
 const userById = (id) => db.users.find((u) => u.id === id);
+// Tasks people wrote for themselves are now a daily POA (plan of action) with no ticking. Open ones from before move into
+// that day's POA once, so they don't stay "overdue" forever; tasks HR gives someone stay as tasks.
+(function poaMove() {
+  const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const own = (t) => !t.doneAt && userById(t.uid) && t.by === userById(t.uid).name;
+  const move = db.tasks.filter(own);
+  if (!move.length) return;
+  db.poas ||= [];
+  for (const t of move) {
+    const date = dayOf(t.createdAt || t.dueAt || 0);
+    let p = db.poas.find((x) => x.uid === t.uid && x.date === date);
+    if (!p) { p = { id: crypto.randomBytes(6).toString('hex'), uid: t.uid, date, dept: t.dept || '', items: [], at: t.createdAt || 0, moved: true }; db.poas.push(p); }
+    p.items.push(t.title);
+  }
+  db.tasks = db.tasks.filter((t) => !own(t));
+  save();
+})();
 
 function addUser({ name, email, phone, role = 'employee', departments = [], password }) {
   email = String(email || '').trim().toLowerCase();
@@ -746,7 +763,7 @@ router.get('/api/me', h((req) => ({
   // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
   attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
   onLeave: onLeave(req.u.id, today()), workingDay: rules.workingDay(today()), office: rules.info(),
-  dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()),
+  dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()), poa: (db.poas || []).find((p) => p.uid === req.u.id && p.date === today()) || null,
   compoffBalance: compoffBalance(req.u.id), maxTasks: MAX_TASKS,
   outings: (db.outings || []).filter((o) => o.uid === req.u.id && o.date === today()).sort((a, b) => a.out - b.out), outReasons: OUT_REASONS,
   departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })),
@@ -895,6 +912,29 @@ router.delete('/api/tasks/:id', h((req) => {
   const i = db.tasks.findIndex((x) => x.id === req.params.id && (req.mgr || (x.uid === req.u.id && !x.doneAt)));
   if (i < 0) throw err(404, 'Task not found');
   db.tasks.splice(i, 1); save();
+}));
+
+// POA (plan of action): what the person will do today, one line each. One per person per day – sending again updates it.
+// Emailed like the DPR (from their own Gmail when connected) and also shareable on WhatsApp from the page.
+router.get('/api/poa', h((req) => {
+  let list = (db.poas || []).filter((p) => (req.mgr && req.query.all ? true : p.uid === whoFor(req)));
+  if (req.mgr && req.query.all) list = inDept(req, list);
+  if (req.query.date) list = list.filter((p) => p.date === req.query.date);
+  return { poas: list.sort((a, b) => b.at - a.at).slice(0, 200).map((p) => ({ ...p, userName: userById(p.uid)?.name || '', deptName: DEPT[p.dept]?.name || '' })) };
+}));
+router.post('/api/poa', h((req) => {
+  const items = (Array.isArray(req.body.items) ? req.body.items : String(req.body.text || '').split('\n'))
+    .map((x) => String(x || '').replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim().slice(0, 300)).filter(Boolean).slice(0, 30);
+  if (!items.length) throw err(400, 'Write at least one thing you will do today');
+  const dept = req.dept === 'all' ? String(req.body.dept || (req.u.departments || [])[0] || '') : req.dept;
+  const d = today();
+  let p = (db.poas ||= []).find((x) => x.uid === req.u.id && x.date === d);
+  const again = Boolean(p?.mailedAt);
+  if (!p) { p = { id: uid(), uid: req.u.id, date: d }; db.poas.push(p); }
+  Object.assign(p, { dept, items, at: now(), mailedAt: now() }); delete p.moved;
+  save();
+  rules.poaMail(p, req.u, again);
+  return p;
 }));
 
 // DPR: one per employee per day; project lines also go into the department's project history

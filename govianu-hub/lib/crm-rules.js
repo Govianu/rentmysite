@@ -91,7 +91,7 @@ function createRules(ctx) {
   // what a person still owes today
   const dprToday = (id, d) => db.dprs.some((x) => x.uid === id && x.date === d);
   const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const tasksToday = (id, d) => db.tasks.some((t) => t.uid === id && (dayOf(t.createdAt || 0) === d || dayOf(t.dueAt || 0) === d || (t.doneAt && dayOf(t.doneAt) === d)));
+  const tasksToday = (id, d) => (db.poas || []).some((p) => p.uid === id && p.date === d) || db.tasks.some((t) => t.uid === id && (dayOf(t.createdAt || 0) === d || dayOf(t.dueAt || 0) === d || (t.doneAt && dayOf(t.doneAt) === d)));
 
   // runs every minute
   function tick() {
@@ -115,10 +115,10 @@ function createRules(ctx) {
       changed = true;
       const rows = staff().filter((u) => !onLeave(u.id, d)).map((u) => {
         const here = db.attendance.some((a) => a.uid === u.id && a.date === d && a.in);
-        const miss = [!dprToday(u.id, d) && 'DPR', !tasksToday(u.id, d) && 'priority task'].filter(Boolean);
+        const miss = [!dprToday(u.id, d) && 'DPR', !tasksToday(u.id, d) && 'POA'].filter(Boolean);
         return { u, here, miss };
       }).filter((r) => r.miss.length);
-      if (rows.length) mail(ctx.HR_EMAIL, `Not done today: DPR / priority task – ${plural(rows.length, 'person')}`,
+      if (rows.length) mail(ctx.HR_EMAIL, `Not done today: DPR / POA – ${plural(rows.length, 'person')}`,
         `By the end of today (${longDate(d)}) these people have not sent:\n\n` +
         rows.map((r) => `• ${r.u.name}${deptText(r.u)} – no ${r.miss.join(' and no ')}${r.here ? '' : ' (did not log in today)'}`).join('\n') +
         `\n\n${HUB_URL}`);
@@ -142,7 +142,9 @@ function createRules(ctx) {
       'Summary of the day', r.summary || '—', '',
     ];
     if ((r.items || []).length) lines.push('Project updates', ...r.items.map((i) => `• ${projName(i.projectId) ? projName(i.projectId) + ': ' : ''}${i.text}`), '');
-    if (tasks.length) lines.push('Priority tasks', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? '✓ done' + (t.doneAt > t.dueAt ? ' (on a later day)' : '') : 'not done yet'}`), '');
+    const poa = (db.poas || []).find((p) => p.uid === u.id && p.date === d);
+    if (poa?.items?.length) lines.push('Plan for the day (POA)', ...poa.items.map((x, i) => `${i + 1}. ${x}`), '');
+    if (tasks.length) lines.push('Tasks given to you', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? '✓ done' + (t.doneAt > t.dueAt ? ' (on a later day)' : '') : 'not done yet'}`), '');
     if (a?.in) lines.push(`Logged in ${clock(minOf(a.in))}${a.out ? ' · logged out ' + clock(minOf(a.out)) : ''}`);
     if (calls?.totals?.calls || calls?.totals?.missed) lines.push(`Calls: ${calls.totals.calls} (${calls.totals.connected} connected), missed ${calls.totals.missed}, leads reached ${calls.totals.leadsApproached}`);
     const outs = (db.outings || []).filter((o) => o.uid === u.id && o.date === d);
@@ -157,12 +159,24 @@ function createRules(ctx) {
     return mail(DPR_TO, subject, lines.join('\n'), { cc, replyTo: real ? u.email : undefined, fromName: u.name, asUser: u.id });
   }
 
+  // The POA goes the same way as the DPR: to support, copy to Mahesh and the person, from their own Gmail when connected
+  function poaMail(p, u, again) {
+    const real = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email);
+    const lines = [`Plan of action – ${u.name}`, `${DEPT[p.dept]?.name || ''} · ${longDate(p.date)}`, '', 'Today I will:', ...p.items.map((x, i) => `${i + 1}. ${x}`), ''];
+    const a = db.attendance.find((x) => x.uid === u.id && x.date === p.date);
+    if (a?.in) lines.push(`Logged in ${clock(minOf(a.in))}`, '');
+    lines.push(`Sent from the Govianu employee dashboard by ${u.name} <${u.email}>. Reply to this email to answer ${u.name.split(' ')[0]}.`);
+    const subject = [again ? 'POA (updated)' : 'POA', u.name, p.date.split('-').reverse().join('-'), DEPT[p.dept]?.name || ''].join(' – ');
+    const cc = [DPR_CC, real ? u.email : ''].filter(Boolean).join(', ');
+    return mail(DPR_TO, subject, lines.join('\n'), { cc, replyTo: real ? u.email : undefined, fromName: u.name, asUser: u.id });
+  }
+
   let timer;
   function start() { clearInterval(timer); timer = setInterval(() => { try { tick(); } catch (e) { console.error('[crm rules]', e.message); } }, 60_000); timer.unref?.(); }
 
   return {
     IN, OUT, NOLOGIN_AT, DPR_CHECK_AT, DPR_TO, DPR_CC, clock, minOf, flags, withFlags, workingDay, isHoliday, permitted,
-    autoCheckIn, afterCheckIn, afterCheckOut, tick, start, dprMail, dprToday, tasksToday, staff,
+    autoCheckIn, afterCheckIn, afterCheckOut, tick, start, dprMail, poaMail, dprToday, tasksToday, staff,
     info: () => ({ startTime: clock(START), inMin: IN, outMin: OUT, inTime: clock(IN), outTime: clock(OUT), noLoginAt: clock(NOLOGIN_AT), dprCheckAt: clock(DPR_CHECK_AT), weekOff: WEEK_OFF, dprTo: DPR_TO, dprCc: DPR_CC }),
   };
 }
