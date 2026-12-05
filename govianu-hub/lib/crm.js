@@ -1382,6 +1382,36 @@ router.get('/api/my-sheet/people', mgr, h(async (req) => {
   return { people: people.sort((a, b) => a.name.localeCompare(b.name)) };
 }));
 
+// HR / admin: the department's board – everyone in it with their tasks, DPRs, POA and sheets at a glance
+// (Department → Tasks; tapping a name opens their whole board)
+router.get('/api/team-board', mgr, h(async (req) => {
+  const key = String(req.query.dept || '');
+  const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const d = today(), d7 = dayBefore(d, 6);
+  const list = db.users.filter((u) => u.active !== false && u.role !== 'admin' && (!DEPT[key] || (u.departments || []).includes(key)));
+  const people = await Promise.all(list.map(async (u) => {
+    const ts = db.tasks.filter((t) => t.uid === u.id).map(taskOut);
+    const dprs = db.dprs.filter((x) => x.uid === u.id).map((x) => x.date).sort().reverse();
+    const p = {
+      id: u.id, name: u.name, keys: u.departments || [], depts: deptsOf(u).map((k) => DEPT[k].name),
+      tasks: { open: ts.filter((t) => !t.doneAt).length, overdue: ts.filter((t) => t.overdue).length, done7: ts.filter((t) => t.doneAt && dayOf(t.doneAt) >= d7).length },
+      lastDpr: dprs[0] || null, dprs7: dprs.filter((x) => x >= d7).length, poaToday: (db.poas || []).some((x) => x.uid === u.id && x.date === d),
+      sheets: 0, last: null, entries: 0,
+    };
+    if (hasSources(u)) {
+      try {
+        const { sheets, problems } = await sheetsOf(u);
+        p.sheets = sheets.length;
+        let errs = problems.length;
+        for (const sh of sheets) { try { const e = lastEntry(await userSheetReader(sh.sid)); p.entries += e.entries; if (e.last && (!p.last || e.last.date > p.last.date)) p.last = e.last; } catch { errs++; } }
+        if (errs && !sheets.length) p.sheetError = true;
+      } catch { p.sheetError = true; }
+    }
+    return p;
+  }));
+  return { people: people.sort((x, y) => x.name.localeCompare(y.name)) };
+}));
+
 // Tasks from the department's sheet tabs: your own rows (HR / admin: everyone's)
 router.get('/api/sheet-tasks', h((req) => {
   const key = String(req.query.dept || '');
@@ -1621,7 +1651,8 @@ router.get('/api/hr/person/:id', mgr, h((req) => {
   const u = userById(req.params.id);
   if (!u) throw err(404, 'Not found');
   const d = u.active === false && u.removedAt ? new Date(u.removedAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) : today(), from = dayBefore(d, 29);
-  const ts = db.tasks.filter((t) => t.uid === u.id).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || (b.doneAt || b.dueAt) - (a.doneAt || a.dueAt)).slice(0, 40).map(taskOut);
+  const ts = db.tasks.filter((t) => t.uid === u.id).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || (b.doneAt || b.dueAt) - (a.doneAt || a.dueAt)).slice(0, req.query.all ? 300 : 40).map(taskOut);
+  const many = req.query.all ? 60 : 10;
   const done = ts.filter((t) => t.doneAt);
   const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day), f = a ? rules.flags(a) : {}; days.push({ date: day, in: a?.in || null, out: a?.out || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day), red: Boolean((f.late && !f.lateOk) || (f.early && !f.earlyOk)), off: !rules.workingDay(day) }); }
   const projects = [];
@@ -1636,8 +1667,8 @@ router.get('/api/hr/person/:id', mgr, h((req) => {
     user: pub(u), departments: deptsOf(u).map((k) => DEPT[k].name), compoff: compoffBalance(u.id),
     stats: { daysPresent: db.attendance.filter((x) => x.uid === u.id && x.date >= from && x.in).length, dprs: db.dprs.filter((x) => x.uid === u.id && x.date >= from).length, done: done.length, onTime: done.filter((t) => t.rating === 5).length, rating: avg(done.map((t) => t.rating)), open: ts.filter((t) => !t.doneAt).length, overdue: ts.filter((t) => t.overdue).length },
     days, tasks: ts, projects,
-    dprs: db.dprs.filter((x) => x.uid === u.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((x) => ({ date: x.date, dept: DEPT[x.dept]?.name || '', summary: x.summary, items: x.items })),
-    poas: (db.poas || []).filter((x) => x.uid === u.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((x) => ({ date: x.date, dept: DEPT[x.dept]?.name || '', items: x.items })),
+    dprs: db.dprs.filter((x) => x.uid === u.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, many).map((x) => ({ date: x.date, dept: DEPT[x.dept]?.name || '', summary: x.summary, items: x.items })),
+    poas: (db.poas || []).filter((x) => x.uid === u.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, many).map((x) => ({ date: x.date, dept: DEPT[x.dept]?.name || '', items: x.items })),
     leaves: db.leaves.filter((l) => l.uid === u.id).sort((a, b) => b.at - a.at).slice(0, 5),
   };
 }));

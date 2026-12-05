@@ -565,7 +565,7 @@ function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catc
 function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["projects", "Projects"], ["mydrive", "My drive"], ["leave", "Leave & permission"], ["attendance", "My attendance"], ["help", "How the dashboard works"]];
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
-  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Sales calls"], ["approvals", "Approvals"], ["register", "Attendance"], ["reports", "DPR & tasks"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
+  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Sales calls"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
   return t;
 }
 // India time, minutes since midnight
@@ -1233,28 +1233,40 @@ function mySheetInit(key){
   var el = document.getElementById("mysheet"); if (!el) return;
   if (!S.me.manager) { mySheetCard(el, ""); return; }
   if (S.mshUid) { teamSheetOpen(el, key, S.mshUid); return; }
-  el.innerHTML = '<section class="card" style="margin-bottom:1rem"><p class="meta">Loading the team’s sheets…</p></section>';
-  api("/my-sheet/people").then(function(r){
-    // everyone who has added a sheet – this department's people first
-    r.people.sort(function(a, b){ var x = (a.keys || []).indexOf(key) > -1, y = (b.keys || []).indexOf(key) > -1; return x === y ? a.name.localeCompare(b.name) : x ? -1 : 1; });
+  el.innerHTML = '<section class="card" style="margin-bottom:1rem"><p class="meta">Loading the team…</p></section>';
+  api("/team-board?dept=" + encodeURIComponent(key)).then(function(r){
     var own = '<button class="linkbtn" id="mshown" type="button">' + (S.me.me.hasSheet ? "Open my own sheets" : "Add my own sheets") + "</button>";
-    if (!r.people.length) { el.innerHTML = '<section class="card" style="margin-bottom:1rem"><h2>Team sheets</h2><p class="meta">Nobody has added their own task sheet yet. Each person adds theirs under Department → Tasks → My sheets.</p>' + own + "</section>"; }
-    else el.innerHTML = '<section class="card" style="margin-bottom:1rem"><div class="row" style="align-items:center;justify-content:space-between"><h2 style="margin:0">Team sheets</h2>' + own + '</div><p class="meta" style="margin:.2rem 0 .6rem">What each person writes in their own sheet – everyone who has added one. Select a name to see their activity, newest day first.</p><div class="ppl">' +
-      r.people.map(function(p){
-        var l = p.last, rt = l && ratingNum(l.rating);
-        return '<button type="button" class="pp" data-pp="' + esc(p.id) + '"><span class="ppn">' + esc(p.name) + '</span><span class="meta">' + esc((p.depts || []).join(", ")) + "</span>" +
-          (p.error ? '<span class="err" style="font-size:.8rem">Can’t open their sheets – they may no longer be shared</span>'
-            : '<span class="ppl2">' + (l ? "Last entry " + esc(dmy(l.date)) + (rt ? " · " + stars(rt) : "") : "No dated entries yet") + '</span><span class="meta">' + plural(p.entries || 0, "entry", "entries") + " written" + (p.sheets > 1 ? " · " + plural(p.sheets, "sheet") : "") + (l && daysAgo(l.date) > 1 ? ' · <b style="color:var(--bad)">' + daysAgo(l.date) + " days ago</b>" : "") + "</span>") + "</button>";
-      }).join("") + "</div></section>";
+    var card = function(p){
+      var l = p.last, t = p.tasks, dprOld = !p.lastDpr || daysAgo(p.lastDpr) > 1;
+      return '<button type="button" class="pp" data-pp="' + esc(p.id) + '"><span class="ppn">' + esc(p.name) + '</span><span class="meta">' + esc((p.depts || []).join(", ")) + "</span>" +
+        '<span class="ppl2">Tasks: ' + (t.open ? plural(t.open, "open") : "none open") + (t.overdue ? ' · <b style="color:var(--bad)">' + t.overdue + " overdue</b>" : "") + (t.done7 ? " · " + t.done7 + " done this week" : "") + "</span>" +
+        '<span class="meta">DPR: ' + (p.lastDpr ? '<span' + (dprOld ? ' style="color:var(--bad)"' : "") + ">last " + esc(dmy(p.lastDpr)) + "</span> · " + p.dprs7 + " in 7 days" : '<span style="color:var(--bad)">none yet</span>') + " · POA today " + (p.poaToday ? "✓" : "✗") + "</span>" +
+        '<span class="meta">Sheet: ' + (p.sheetError ? '<span class="err">can’t open – no longer shared?</span>' : !p.sheets ? "not added" : l ? "last entry " + esc(dmy(l.date)) + " · " + plural(p.entries, "entry", "entries") : "no dated entries") + "</span></button>";
+    };
+    el.innerHTML = '<section class="card" style="margin-bottom:1rem"><div class="row" style="align-items:center;justify-content:space-between"><h2 style="margin:0">Team</h2>' + own + '</div><p class="meta" style="margin:.2rem 0 .6rem">Everyone in this department. Tap a name to see all their tasks, POAs, DPRs and their own sheets – and to give them a task.</p>' +
+      (r.people.length ? '<div class="ppl">' + r.people.map(card).join("") + "</div>" : '<p class="meta">Nobody is in this department yet.</p>') + "</section>";
     el.querySelectorAll("[data-pp]").forEach(function(b){ b.onclick = function(){ S.mshUid = b.dataset.pp; S.mshSid = ""; S.mshTab = 0; S.mshQ = ""; teamSheetOpen(el, key, S.mshUid); }; });
     document.getElementById("mshown").onclick = function(){ S.mshUid = S.me.me.id; S.mshTab = 0; teamSheetOpen(el, key, S.mshUid); };
   }).catch(function(e){ el.innerHTML = '<section class="card" style="margin-bottom:1rem"><p class="err">' + esc(e.message) + "</p></section>"; });
 }
+// one person's board: everything they did – tasks (give one here), POAs, DPRs, what their sheets say, and the sheets themselves
 function teamSheetOpen(el, key, uid){
-  el.innerHTML = '<p style="margin:0 0 .5rem"><button class="linkbtn" id="mshback" type="button">← All team sheets</button></p>' + (uid === S.me.me.id ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Summary</h2><div id="mshsum"><p class="meta">Reading their sheets…</p></div></section>') + '<div id="mshbox"></div>';
-  sheetSumLoad(document.getElementById("mshsum"), uid);
+  el.innerHTML = '<p style="margin:0 0 .5rem"><button class="linkbtn" id="mshback" type="button">← Whole team</button></p>' + (uid === S.me.me.id ? "" : '<section class="card" style="margin-bottom:1rem" id="tbp"><p class="meta">Loading…</p></section>') + '<div id="mshbox"></div>';
   document.getElementById("mshback").onclick = function(){ S.mshUid = ""; mySheetInit(key); };
-  mySheetCard(document.getElementById("mshbox"), uid === S.me.me.id ? "" : uid);
+  if (uid === S.me.me.id) { mySheetCard(document.getElementById("mshbox"), ""); return; }
+  var again = function(){ teamSheetOpen(el, key, uid); };
+  api("/hr/person/" + encodeURIComponent(uid) + "?all=1").then(function(p){
+    var u = p.user, box = document.getElementById("tbp"); if (!box) return;
+    var give = u.active ? '<div class="row" style="align-items:center;margin:-.2rem 0 .4rem"><button class="btn sm" id="tbgive" type="button" style="flex:0 0 auto">+ Give a task</button></div>' +
+      '<form id="tbf" class="row hidden" style="margin:.2rem 0 .8rem"><div style="flex:2 1 260px"><label for="tbt">Task for ' + esc(u.name) + '</label><input id="tbt" required></div><div><label for="tbd">Complete by</label><input id="tbd" type="date" required value="' + S.me.today + '" min="' + S.me.today + '"></div><div style="flex:0;align-self:flex-end"><button class="btn">Assign</button></div></form>' : "";
+    box.innerHTML = '<div style="display:flex;gap:.7rem;align-items:center;margin-bottom:.4rem"><span class="av big">' + initials(u.name) + '</span><div><h2 style="margin:0">' + esc(u.name) + '</h2><span class="meta">' + esc(p.departments.join(", ") || "—") + " · " + esc(u.email) + (u.phone ? " · " + esc(u.phone) : "") + "</span></div></div>" +
+      personHtml(p, {sumId: "tbsum", tasks: 200, give: give, del: true, all: true});
+    sheetSumLoad(document.getElementById("tbsum"), uid);
+    var g = document.getElementById("tbgive"); if (g) g.onclick = function(){ document.getElementById("tbf").classList.toggle("hidden"); document.getElementById("tbt").focus(); };
+    var f = document.getElementById("tbf"); if (f) f.onsubmit = function(e){ e.preventDefault(); api("/tasks", {method: "POST", body: {uid: uid, title: document.getElementById("tbt").value, dueAt: document.getElementById("tbd").value + "T23:59:59+05:30"}}).then(function(){ toast("Task given to " + u.name); again(); }).catch(fail); };
+    box.querySelectorAll("[data-tdel]").forEach(function(b){ b.onclick = function(){ if (confirm("Remove this task?")) api("/tasks/" + b.dataset.tdel, {method: "DELETE"}).then(again).catch(fail); }; });
+    if (u.hasSheet) mySheetCard(document.getElementById("mshbox"), uid);
+  }).catch(function(e){ var box = document.getElementById("tbp"); if (box) box.innerHTML = '<p class="err">' + esc(e.message) + "</p>"; });
 }
 function ratingNum(v){ var m = String(v || "").match(/^\s*(\d(?:\.\d)?)\s*(\/\s*5|of\s*5|\*|★)?/i); var n = m ? Math.round(+m[1]) : 0; return n >= 1 && n <= 5 ? n : 0; }
 function daysAgo(iso){ return Math.floor((new Date(new Date().toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"}) + "T00:00:00") - new Date(iso + "T00:00:00")) / 864e5); }
@@ -1811,31 +1823,37 @@ function feedRender(){
 // one person: everything HR needs to know
 function personOpen(id){
   api("/hr/person/" + id).then(function(p){
-    var u = p.user, s = p.stats, dlg = document.getElementById("hd");
+    var u = p.user, dlg = document.getElementById("hd");
     if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "hd"; dlg.className = "pd"; dlg.setAttribute("aria-label", "Person"); V().appendChild(dlg); }
-    var cal = p.days.map(function(x){ var cls = x.leave ? "l" : x.in ? (x.red ? "p r" : "p") : x.off ? "w" : "a"; return '<div class="dd ' + cls + '" title="' + dmy(x.date) + (x.in ? " · " + time(x.in) + "–" + time(x.out) : x.leave ? " · leave" : "") + (x.dpr ? " · DPR" : "") + '"><span>' + new Date(x.date + "T00:00:00").getDate() + "</span>" + (x.dpr ? "<i>✓</i>" : "") + "</div>"; }).join("");
     dlg.innerHTML = '<div class="pd-head"><div style="display:flex;gap:.7rem;align-items:center"><span class="av big">' + initials(u.name) + "</span><div><h2 style=\"margin:0\">" + esc(u.name) + '</h2><span class="meta">' + esc(p.departments.join(", ") || "—") + " · " + esc(u.role) + " · " + esc(u.email) + (u.phone ? " · " + esc(u.phone) : "") + '</span></div></div><button class="btn ghost sm" id="hdx" aria-label="Close">✕</button></div>' +
-      (u.active ? "" : '<div class="banner" style="margin:.4rem 0 .8rem"><span><b>Removed</b>' + (u.removedAt ? " on " + dmy(dayOfMs(u.removedAt)) + (u.removedBy ? " by " + esc(u.removedBy) : "") : "") + " – nothing new is tracked. Their history is below; the last 14 / 30 days end on the day they were removed.</span></div>") +
-      '<div class="mystats"><div><span class="meta">Days in (30 d)</span><b>' + s.daysPresent + '</b></div><div><span class="meta">DPRs (30 d)</span><b>' + s.dprs + '</b></div><div><span class="meta">Tasks done</span><b>' + s.done + '</b></div><div><span class="meta">On time</span><b>' + s.onTime + '</b></div><div><span class="meta">Rating</span><b>' + (s.rating || "—") + '</b></div><div><span class="meta">Comp-off</span><b>' + p.compoff + "</b></div></div>" +
-      '<h3>Last 14 days</h3><div class="d14">' + cal + '</div><p class="meta" style="margin:.3rem 0 0"><i class="key p"></i>present <i class="key l"></i>leave <i class="key a"></i>absent · ✓ DPR sent</p>' +
-      "<h3>Projects</h3>" + (p.projects.length ? '<div class="plist">' + p.projects.map(function(x){ return '<div><b>' + esc(tidy(x.name)) + '</b> <span class="pill ' + (x.status === "ongoing" ? "ok" : x.status === "completed" ? "done" : "") + '">' + esc(ST_LABEL[x.status] || x.status) + '</span><div class="meta">' + esc(x.dept) + (x.handled ? " · handles it" : "") + (x.updates ? " · " + x.updates + " update" + (x.updates > 1 ? "s" : "") : "") + (x.last ? " · last " + shortDate(x.last.date) + ": " + esc(x.last.text) : "") + "</div></div>"; }).join("") + "</div>" : '<p class="meta">No projects linked yet. Sales projects come from “Employee: Handled” in the sheet; others appear when they add project updates in their DPR.</p>') +
-      "<h3>Tasks</h3>" + (p.tasks.length ? p.tasks.slice(0, 12).map(function(t){ return '<div class="fi"><span class="ai ' + (t.doneAt ? "t-task" : t.overdue ? "t-late" : "t-open") + '"></span><div><div class="fh"><b>' + esc(t.title) + "</b> " + (t.doneAt ? stars(t.rating) : t.overdue ? '<span class="pill bad">overdue</span>' : '<span class="pill">open</span>') + '</div><div class="meta">' + (t.project ? esc(t.project) + " · " : "") + (t.doneAt ? "done " + when(t.doneAt) : "due " + when(t.dueAt)) + " · by " + esc(t.by || "") + "</div></div></div>"; }).join("") : '<p class="meta">No tasks yet.</p>') +
-      '<h3>Their sheets</h3><div id="hdsh"><p class="meta">Reading their sheets…</p></div>' +
-      ((p.poas || []).length ? "<h3>Recent POAs</h3>" + p.poas.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + '</span><ol style="margin:.3rem 0 0 1.1rem;padding:0">' + r.items.map(function(i){ return "<li>" + esc(i) + "</li>"; }).join("") + "</ol></div>"; }).join("") : "") +
-      "<h3>Recent DPRs</h3>" + (p.dprs.length ? p.dprs.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + "</span><br>" + esc(r.summary) + (r.items.length ? '<ul style="margin:.3rem 0">' + r.items.map(function(i){ return "<li>" + esc(i.text) + "</li>"; }).join("") + "</ul>" : "") + "</div>"; }).join("") : '<p class="meta">No DPRs yet.</p>');
+      personHtml(p, {sumId: "hdsh", tasks: 12});
     document.getElementById("hdx").onclick = function(){ dlg.close(); };
     dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
     if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
     sheetSumLoad(document.getElementById("hdsh"), id);
   }).catch(fail);
 }
-// a short summary of the sheets a person keeps (entries this week / month, last entry, latest lines) – HR / admin
+// a person's numbers, last 14 days, projects, tasks (with what their own sheets say), POAs and DPRs –
+// on the employee card and on their board under Department → Tasks
+function personHtml(p, o){
+  var u = p.user, s = p.stats, given = function(t){ return t.by && t.by !== u.name; };
+  var cal = p.days.map(function(x){ var cls = x.leave ? "l" : x.in ? (x.red ? "p r" : "p") : x.off ? "w" : "a"; return '<div class="dd ' + cls + '" title="' + dmy(x.date) + (x.in ? " · " + time(x.in) + "–" + time(x.out) : x.leave ? " · leave" : "") + (x.dpr ? " · DPR" : "") + '"><span>' + new Date(x.date + "T00:00:00").getDate() + "</span>" + (x.dpr ? "<i>✓</i>" : "") + "</div>"; }).join("");
+  return (u.active ? "" : '<div class="banner" style="margin:.4rem 0 .8rem"><span><b>Removed</b>' + (u.removedAt ? " on " + dmy(dayOfMs(u.removedAt)) + (u.removedBy ? " by " + esc(u.removedBy) : "") : "") + " – nothing new is tracked. Their history is below; the last 14 / 30 days end on the day they were removed.</span></div>") +
+    '<div class="mystats"><div><span class="meta">Days in (30 d)</span><b>' + s.daysPresent + '</b></div><div><span class="meta">DPRs (30 d)</span><b>' + s.dprs + '</b></div><div><span class="meta">Tasks done</span><b>' + s.done + '</b></div><div><span class="meta">On time</span><b>' + s.onTime + '</b></div><div><span class="meta">Rating</span><b>' + (s.rating || "—") + '</b></div><div><span class="meta">Comp-off</span><b>' + p.compoff + "</b></div></div>" +
+    '<h3>Last 14 days</h3><div class="d14">' + cal + '</div><p class="meta" style="margin:.3rem 0 0"><i class="key p"></i>present <i class="key l"></i>leave <i class="key a"></i>absent · ✓ DPR sent</p>' +
+    "<h3>Projects</h3>" + (p.projects.length ? '<div class="plist">' + p.projects.map(function(x){ return '<div><b>' + esc(tidy(x.name)) + '</b> <span class="pill ' + (x.status === "ongoing" ? "ok" : x.status === "completed" ? "done" : "") + '">' + esc(ST_LABEL[x.status] || x.status) + '</span><div class="meta">' + esc(x.dept) + (x.handled ? " · handles it" : "") + (x.updates ? " · " + x.updates + " update" + (x.updates > 1 ? "s" : "") : "") + (x.last ? " · last " + shortDate(x.last.date) + ": " + esc(x.last.text) : "") + "</div></div>"; }).join("") + "</div>" : '<p class="meta">No projects linked yet. Sales projects come from “Employee: Handled” in the sheet; others appear when they add project updates in their DPR.</p>') +
+    '<h3>Tasks</h3>' + (o.give ? o.give : "") +
+    (p.tasks.length ? p.tasks.slice(0, o.tasks || 12).map(function(t){ return '<div class="fi"><span class="ai ' + (t.doneAt ? "t-task" : t.overdue ? "t-late" : "t-open") + '"></span><div style="flex:1"><div class="fh"><b>' + esc(t.title) + "</b> " + (t.doneAt ? stars(t.rating) : t.overdue ? '<span class="pill bad">overdue</span>' : '<span class="pill">open</span>') + '</div><div class="meta">' + (t.project ? esc(t.project) + " · " : "") + (t.doneAt ? "done " + when(t.doneAt) : "due " + when(t.dueAt)) + " · by " + esc(t.by || "") + "</div></div>" + (o.del && given(t) ? '<button class="btn ghost sm" data-tdel="' + esc(t.id) + '" title="Remove" aria-label="Remove task">✕</button>' : "") + "</div>"; }).join("") : '<p class="meta">No tasks on the dashboard yet.</p>') +
+    '<h4 style="margin:1rem 0 .4rem">From their own sheets</h4><div id="' + o.sumId + '"><p class="meta">Reading their sheets…</p></div>' +
+    "<h3>" + (o.all ? "POAs" : "Recent POAs") + "</h3>" + ((p.poas || []).length ? p.poas.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + '</span><ol style="margin:.3rem 0 0 1.1rem;padding:0">' + r.items.map(function(i){ return "<li>" + esc(i) + "</li>"; }).join("") + "</ol></div>"; }).join("") : '<p class="meta">No POAs yet.</p>') +
+    "<h3>" + (o.all ? "DPRs" : "Recent DPRs") + "</h3>" + (p.dprs.length ? p.dprs.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + "</span><br>" + esc(r.summary) + (r.items.length ? '<ul style="margin:.3rem 0">' + r.items.map(function(i){ return "<li>" + esc(i.text) + "</li>"; }).join("") + "</ul>" : "") + "</div>"; }).join("") : '<p class="meta">No DPRs yet.</p>');
+}
 function sheetSumLoad(el, id){
   if (!el) return;
   api("/hr/person/" + encodeURIComponent(id) + "/sheets").then(function(r){ el.innerHTML = sheetSumHtml(r); }).catch(function(e){ el.innerHTML = '<p class="err">' + esc(e.message) + "</p>"; });
 }
 function sheetSumHtml(r){
-  if (!r.sheets.length) return '<p class="meta">' + (r.problems.length ? esc(r.problems[0]) : "No sheets added yet – they add them under Department → Tasks → My sheets.") + "</p>";
+  if (!r.sheets.length) return '<p class="meta">' + (r.problems.length ? esc(r.problems[0]) : "No sheets added – they can add them under Department → Tasks → My sheets.") + "</p>";
   var t = {w: 0, m: 0, l: null};
   r.sheets.forEach(function(x){ if (x.error) return; t.w += x.week; t.m += x.month; if (x.last && (!t.l || x.last > t.l)) t.l = x.last; });
   var ago = t.l ? daysAgo(t.l) : 0;
