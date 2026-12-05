@@ -759,6 +759,13 @@ router.post('/api/gmail/disconnect', h(async (req) => {
 // Whose data: managers may pass ?uid=; employees always get their own
 const whoFor = (req) => (req.mgr && req.query.uid ? req.query.uid : req.u.id);
 const inDept = (req, list) => (req.dept === 'all' ? list : list.filter((x) => !x.dept || x.dept === req.dept));
+// HR's DPR & tasks page: ?uid= one person, ?dept= one department (when signed in to all), ?from= / ?to= dates (yyyy-mm-dd)
+const isoDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+function hrFilter(req, list, dayOf) {
+  const uidQ = String(req.query.uid || ''), dept = req.dept === 'all' ? String(req.query.dept || '') : '', from = isoDay(req.query.from), to = isoDay(req.query.to);
+  return list.filter((x) => (!uidQ || x.uid === uidQ) && (!dept || x.dept === dept) && (!from || dayOf(x) >= from) && (!to || dayOf(x) <= to));
+}
+const filtered = (req) => Boolean(req.query.uid || req.query.from || req.query.to || req.query.dept);
 
 router.get('/api/me', h((req) => ({
   me: pub(req.u), gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
@@ -881,7 +888,14 @@ router.post('/api/attendance/fix', mgr, h((req) => {
 // Priority tasks (max 5 open per employee)
 router.get('/api/tasks', h((req) => {
   let list = db.tasks.filter((t) => (req.mgr && req.query.all ? true : t.uid === whoFor(req)));
-  if (req.mgr && req.query.all) list = inDept(req, list);
+  if (req.mgr && req.query.all) {
+    list = inDept(req, list);
+    if (filtered(req)) {
+      const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const from = isoDay(req.query.from), to = isoDay(req.query.to), inRange = (ms) => ms && (!from || dayOf(ms) >= from) && (!to || dayOf(ms) <= to);
+      list = hrFilter(req, list, () => from || '').filter((t) => !t.doneAt || inRange(t.doneAt) || inRange(t.createdAt));
+    }
+  }
   return { tasks: list.sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || a.dueAt - b.dueAt).slice(0, 300).map(taskOut) };
 }));
 router.post('/api/tasks', h((req) => {
@@ -920,9 +934,9 @@ router.delete('/api/tasks/:id', h((req) => {
 // Emailed like the DPR (from their own Gmail when connected) and also shareable on WhatsApp from the page.
 router.get('/api/poa', h((req) => {
   let list = (db.poas || []).filter((p) => (req.mgr && req.query.all ? true : p.uid === whoFor(req)));
-  if (req.mgr && req.query.all) list = inDept(req, list);
+  if (req.mgr && req.query.all) list = hrFilter(req, inDept(req, list), (x) => x.date);
   if (req.query.date) list = list.filter((p) => p.date === req.query.date);
-  return { poas: list.sort((a, b) => b.at - a.at).slice(0, 200).map((p) => ({ ...p, userName: userById(p.uid)?.name || '', deptName: DEPT[p.dept]?.name || '' })) };
+  return { poas: list.sort((a, b) => b.at - a.at).slice(0, filtered(req) ? 3000 : 200).map((p) => ({ ...p, userName: userById(p.uid)?.name || '', deptName: DEPT[p.dept]?.name || '' })) };
 }));
 router.post('/api/poa', h((req) => {
   const items = (Array.isArray(req.body.items) ? req.body.items : String(req.body.text || '').split('\n'))
@@ -942,9 +956,9 @@ router.post('/api/poa', h((req) => {
 // DPR: one per employee per day; project lines also go into the department's project history
 router.get('/api/dpr', h((req) => {
   let list = db.dprs.filter((d) => (req.mgr && req.query.all ? true : d.uid === whoFor(req)));
-  if (req.mgr && req.query.all) list = inDept(req, list);
+  if (req.mgr && req.query.all) list = hrFilter(req, inDept(req, list), (x) => x.date);
   if (req.query.date) list = list.filter((d) => d.date === req.query.date);
-  return { dprs: list.sort((a, b) => b.at - a.at).slice(0, 200).map((d) => ({ ...d, userName: userById(d.uid)?.name || '', deptName: DEPT[d.dept]?.name || '' })) };
+  return { dprs: list.sort((a, b) => b.at - a.at).slice(0, filtered(req) ? 3000 : 200).map((d) => ({ ...d, userName: userById(d.uid)?.name || '', deptName: DEPT[d.dept]?.name || '' })) };
 }));
 router.post('/api/dpr', h((req) => {
   const dept = req.dept === 'all' ? String(req.body.dept || '') : req.dept;
