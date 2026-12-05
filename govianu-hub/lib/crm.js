@@ -79,7 +79,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '' };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '' };
 const userById = (id) => db.users.find((u) => u.id === id);
 // Tasks people wrote for themselves are now a daily POA (plan of action) with no ticking. Open ones from before move into
 // that day's POA once, so they don't stay "overdue" forever; tasks HR gives someone stay as tasks.
@@ -997,6 +997,21 @@ function startSheetSync() {
 }
 
 const fmtPhone = (p) => String(p || '').replace(/^91(\d{5})(\d{5})$/, '+91 $1 $2');
+// Every number a person uses (main + extra SIMs): calls from any of them are theirs (MyOperator and Callyzer)
+const phonesOf = (u) => [...new Set([u.phone, ...(u.phones || [])].map((p) => require('./store').normPhone(p)).filter(Boolean))];
+// the extra numbers from a box ("98765 43210, 91234 56789" or a list); none may belong to someone else
+function extraPhones(raw, u) {
+  const list = (Array.isArray(raw) ? raw : String(raw || '').split(/[,;\n/]+/)).map((x) => String(x).trim()).filter(Boolean);
+  const out = [];
+  for (const x of list) {
+    const p = require('./store').normPhone(x);
+    if (!p) throw err(400, `"${x}" is not a 10-digit Indian mobile number`);
+    const other = db.users.find((y) => y !== u && y.active !== false && phonesOf(y).includes(p));
+    if (other) throw err(400, `${fmtPhone(p)} is already ${other.name}’s number`);
+    if (!out.includes(p) && p !== require('./store').normPhone(u.phone)) out.push(p);
+  }
+  return out.slice(0, 5);
+}
 // Profile: everyone sets their own name and the phone number MyOperator rings (so their calls show up)
 router.patch('/api/me', h((req) => {
   const name = req.body.name !== undefined ? String(req.body.name).trim().replace(/\s+/g, ' ') : null;
@@ -1005,9 +1020,10 @@ router.patch('/api/me', h((req) => {
     const raw = String(req.body.phone || '').trim();
     const p = require('./store').normPhone(raw);
     if (raw && !p) throw err(400, 'Enter a 10-digit Indian mobile number');
-    if (p && db.users.some((x) => x !== req.u && x.active !== false && require('./store').normPhone(x.phone) === p)) throw err(400, 'Another employee already uses this number');
+    if (p && db.users.some((x) => x !== req.u && x.active !== false && phonesOf(x).includes(p))) throw err(400, 'Another employee already uses this number');
     req.u.phone = p ? fmtPhone(p) : '';
   }
+  if (req.body.phones !== undefined) req.u.phones = extraPhones(req.body.phones, req.u);
   save();
   return pub(req.u);
 }));
@@ -1029,7 +1045,7 @@ router.get('/api/calls/team', mgr, h((req) => {
   const np = require('./store').normPhone, seenPh = new Set();
   for (const r of rows) {
     const p = np(r.phone);
-    r.samePhone = p ? rows.filter((x) => x !== r && np(x.phone) === p).map((x) => x.name + (x.email ? ' (' + x.email + ')' : '')) : [];
+    r.samePhone = p ? rows.filter((x) => x !== r && phonesOf(userById(x.id) || {}).includes(p)).map((x) => x.name + (x.email ? ' (' + x.email + ')' : '')) : [];
     r.counted = !(p && seenPh.has(p)); if (p) seenPh.add(p);
   }
   const sum = (k) => rows.reduce((n, r) => n + (r.counted ? r[k] || 0 : 0), 0);
@@ -1048,7 +1064,7 @@ router.get('/api/calls/:id/recording', h(async (req, res) => {
 }));
 
 // Callyzer (Sales phones): status for HR, and "Sync now"
-const salesPhones = () => new Set(db.users.filter((u) => u.active !== false && isSales(u)).map((u) => require('./store').normPhone(u.phone)).filter(Boolean));
+const salesPhones = () => new Set(db.users.filter((u) => u.active !== false && isSales(u)).flatMap(phonesOf));
 router.get('/api/callyzer', mgr, h(() => callyzer.status(salesPhones())));
 router.post('/api/callyzer/sync', mgr, h(async () => ({ ...(await callyzer.pull()), ...callyzer.status(salesPhones()) })));
 
@@ -1564,7 +1580,14 @@ router.patch('/api/users/:id', mgr, h((req) => {
     u.email = e;
   }
   if (req.body.sheetName !== undefined) u.sheetName = String(req.body.sheetName).trim();
-  if (req.body.phone !== undefined) u.phone = String(req.body.phone);
+  if (req.body.phone !== undefined) {
+    const raw = String(req.body.phone || '').trim(), p = require('./store').normPhone(raw);
+    if (raw && !p) throw err(400, 'Enter a 10-digit Indian mobile number');
+    const other = p && db.users.find((x) => x !== u && x.active !== false && phonesOf(x).includes(p));
+    if (other) throw err(400, `${fmtPhone(p)} is already ${other.name}’s number`);
+    u.phone = p ? fmtPhone(p) : '';
+  }
+  if (req.body.phones !== undefined) u.phones = extraPhones(req.body.phones, u);
   if (req.body.role && ['employee', 'hr', 'admin'].includes(req.body.role)) u.role = req.body.role;
   if (Array.isArray(req.body.departments)) u.departments = req.body.departments.filter((d) => DEPT[d]);
   if (req.body.active !== undefined) {
