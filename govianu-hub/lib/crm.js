@@ -574,6 +574,8 @@ router.get('/', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path
 // the "How the dashboard works" video, served next to the page (whatever the hub's base path is)
 router.get('/how-it-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.mp4')));
 router.get('/privacy', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'privacy.html')));
+// the dashboard's icon (browser tab, bookmarks, phone home screen)
+for (const f of ['favicon.svg', 'icon-180.png', 'icon-32.png']) router.get('/' + f, (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, '..', 'public', f)));
 router.get('/how-it-works.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.jpg')));
 router.get('/api/departments', (req, res) => res.json({ departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })), setup: !db.users.length }));
 
