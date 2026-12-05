@@ -1113,7 +1113,7 @@ function shortDate(d){ return d ? new Date(d + "T00:00:00").toLocaleDateString("
 function deptViews(d, key){
   var emp = !S.me.manager, v = [["overview", "Overview", ""]];
   if (emp && key === "sales") v.push(["calls", "My calls", ""]);
-  v.push(["tasks", emp ? "My tasks" : "Tasks", ""], ["dprs", emp ? "My DPRs" : "DPRs", ""]);
+  v.push(["tasks", emp ? "My tasks" : "Tasks", ""]); if (emp) v.push(["dprs", "My DPRs", ""]);
   (d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).forEach(function(t){ v.push([t.tab, t.label, t.total]); });
   return v;
 }
@@ -1189,7 +1189,7 @@ function deptOverview(box, d, key){
         }).join("") + "</tbody></table></div>";
     box.innerHTML = '<div class="kstrip">' + stats.map(function(x){ return "<div><b>" + x[1] + '</b><span>' + esc(x[0]) + "</span></div>"; }).join("") + "</div>" +
       '<div class="board"><div>' + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>") +
-        '<section class="card"><div class="sechead"><h2>' + (emp ? "Your latest reports" : "Latest reports") + '</h2><button class="linkbtn" data-goview="dprs">See all</button></div>' + (w.dprs.slice(0, 6).map(dprRow).join("") || '<p class="empty">No reports yet.</p>') + "</section>" +
+        '<section class="card"><div class="sechead"><h2>' + (emp ? "Your latest reports" : "Latest reports") + '</h2><button class="linkbtn" data-goview="' + (emp ? "dprs" : "tasks") + '">See all</button></div>' + (w.dprs.slice(0, 6).map(dprRow).join("") || '<p class="empty">No reports yet.</p>') + "</section>" +
         '<section class="card" style="margin-top:1rem"><div class="sechead"><h2>' + (emp ? "Your open tasks" : "Open tasks") + '</h2><button class="linkbtn" data-goview="tasks">See all</button></div>' + (open.slice(0, 6).map(taskRow).join("") || '<p class="empty">Nothing open.</p>') + "</section>" +
       "</div><aside>" + (emp ? '<section class="card" style="margin-bottom:1rem"><h2>Team</h2>' + team + "</section>" : "") + driveHtml(d) + "</aside></div>";
     box.querySelectorAll("[data-goview]").forEach(function(b){ b.onclick = function(){ S.deptView = b.dataset.goview; dept(); }; });
@@ -1216,6 +1216,7 @@ function deptTasks(box, key){
       var g = document.getElementById("gotd"); if (g) g.onclick = function(){ S.tab = "today"; render(); };
       wireTasks(function(){ deptTasks(box, key); });
     };
+    if (m.manager) { box.innerHTML = '<div id="mysheet"></div>'; mySheetInit(key); return; }
     box.innerHTML = '<div id="mysheet"></div><div class="fbar"><input id="fq" type="search" placeholder="Search tasks" value="' + esc(f.q) + '">' +
       '<select id="fst" aria-label="Status">' + opt("", "Open and done", f.st) + opt("open", "Open only", f.st) + opt("done", "Done only", f.st) + "</select>" +
       (m.manager ? '<select id="fwho" aria-label="Person">' + opt("", "Everyone", f.who) + peopleOf(w.tasks).map(function(n){ return opt(n, n, f.who); }).join("") + "</select>" : "") + '</div><div id="dlist"></div>';
@@ -1897,11 +1898,10 @@ function register(){
           p.cells.map(inCell).join("") + [p.late, p.early, p.missedIn, p.missedOut, p.leaves, p.dprs].map(function(v){ return '<td rowspan="2" class="at"><b>' + v + "</b></td>"; }).join("") + "</tr>" +
           '<tr><td class="aout">LogOut</td>' + p.cells.map(outCell).join("") + "</tr>";
       }).join("") + "</tbody></table></div>";
-    var ids = (g.noId.length ? '<p class="meta" style="margin:.6rem 0 .3rem"><b>No Employee ID yet:</b> ' + g.noId.map(function(u){ return '<button class="linkbtn" type="button" data-setid="' + esc(u.id) + '" data-nm="' + esc(u.name) + '">' + esc(u.name) + "</button>"; }).join(", ") + (g.nextId ? " · next free ID <b>" + esc(g.nextId) + "</b>" : "") + "</p>" : "") +
-      (g.waiting.length ? '<p class="meta" style="margin:.3rem 0">In the attendance Excel but not signed up yet (they get their ID when they sign up): ' + g.waiting.map(function(w){ return esc((w.empId ? w.empId + " " : "") + w.name); }).join(", ") + "</p>" : "");
+    var ids = g.noId.length ? '<p class="meta" style="margin:.6rem 0 .3rem"><b>No Employee ID / DOJ yet:</b> ' + g.noId.map(function(u){ return esc(u.name); }).join(", ") + ' – <button class="linkbtn" type="button" id="goemp">assign them on Employees</button></p>' : "";
     V().innerHTML = '<div class="card"><div class="row" style="align-items:flex-end;gap:.8rem;flex-wrap:wrap"><div style="flex:0 0 190px"><label for="rm">Month</label><input id="rm" type="month" value="' + month + '"></div>' +
         '<div style="flex:0 0 auto"><a class="btn" href="' + API + "/attendance/register.xlsx?month=" + month + '">⬇ Download Excel</a></div>' +
-        '<div style="flex:1 1 320px"><label for="aix">Match Employee IDs from the attendance Excel</label><div class="row" style="gap:.5rem"><input id="aix" type="file" accept=".xlsx"><button class="btn ghost" id="aib" type="button" style="flex:0 0 auto">Match IDs</button></div></div></div>' +
+        '</div>' +
         '<h2 style="margin:1rem 0 .2rem">' + esc(g.title) + "</h2>" +
         '<p class="meta" style="margin:0 0 .6rem">In order of date of joining – new employees go to the bottom. <span class="ac-wo" style="padding:0 .35rem">Week Off</span> <span class="ac-hol" style="padding:0 .35rem">Public Holiday</span> <span class="ac-leave" style="padding:0 .35rem">CL / SL / EL / ML / LOP / Comp Off</span> <span class="ac-red">red time</span> = late login or early logout without permission · NA = before they joined.</p>' +
         table + ids + "</div>" +
@@ -1909,15 +1909,7 @@ function register(){
     document.getElementById("rm").onchange = function(e){ S.month = e.target.value; register(); };
     var ob = document.createElement("div"); ob.id = "outbox"; V().insertBefore(ob, V().firstChild); outingsCard(ob);
     document.getElementById("ff").onsubmit = function(e){ e.preventDefault(); api("/attendance/fix", {method: "POST", body: {uid: fu.value, date: fd.value, inTime: fi.value, outTime: fo.value, note: fn.value}}).then(function(){ toast("Attendance corrected"); register(); }).catch(fail); };
-    document.getElementById("aib").onclick = function(){
-      var f = document.getElementById("aix").files[0]; if (!f) return toast("Choose the attendance Excel file");
-      var b = this; b.disabled = true;
-      f.arrayBuffer().then(function(buf){ return fetch(API + "/attendance/import-details", {method: "POST", credentials: "same-origin", headers: {"content-type": "application/octet-stream"}, body: buf}); })
-        .then(function(res){ return res.json().then(function(j){ if (!res.ok) throw new Error(j.error || res.statusText); return j; }); })
-        .then(function(j){ alert("Matched " + j.matched.length + " people – their Employee ID, designation, DOJ and week-off are filled:\n" + j.matched.map(function(x){ return x.empId + "  " + x.name; }).join("\n") + (j.unmatched.length ? "\n\nNot signed up yet (" + j.unmatched.length + ") – they get their ID when they sign up:\n" + j.unmatched.join(", ") : "")); register(); })
-        .catch(function(e){ b.disabled = false; fail(e); });
-    };
-    V().querySelectorAll("[data-setid]").forEach(function(bt){ bt.onclick = function(){ var id = prompt("Employee ID for " + bt.dataset.nm + " (new employees get the next free ID)", g.nextId || ""); if (id) api("/users/" + bt.dataset.setid, {method: "PATCH", body: {empId: id}}).then(function(){ toast("Employee ID saved – set their DOJ under Employees → Edit"); register(); }).catch(fail); }; });
+    var ge = document.getElementById("goemp"); if (ge) ge.onclick = function(){ S.tab = "people"; render(); };
   }).catch(fail);
 }
 // HR: who went out on a day, why, and when they came back
@@ -2026,20 +2018,33 @@ function wireWaGroups(){
   b.onclick = function(){ document.getElementById("wge").textContent = "";
     api("/settings/wa", {method: "POST", body: {attendance: document.getElementById("wga").value, reports: document.getElementById("wgr").value}}).then(function(g){ S.me.waGroups = g; toast("WhatsApp groups saved"); }).catch(function(e){ document.getElementById("wge").textContent = e.message; }); };
 }
+// Employees → Assign ID: the attendance register's details for one person
+function assignIdCard(d, u){
+  var box = document.getElementById("edbox");
+  box.innerHTML = '<div class="card" style="margin-top:1rem"><h2>' + esc(u.name) + ' – Employee ID &amp; joining</h2><p class="meta">These show on the attendance register, which is in order of DOJ.</p>' +
+    '<div class="row"><div><label for="aiid">Employee ID</label><input id="aiid" value="' + esc(u.empId || d.nextId || "") + '" placeholder="e.g. GV103">' + (u.empId ? "" : '<p class="meta">Next free ID filled in.</p>') + '</div><div><label for="aides">Designation</label><input id="aides" value="' + esc(u.designation || "") + '"></div><div><label for="aidoj">Date of joining (DOJ)</label><input id="aidoj" type="date" value="' + esc(u.doj || "") + '"></div></div>' +
+    '<label>Week off</label><div class="row" style="gap:.6rem;flex-wrap:wrap">' + ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(function(n, i){ return '<label style="display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500"><input type="checkbox" name="aiwo" value="' + i + '"' + ((u.weekOff || []).indexOf(i) > -1 ? " checked" : "") + ">" + n + "</label>"; }).join("") + '</div><p class="meta">Leave empty to use the office’s day off.</p>' +
+    '<div class="row" style="margin-top:.6rem;gap:.5rem"><button class="btn" id="ais" type="button" style="flex:0 0 auto">Save</button><button class="btn ghost" id="aic" type="button" style="flex:0 0 auto">Cancel</button></div></div>';
+  box.scrollIntoView({behavior: "smooth", block: "start"});
+  document.getElementById("aic").onclick = function(){ box.innerHTML = ""; };
+  document.getElementById("ais").onclick = function(){
+    api("/users/" + u.id, {method: "PATCH", body: {empId: document.getElementById("aiid").value, designation: document.getElementById("aides").value, doj: document.getElementById("aidoj").value, weekOff: Array.prototype.map.call(box.querySelectorAll('input[name="aiwo"]:checked'), function(c){ return +c.value; })}}).then(function(){ toast("Saved – it shows on the attendance register"); people(); }).catch(fail);
+  };
+}
 function people(){
   api("/users").then(function(d){
     var m = S.me;
     var dn = function(keys){ return keys.map(function(k){ var x = m.departments.find(function(y){ return y.key === k; }); return x ? x.name : k; }).join(", "); };
     var act = d.users.filter(function(u){ return u.active; }), gone = d.users.filter(function(u){ return !u.active; }).sort(function(a, b){ return (b.removedAt || 0) - (a.removedAt || 0); });
-    V().innerHTML = '<div class="card"><h2>Add an employee</h2><p class="meta">Give them their email and the first password; they can change it after logging in.</p><form id="uf"><div class="row"><div><label for="un">Name</label><input id="un" required></div><div><label for="ue">Email</label><input id="ue" type="email" required></div><div><label for="uph">Phone</label><input id="uph"></div><div><label for="ur">Role</label><select id="ur"><option value="employee">Employee</option><option value="hr">HR</option>' + (m.me.role === "admin" ? '<option value="admin">Admin</option>' : "") + '</select></div><div><label for="up">First password</label><input id="up" required minlength="6"></div></div><label>Departments</label>' + deptChecks([], "nd") + '<button class="btn" style="margin-top:.6rem">Add employee</button></form></div>' +
-      '<div class="card" style="margin-top:1rem"><h2>Employees (' + act.length + ')</h2><div class="tw"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Departments</th><th>Last login</th><th></th></tr></thead><tbody>' +
-      act.map(function(u){ return "<tr><td><b>" + esc(u.name) + "</b>" + (u.empId ? ' <span class="pill">' + esc(u.empId) + "</span>" : "") + '<div class="meta">' + esc([u.designation].concat([u.phone].concat(u.phones || [])).filter(Boolean).join(", ")) + "</div></td><td>" + esc(u.email) + "</td><td>" + esc(u.role) + "</td><td>" + esc(dn(u.departments)) + (u.sheetName ? '<div class="meta">In sheet: ' + esc(u.sheetName) + "</div>" : "") + '</td><td class="meta">' + when(u.lastLoginAt) + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + u.id + '">Edit</button> <button class="btn ghost sm" data-rp="' + u.id + '">Reset password</button> ' + (u.id === m.me.id ? "" : '<button class="btn ghost sm" data-rm="' + u.id + '" style="color:var(--bad)">Remove</button>') + "</td></tr>"; }).join("") + "</tbody></table></div></div><div id='edbox'></div>" +
+    V().innerHTML = '<div class="card"><h2>Add an employee</h2><p class="meta">Give them their email and the first password; they can change it after logging in.</p><form id="uf"><div class="row"><div><label for="un">Name</label><input id="un" required></div><div><label for="ue">Email</label><input id="ue" type="email" required></div><div><label for="uph">Phone</label><input id="uph"></div><div><label for="ur">Role</label><select id="ur"><option value="employee">Employee</option><option value="hr">HR</option>' + (m.me.role === "admin" ? '<option value="admin">Admin</option>' : "") + '</select></div><div><label for="up">First password</label><input id="up" required minlength="6"></div></div><div class="row"><div><label for="uid2">Employee ID</label><input id="uid2" value="' + esc(d.nextId || "") + '" placeholder="e.g. GV103"></div><div><label for="udes">Designation</label><input id="udes"></div><div><label for="udoj">Date of joining (DOJ)</label><input id="udoj" type="date" value="' + m.today + '"></div></div><label>Departments</label>' + deptChecks([], "nd") + '<button class="btn" style="margin-top:.6rem">Add employee</button></form></div>' +
+      '<div class="card" style="margin-top:1rem"><h2>Employees (' + act.length + ')</h2><div class="tw"><table><thead><tr><th>Name</th><th>Employee ID · DOJ</th><th>Email</th><th>Role</th><th>Departments</th><th>Last login</th><th></th></tr></thead><tbody>' +
+      act.map(function(u){ return "<tr><td><b>" + esc(u.name) + "</b>" + '<div class="meta">' + esc([u.designation].concat([u.phone].concat(u.phones || [])).filter(Boolean).join(", ")) + "</div></td><td>" + (u.empId || u.doj ? "<b>" + esc(u.empId || "—") + '</b><div class="meta">' + (u.doj ? "DOJ " + esc(u.doj.split("-").reverse().join("/")) : "no DOJ") + "</div>" : "") + '<button class="btn ' + (u.empId && u.doj ? "ghost " : "") + 'sm" data-aid="' + u.id + '" style="margin-top:.2rem">' + (u.empId ? "Change" : "Assign ID") + "</button></td><td>" + esc(u.email) + "</td><td>" + esc(u.role) + "</td><td>" + esc(dn(u.departments)) + (u.sheetName ? '<div class="meta">In sheet: ' + esc(u.sheetName) + "</div>" : "") + '</td><td class="meta">' + when(u.lastLoginAt) + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + u.id + '">Edit</button> <button class="btn ghost sm" data-rp="' + u.id + '">Reset password</button> ' + (u.id === m.me.id ? "" : '<button class="btn ghost sm" data-rm="' + u.id + '" style="color:var(--bad)">Remove</button>') + "</td></tr>"; }).join("") + "</tbody></table></div></div><div id='edbox'></div>" +
       (gone.length ? '<div class="card" style="margin-top:1rem"><h2>Removed employees (' + gone.length + ')</h2><p class="meta" style="margin-top:-.3rem">They can’t sign in and nothing new is tracked. Everything they did – attendance, DPRs, POAs, leave, calls, project updates – stays under their name. Open their history any time. <b>Delete permanently</b> erases the person and all their records for good.</p><div class="tw"><table><thead><tr><th>Name</th><th>Departments</th><th>Removed</th><th></th></tr></thead><tbody>' +
         gone.map(function(u){ return "<tr><td><b>" + esc(u.name) + '</b><div class="meta">' + esc(u.email) + "</div></td><td>" + esc(dn(u.departments)) + '</td><td class="meta">' + (u.removedAt ? dmy(dayOfMs(u.removedAt)) + (u.removedBy ? " by " + esc(u.removedBy) : "") : "—") + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-hist="' + u.id + '">View history</button> <button class="btn ghost sm" data-back="' + u.id + '">Bring back</button> <button class="btn ghost sm" style="color:#b42318;border-color:#f3c3be" data-del="' + u.id + '">Delete permanently</button></td></tr>'; }).join("") + "</tbody></table></div></div>" : "") +
       waGroupsCard();
     var wb = document.createElement("div"); V().appendChild(wb); waitingCard(wb);
     document.getElementById("uf").onsubmit = function(e){ e.preventDefault(); var deps = Array.prototype.map.call(V().querySelectorAll('input[name="nd"]:checked'), function(c){ return c.value; });
-      api("/users", {method: "POST", body: {name: un.value, email: ue.value, phone: uph.value, role: ur.value, password: up.value, departments: deps}}).then(function(){ toast("Employee added"); people(); }).catch(fail); };
+      api("/users", {method: "POST", body: {name: un.value, email: ue.value, phone: uph.value, role: ur.value, password: up.value, departments: deps, empId: document.getElementById("uid2").value, designation: document.getElementById("udes").value, doj: document.getElementById("udoj").value}}).then(function(){ toast("Employee added"); people(); }).catch(fail); };
     V().querySelectorAll("[data-rp]").forEach(function(b){ b.onclick = function(){ var p = prompt("New password for this employee (at least 6 characters)"); if (p) api("/users/" + b.dataset.rp, {method: "PATCH", body: {password: p}}).then(function(){ toast("Password reset – tell the employee"); }).catch(fail); }; });
     V().querySelectorAll("[data-rm]").forEach(function(b){ b.onclick = function(){ var u = d.users.find(function(x){ return x.id === b.dataset.rm; });
       if (confirm("Remove " + u.name + "?\n\nThey won’t be able to sign in, and nothing new is tracked for them – no attendance, reminders, emails or calls.\n\nEverything they did stays under their name. You can open it under Removed employees, or bring them back.")) api("/users/" + u.id, {method: "PATCH", body: {active: false}}).then(function(){ toast(u.name + " removed – their history is under Removed employees"); people(); }).catch(fail); }; });
@@ -2051,6 +2056,7 @@ function people(){
       if (t.trim().toLowerCase() !== String(u.name).trim().toLowerCase()) { toast("Name didn’t match – nothing was deleted"); return; }
       api("/users/" + u.id, {method: "DELETE", body: {confirm: t}}).then(function(r){ toast(u.name + " deleted permanently (" + r.records + " records)"); people(); }).catch(fail); }; });
     wireWaGroups();
+    V().querySelectorAll("[data-aid]").forEach(function(b){ b.onclick = function(){ assignIdCard(d, d.users.find(function(x){ return x.id === b.dataset.aid; })); }; });
     V().querySelectorAll("[data-ed]").forEach(function(b){ b.onclick = function(){ var u = d.users.find(function(x){ return x.id === b.dataset.ed; });
       document.getElementById("edbox").innerHTML = '<div class="card" style="margin-top:1rem"><h2>' + esc(u.name) + "</h2><label for=\"eem\">Login email</label><input id=\"eem\" type=\"text\" value=\"" + esc(u.email) + "\"><label>Departments</label>" + deptChecks(u.departments, "ed") + '<label for="esn">Name in the task sheet</label><input id="esn" value="' + esc(u.sheetName || "") + '" placeholder="e.g. Ramya \'R – leave empty if the sheet uses their name"><p class="meta">Sales shows each person only the projects with this name under “Employee: Handled”.</p><div class="row"><div><label for="eid">Employee ID</label><input id="eid" value="' + esc(u.empId || "") + '" placeholder="' + esc(d.nextId ? "next free: " + d.nextId : "e.g. GV103") + '"></div><div><label for="edes">Designation</label><input id="edes" value="' + esc(u.designation || "") + '"></div><div><label for="edoj">Date of joining (DOJ)</label><input id="edoj" type="date" value="' + esc(u.doj || "") + '"></div></div>' +
         '<label>Week off</label><div class="row" style="gap:.6rem;flex-wrap:wrap">' + ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(function(n, i){ return '<label style="display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500"><input type="checkbox" name="ewo" value="' + i + '"' + ((u.weekOff || []).indexOf(i) > -1 ? " checked" : "") + ">" + n + "</label>"; }).join("") + '</div><p class="meta">The attendance register is in order of DOJ. Leave week off empty to use the office’s day off.</p>' +

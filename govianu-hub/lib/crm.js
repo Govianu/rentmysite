@@ -1875,8 +1875,27 @@ router.delete('/api/codes/:id', mgr, h((req) => { db.codes = (db.codes || []).fi
 router.get('/api/users', mgr, h(() => ({ users: db.users.map((u) => ({ ...pub(u), lastLoginAt: u.lastLoginAt || null })), nextId: nextEmpId() })));
 router.post('/api/users', mgr, h((req) => {
   if (req.body.role === 'admin' && req.u.role !== 'admin') throw err(403, 'Only an admin can add an admin');
-  return pub(addUser(req.body));
+  const b = req.body, id = String(b.empId || '').trim().toUpperCase();
+  if (id && db.users.some((x) => String(x.empId || '').toUpperCase() === id)) throw err(400, `${id} is already someone’s Employee ID`);
+  if (b.doj && !/^\d{4}-\d{2}-\d{2}$/.test(String(b.doj))) throw err(400, 'Date of joining: pick a date');
+  const u = addUser(b);
+  setDetails(u, Object.fromEntries(['empId', 'designation', 'doj', 'weekOff'].filter((k) => b[k] !== undefined && b[k] !== '').map((k) => [k, b[k]])));
+  save();
+  return pub(u);
 }));
+// the attendance register's details – Employee ID (no two people share one), designation, DOJ, week-off days
+function setDetails(u, b) {
+  if (b.empId !== undefined) {
+    const id = String(b.empId).trim().toUpperCase().slice(0, 20);
+    const other = id && db.users.find((x) => x !== u && String(x.empId || '').toUpperCase() === id);
+    if (other) throw err(400, `${id} is already ${other.name}’s Employee ID`);
+    u.empId = id;
+    if (id) claimWaiting(u, id);
+  }
+  if (b.designation !== undefined) u.designation = String(b.designation).trim().slice(0, 60);
+  if (b.doj !== undefined) { const d = String(b.doj || ''); if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw err(400, 'Date of joining: pick a date'); u.doj = d; }
+  if (b.weekOff !== undefined) u.weekOff = [...new Set((Array.isArray(b.weekOff) ? b.weekOff : []).map(Number).filter((n) => n >= 0 && n <= 6))].sort();
+}
 router.patch('/api/users/:id', mgr, h((req) => {
   const u = userById(req.params.id);
   if (!u) throw err(404, 'Not found');
@@ -1889,16 +1908,7 @@ router.patch('/api/users/:id', mgr, h((req) => {
     u.email = e;
   }
   if (req.body.sheetName !== undefined) u.sheetName = String(req.body.sheetName).trim();
-  if (req.body.empId !== undefined) {
-    const id = String(req.body.empId).trim().toUpperCase().slice(0, 20);
-    const other = id && db.users.find((x) => x !== u && String(x.empId || '').toUpperCase() === id);
-    if (other) throw err(400, `${id} is already ${other.name}’s Employee ID`);
-    u.empId = id;
-    if (id) claimWaiting(u, id);
-  }
-  if (req.body.designation !== undefined) u.designation = String(req.body.designation).trim().slice(0, 60);
-  if (req.body.doj !== undefined) { const d = String(req.body.doj || ''); if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw err(400, 'Date of joining: pick a date'); u.doj = d; }
-  if (req.body.weekOff !== undefined) u.weekOff = [...new Set((Array.isArray(req.body.weekOff) ? req.body.weekOff : []).map(Number).filter((n) => n >= 0 && n <= 6))].sort();
+  setDetails(u, req.body);
   if (req.body.phone !== undefined) {
     const raw = String(req.body.phone || '').trim(), p = require('./store').normPhone(raw);
     if (raw && !p) throw err(400, 'Enter a 10-digit Indian mobile number');
