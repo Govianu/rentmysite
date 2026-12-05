@@ -71,7 +71,8 @@ const teamDash = (phone) => {
 // RentMySite: a potential lead only once the agreement (CTA) is signed. Before that they are "interested" (chose a plan
 // or agreed): the AI keeps asking them to sign, and the readiness / opportunity messages go to them.
 const isInterested = (lead) => Boolean(lead && lead.potential !== false && (['self', 'investor'].includes(lead.funding) || lead.agreedAt));
-const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true || lead.ctaSignedAt || (lead.brand === 'pmb' && ['self', 'investor'].includes(lead.funding))));
+// PMB institutions we approached: no investment involved, so agreeing to go ahead makes them a potential lead
+const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true || lead.ctaSignedAt || (lead.brand === 'pmb' && ['self', 'investor'].includes(lead.funding)) || (lead.brand === 'pmb' && lead.segment && lead.agreedAt)));
 // Interested: send the readiness + investment message (once) shortly after
 const nurture = () => setTimeout(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 30_000);
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
@@ -249,6 +250,8 @@ async function handleWhatsApp(ev) {
       }
       const at = Date.parse(p.created || ev.timestamp) || now();
       const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' }, { brand: lineBrand || undefined });
+      // a reply to our institution email (it carries "Ref PMB-XXXXXX"): the chat belongs to that institution
+      require('./outreach').linkReply(lead, text);
       // someone who writes to the PMB number is a PMB lead (unless the team fixed the site by hand)
       if (lineBrand && lead.brand !== lineBrand && !lead.brandLocked) lead.brand = lineBrand;
       // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
@@ -774,7 +777,7 @@ async function aiReply(phone) {
   }
   if (lead.ctaSignedAt && !lead.groupStatus && lead.brand !== 'pmb') await requestGroup(lead).catch((e) => console.error('[group]', e.message));
   // They want our investing partner to fund the setup: the team prepares the investment + infrastructure plan
-  if (out.funding && out.funding !== 'undecided' && lead.funding !== out.funding) {
+  if (out.funding && out.funding !== 'undecided' && lead.funding !== out.funding && !(lead.brand === 'pmb' && lead.segment)) {
     lead.funding = out.funding;
     const what = out.funding === 'investor' ? 'Cannot invest – plan 2 explained (we do readiness + setup, 25%, 5-year agreement to sign)' : 'Will invest themselves – plan 1 (50%)';
     lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: what }];
@@ -1003,6 +1006,7 @@ function startEngine() {
   setInterval(() => campaignTick().catch((e) => console.error('[campaign]', e.message)), 1000);
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
+  setInterval(() => require('./outreach').emailTick(sendMail).catch((e) => console.error('[outreach email]', e.message)), 30_000);
   setInterval(() => require('./outreach').autopilotTick(require('./leads').skipReason).catch((e) => console.error('[outreach]', e.message)), 5 * 60_000);
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);
   setInterval(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 15 * 60_000);
