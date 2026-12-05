@@ -34,6 +34,9 @@ function createRules(ctx) {
 
   const isHoliday = (date) => (db.settings.holidays || []).includes(date);
   const workingDay = (date) => !WEEK_OFF.includes(new Date(date + 'T12:00:00+05:30').getUTCDay()) && !isHoliday(date);
+  // each person can have their own week-off days (Employees → Edit); without them, the office's (CRM_WEEK_OFF)
+  const offDays = (u) => (Array.isArray(u?.weekOff) && u.weekOff.length ? u.weekOff : WEEK_OFF);
+  const workingFor = (id, date) => !isHoliday(date) && !offDays(ctx.userById?.(id)).includes(new Date(date + 'T12:00:00+05:30').getUTCDay());
   // everyone the rules apply to: active people except admins
   const staff = () => db.users.filter((u) => u.active !== false && u.role !== 'admin');
   const permitted = (id, date, kind) => db.permissions.some((p) => p.uid === id && p.date === date && p.status === 'approved' && (p.kind === kind || p.kind === 'both'));
@@ -46,7 +49,7 @@ function createRules(ctx) {
     const late = a.in ? Math.max(0, minOf(a.in) - IN) : 0, early = a.out ? Math.max(0, OUT - minOf(a.out)) : 0;
     // the day someone's account is made does not count (they were not on the dashboard yet)
     const joined = ctx.userById?.(a.uid)?.createdAt, first = joined && dayOf(joined) === a.date;
-    const leave = onLeave(a.uid, a.date) || first, work = workingDay(a.date);
+    const leave = onLeave(a.uid, a.date) || first, work = workingFor(a.uid, a.date);
     return {
       late, early,
       lateOk: !late || leave || !work || permitted(a.uid, a.date, 'late'),
@@ -96,11 +99,11 @@ function createRules(ctx) {
   // runs every minute
   function tick() {
     const d = today(), m = minOf(now());
-    if (!workingDay(d)) return;
+    if (isHoliday(d)) return;
     let changed = false;
     if (m >= NOLOGIN_AT && m < OUT && once(`${d}|nologin-run`)) {
       changed = true;
-      const missing = staff().filter((u) => !onLeave(u.id, d) && !db.attendance.some((a) => a.uid === u.id && a.date === d && a.in));
+      const missing = staff().filter((u) => workingFor(u.id, d) && !onLeave(u.id, d) && !db.attendance.some((a) => a.uid === u.id && a.date === d && a.in));
       for (const u of missing) {
         db.notices[`${d}|nologin|${u.id}`] = now();
         mail(u.email, 'You have not logged in today',
@@ -113,7 +116,7 @@ function createRules(ctx) {
     }
     if (m >= DPR_CHECK_AT && once(`${d}|dpr-run`)) {
       changed = true;
-      const rows = staff().filter((u) => !onLeave(u.id, d)).map((u) => {
+      const rows = staff().filter((u) => workingFor(u.id, d) && !onLeave(u.id, d)).map((u) => {
         const here = db.attendance.some((a) => a.uid === u.id && a.date === d && a.in);
         const miss = [!dprToday(u.id, d) && 'DPR', !tasksToday(u.id, d) && 'POA'].filter(Boolean);
         return { u, here, miss };
@@ -175,7 +178,7 @@ function createRules(ctx) {
   function start() { clearInterval(timer); timer = setInterval(() => { try { tick(); } catch (e) { console.error('[crm rules]', e.message); } }, 60_000); timer.unref?.(); }
 
   return {
-    IN, OUT, NOLOGIN_AT, DPR_CHECK_AT, DPR_TO, DPR_CC, clock, minOf, flags, withFlags, workingDay, isHoliday, permitted,
+    IN, OUT, NOLOGIN_AT, DPR_CHECK_AT, DPR_TO, DPR_CC, WEEK_OFF, clock, minOf, flags, withFlags, workingDay, workingFor, offDays, isHoliday, permitted,
     autoCheckIn, afterCheckIn, afterCheckOut, tick, start, dprMail, poaMail, dprToday, tasksToday, staff,
     info: () => ({ startTime: clock(START), inMin: IN, outMin: OUT, inTime: clock(IN), outTime: clock(OUT), noLoginAt: clock(NOLOGIN_AT), dprCheckAt: clock(DPR_CHECK_AT), weekOff: WEEK_OFF, dprTo: DPR_TO, dprCc: DPR_CC }),
   };

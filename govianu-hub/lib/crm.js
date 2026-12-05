@@ -79,7 +79,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '' };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '', empId: u.empId || '', designation: u.designation || '', doj: u.doj || '', weekOff: Array.isArray(u.weekOff) ? u.weekOff : [] };
 const userById = (id) => db.users.find((u) => u.id === id);
 // Tasks people wrote for themselves are now a daily POA (plan of action) with no ticking. Open ones from before move into
 // that day's POA once, so they don't stay "overdue" forever; tasks HR gives someone stay as tasks.
@@ -108,8 +108,32 @@ function addUser({ name, email, phone, role = 'employee', departments = [], pass
   const u = { id: uid(), name: String(name).trim(), email, phone: String(phone || ''), role, departments: departments.filter((d) => DEPT[d]), pw: hashPw(password), active: true, createdAt: now(), joinedAt: now() };
   db.users.push(u);
   claimExpected(u);
+  claimWaiting(u);
   save();
   return u;
+}
+// HR's attendance Excel lists people who may not have signed up yet: kept in db.attWaiting until they do (matched by
+// name), or until HR types their Employee ID on the account
+const nameKey = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+function waitingFor(u, empId) {
+  const list = db.attWaiting || [];
+  if (empId) return list.find((w) => w.empId && w.empId.toUpperCase() === String(empId).trim().toUpperCase()) || null;
+  const k = nameKey(u.name), ks = u.sheetName ? nameKey(u.sheetName) : '';
+  const exact = list.find((w) => nameKey(w.name) === k || (ks && nameKey(w.name) === ks));
+  if (exact) return exact;
+  const c = list.filter((w) => k.startsWith(nameKey(w.name)) || nameKey(w.name) === nameKey(u.name.split(/\s+/)[0]));
+  return c.length === 1 ? c[0] : null;
+}
+function claimWaiting(u, empId) {
+  if (u.role === 'admin') return null;
+  const w = waitingFor(u, empId);
+  if (!w) return null;
+  if (w.empId) u.empId = w.empId;
+  if (w.designation && !u.designation) u.designation = w.designation;
+  if (w.doj && !u.doj) u.doj = w.doj;
+  if (w.weekOff?.length && !(u.weekOff || []).length) u.weekOff = w.weekOff;
+  db.attWaiting = db.attWaiting.filter((x) => x !== w);
+  return w;
 }
 
 // ───────── people in the sheet who have no account yet ─────────
@@ -815,7 +839,7 @@ router.get('/api/me', h((req) => ({
   me: pub(req.u), accounts: accountsOut(req, req.u.id), maxAccounts: MAX_ACCOUNTS, gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
   // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
   attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
-  onLeave: onLeave(req.u.id, today()), workingDay: rules.workingDay(today()), office: rules.info(),
+  onLeave: onLeave(req.u.id, today()), workingDay: rules.workingFor(req.u.id, today()), office: rules.info(),
   dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()), poa: (db.poas || []).find((p) => p.uid === req.u.id && p.date === today()) || null, waGroups: db.settings.waGroups || {},
   compoffBalance: compoffBalance(req.u.id), maxTasks: MAX_TASKS,
   outings: (db.outings || []).filter((o) => o.uid === req.u.id && o.date === today()).sort((a, b) => a.out - b.out), outReasons: OUT_REASONS,
@@ -857,6 +881,137 @@ router.get('/api/attendance', h((req) => {
   const leaves = db.leaves.filter((l) => l.status === 'approved' && (all || l.uid === whoFor(req)) && (l.from.startsWith(month) || l.to.startsWith(month)));
   return { month, rows, leaves, holidays: (db.settings.holidays || []).filter((d) => d.startsWith(month)), office: rules.info() };
 }));
+// ───────── Attendance register (HR / admin): the month the way HR keeps it in Excel – two rows per person (log in,
+// log out), a column per day with its weekday, Week Off / Public Holiday / leave codes, and the month's totals.
+// Ordered by date of joining. Also as an .xlsx in the same layout, and HR can fill Employee ID, designation, DOJ and
+// week-off days from that Excel file.
+const LEAVE_TYPES = ['casual', 'sick', 'earned', 'ml', 'optional', 'comp-off', 'unpaid'];
+const LEAVE_CODE = { casual: 'CL', sick: 'SL', earned: 'EL', ml: 'ML', optional: 'Optional Leave', 'comp-off': 'Comp Off', unpaid: 'LOP', leave: 'Leave' };
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+function attendanceRegister(month) {
+  if (!/^\d{4}-\d{2}$/.test(month)) throw err(400, 'Choose the month');
+  const [y, mo] = month.split('-').map(Number), n = new Date(Date.UTC(y, mo, 0)).getUTCDate(), d0 = month + '-01', dEnd = `${month}-${String(n).padStart(2, '0')}`, t = today();
+  const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const days = []; for (let i = 1; i <= n; i++) { const date = `${month}-${String(i).padStart(2, '0')}`; days.push({ date, d: i, weekday: WEEKDAYS[new Date(date + 'T12:00:00+05:30').getUTCDay()], holiday: rules.isHoliday(date) }); }
+  const people = db.users.filter((u) => u.role !== 'admin' && (u.active !== false || (u.removedAt && dayOf(u.removedAt) >= d0)) && (u.doj || dayOf(u.createdAt || 0)) <= dEnd);
+  const rows = people.map((u) => {
+    const start = u.doj || dayOf(u.createdAt || now()), end = u.active === false && u.removedAt ? dayOf(u.removedAt) : null, off = rules.offDays(u);
+    const tot = { late: 0, early: 0, missedIn: 0, missedOut: 0, leaves: 0, dprs: db.dprs.filter((x) => x.uid === u.id && x.date.startsWith(month)).reduce((set, x) => set.add(x.date), new Set()).size };
+    const cells = days.map(({ date }) => {
+      if (date > t) return {};
+      if (date < start || (end && date > end)) return { code: 'NA' };
+      const a = db.attendance.find((x) => x.uid === u.id && x.date === date), f = a ? rules.flags(a) : {};
+      const lv = db.leaves.find((l) => l.uid === u.id && l.status === 'approved' && l.from <= date && l.to >= date);
+      if (a?.in) {
+        const c = { in: rules.minOf(a.in), out: a.out ? rules.minOf(a.out) : null, late: Boolean(f.late && !f.lateOk), early: Boolean(f.early && !f.earlyOk) };
+        if (c.late) tot.late++;
+        if (c.early) tot.early++;
+        if (!a.out && date < t) { c.missedOut = true; tot.missedOut++; }
+        return c;
+      }
+      if (lv) { tot.leaves++; return { code: LEAVE_CODE[lv.type] || String(lv.type).toUpperCase(), kind: 'leave' }; }
+      if (rules.isHoliday(date)) return { code: 'Public Holiday', kind: 'hol' };
+      if (off.includes(new Date(date + 'T12:00:00+05:30').getUTCDay())) return { code: 'Week Off', kind: 'wo' };
+      if (date < t) { tot.missedIn++; return { code: 'No login', kind: 'miss' }; }
+      return {};
+    });
+    return { id: u.id, empId: u.empId || '', name: u.name, designation: u.designation || '', doj: u.doj || '', since: dayOf(u.createdAt || now()), removed: u.active === false, cells, ...tot };
+  });
+  const key = (r) => (r.doj || r.since || '9999') + '|' + (r.empId || 'ZZZ') + '|' + r.name.toLowerCase();
+  rows.sort((a, b) => key(a).localeCompare(key(b)));
+  return { month, days, rows, title: new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) };
+}
+router.get('/api/attendance/register', mgr, h((req) => ({ ...attendanceRegister(String(req.query.month || today().slice(0, 7))), nextId: nextEmpId(), waiting: (db.attWaiting || []).map((w) => ({ empId: w.empId, name: w.name })), noId: db.users.filter((u) => u.active !== false && u.role !== 'admin' && !u.empId).map((u) => ({ id: u.id, name: u.name })) })));
+router.get('/api/attendance/register.xlsx', mgr, h((req, res) => {
+  const r = attendanceRegister(String(req.query.month || today().slice(0, 7)));
+  const { writeXlsx, colName } = require('./xlsx');
+  const dmy = (d) => (d ? d.split('-').reverse().join('/') : '');
+  const nd = r.days.length, TOT = ['Late Login', 'Early Logout', 'Missed Login', 'Missed Logout', 'Leaves', 'Total Dpr'];
+  const head1 = [{ v: 'Employee ID', s: 'head' }, { v: 'Employee Name', s: 'head' }, { v: 'Designation', s: 'head' }, { v: 'DOJ', s: 'head' }, { v: 'Access Status', s: 'head' }, ...r.days.map((d) => ({ v: d.d, s: 'head' })), ...TOT.map((x) => ({ v: x, s: 'head' }))];
+  const head2 = [{ s: 'head' }, { s: 'head' }, { s: 'head' }, { s: 'head' }, { s: 'head' }, ...r.days.map((d) => ({ v: d.weekday, s: 'head' })), ...TOT.map(() => ({ s: 'head' }))];
+  const rows = [head1, head2], merges = ['A1:A2', 'B1:B2', 'C1:C2', 'D1:D2', 'E1:E2', ...TOT.map((_, i) => `${colName(5 + nd + i)}1:${colName(5 + nd + i)}2`)];
+  const codeCell = (c) => ({ v: c.code, s: c.kind === 'wo' ? 'wo' : c.kind === 'hol' ? 'hol' : c.kind === 'leave' || c.kind === 'miss' ? 'leave' : 'na' });
+  for (const p of r.rows) {
+    const i = rows.length + 1, nm = p.removed ? 'nameGone' : 'name';
+    rows.push([{ v: p.empId, s: nm }, { v: p.name, s: nm }, { v: p.designation, s: nm }, { v: dmy(p.doj), s: nm }, { v: 'LogIn', s: 'headIn' },
+      ...p.cells.map((c) => (c.code ? codeCell(c) : c.in != null ? { v: c.in / 1440, s: c.late ? 'timeRed' : 'time' } : { s: '' })),
+      ...[p.late, p.early, p.missedIn, p.missedOut, p.leaves, p.dprs].map((v) => ({ v, s: 'num' }))]);
+    rows.push([{ s: nm }, { s: nm }, { s: nm }, { s: nm }, { v: 'LogOut', s: 'headOut' },
+      ...p.cells.map((c) => (c.code ? codeCell(c) : c.in != null ? (c.out != null ? { v: c.out / 1440, s: c.early ? 'timeRed' : 'time' } : c.missedOut ? { v: 'Missed', s: 'red' } : { s: '' }) : { s: '' })),
+      ...TOT.map(() => ({ s: 'num' }))]);
+    for (const col of ['A', 'B', 'C', 'D']) merges.push(`${col}${i}:${col}${i + 1}`);
+    TOT.forEach((_, k) => merges.push(`${colName(5 + nd + k)}${i}:${colName(5 + nd + k)}${i + 1}`));
+  }
+  const buf = writeXlsx({ name: r.title, cols: [13, 24, 22, 12, 13, ...r.days.map(() => 10.5), 11, 12, 12, 13, 9, 10], rows, merges, freeze: 'F3' });
+  res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.set('Content-Disposition', `attachment; filename="Attendance ${r.title}.xlsx"`);
+  res.send(buf);
+}));
+// HR uploads their attendance Excel once: Employee ID, designation, DOJ and week-off days are filled for the people
+// it can match by name (nothing else is read or kept)
+router.post('/api/attendance/import-details', mgr, express.raw({ type: () => true, limit: '15mb' }), h((req) => {
+  if (!Buffer.isBuffer(req.body) || req.body[0] !== 0x50) throw err(400, 'Choose the attendance .xlsx file');
+  const sheets = require('./xlsx').readXlsxSheets(req.body);
+  if (!sheets.length) throw err(400, 'No sheets in this file');
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+  const doj = (v) => {
+    v = String(v || '').trim();
+    if (/^\d{5}(\.\d+)?$/.test(v)) return new Date(Date.UTC(1899, 11, 30) + Math.round(+v) * 864e5).toISOString().slice(0, 10);
+    const m = v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
+    if (m) { const yy = m[3].length === 2 ? '20' + m[3] : m[3]; return `${yy}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+  };
+  // the people in the newest tab; week-off days from every tab
+  const found = new Map();
+  sheets.forEach((sh, si) => {
+    const hi = sh.rows.findIndex((r) => r.some((c) => /employee\s*name/i.test(c)));
+    if (hi < 0) return;
+    const head = sh.rows[hi].map((c) => String(c).trim()), col = (re) => head.findIndex((c) => re.test(c));
+    const cId = col(/employee\s*id/i), cName = col(/employee\s*name/i), cDes = col(/designation/i), cDoj = col(/^doj|date of joining/i), cAcc = col(/access/i);
+    const dayCols = head.map((c, i) => (/^\d{1,2}$/.test(c) ? i : -1)).filter((i) => i > -1);
+    const wk = sh.rows[hi + 1] || [];
+    for (const r of sh.rows.slice(hi + 2)) {
+      const name = String(r[cName] || '').trim();
+      if (!name || (cAcc > -1 && /out/i.test(r[cAcc] || ''))) continue;
+      const k = norm(name), p = found.get(k) || { name, offs: {} };
+      if (si === sheets.length - 1 || !p.seenLast) {
+        if (cId > -1 && String(r[cId] || '').trim()) p.empId = String(r[cId]).trim();
+        if (cDes > -1 && String(r[cDes] || '').trim()) p.designation = String(r[cDes]).trim();
+        if (cDoj > -1 && doj(r[cDoj])) p.doj = doj(r[cDoj]);
+        if (si === sheets.length - 1) p.seenLast = true;
+      }
+      for (const i of dayCols) if (/^\s*(w\/?o|week\s*-?off)\s*$/i.test(r[i] || '')) { const wd = WEEKDAYS.findIndex((w) => w.toLowerCase() === String(wk[i] || '').trim().toLowerCase()); if (wd > -1) p.offs[wd] = (p.offs[wd] || 0) + 1; }
+      found.set(k, p);
+    }
+  });
+  const users = db.users.filter((u) => u.role !== 'admin');
+  const matched = [], unmatched = [];
+  const waiting = [];
+  for (const [k, p] of found) {
+    if (!p.seenLast) continue; // left before the newest month
+    let u = users.find((x) => norm(x.name) === k || (x.sheetName && norm(x.sheetName) === k));
+    if (!u) { const c = users.filter((x) => norm(x.name.split(/\s+/)[0]) === k || norm(x.name).startsWith(k)); if (c.length === 1) u = c[0]; }
+    const top = Object.entries(p.offs).sort((a, b) => b[1] - a[1]), weekOff = top.length && top[0][1] >= 2 ? top.filter((x) => x[1] >= Math.max(2, top[0][1] / 2)).map((x) => +x[0]).sort() : null;
+    if (!u) { unmatched.push(p.name); waiting.push({ empId: p.empId ? String(p.empId).toUpperCase() : '', name: p.name, designation: p.designation || '', doj: p.doj || '', weekOff: weekOff || [] }); continue; }
+    if (p.empId) u.empId = String(p.empId).toUpperCase();
+    if (p.designation) u.designation = p.designation;
+    if (p.doj) u.doj = p.doj;
+    if (weekOff) u.weekOff = weekOff;
+    matched.push({ sheet: p.name, name: u.name, empId: u.empId || '', designation: u.designation || '', doj: u.doj || '', weekOff: (weekOff || []).map((d) => WEEKDAYS[d]) });
+  }
+  db.attWaiting = waiting;
+  save();
+  return { matched, unmatched, nextId: nextEmpId() };
+}));
+// the next free Employee ID (GV102 → GV103), for a new employee
+function nextEmpId() {
+  const ids = [...db.users.map((u) => u.empId), ...(db.attWaiting || []).map((w) => w.empId)].filter(Boolean);
+  const nums = ids.map((x) => { const m = String(x).match(/^([A-Z]+)(\d+)$/i); return m ? { p: m[1].toUpperCase(), n: +m[2], w: m[2].length } : null; }).filter(Boolean);
+  if (!nums.length) return '';
+  const top = nums.sort((a, b) => b.n - a.n)[0];
+  return top.p + String(top.n + 1).padStart(top.w, '0');
+}
+
 // Going out during the day (site visit, lunch…): the reason and time out, then the time back. HR sees them under Attendance.
 const OUT_REASONS = ['Site visit', 'Lunch', 'Client meeting', 'Bank / government office', 'Personal work', 'Other'];
 const outOut = (o) => ({ ...o, name: userById(o.uid)?.name || '', mins: o.back ? Math.round((o.back - o.out) / 60000) : null });
@@ -1502,7 +1657,7 @@ router.get('/api/leaves', h((req) => {
 router.post('/api/leaves', h((req) => {
   const { from, to = from, type = 'casual', reason = '' } = req.body;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || to < from) throw err(400, 'Choose the leave dates');
-  if (!['casual', 'sick', 'comp-off', 'unpaid'].includes(type)) throw err(400, 'Unknown leave type');
+  if (!LEAVE_TYPES.includes(type)) throw err(400, 'Unknown leave type');
   if (type === 'comp-off' && days(from, to).length > compoffBalance(req.u.id)) throw err(400, `Not enough comp-off: you have ${compoffBalance(req.u.id)} day(s)`);
   const l = { id: uid(), uid: req.u.id, from, to, type, reason: String(reason), status: 'pending', at: now() };
   db.leaves.push(l); save();
@@ -1654,7 +1809,7 @@ router.get('/api/hr/person/:id', mgr, h((req) => {
   const ts = db.tasks.filter((t) => t.uid === u.id).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || (b.doneAt || b.dueAt) - (a.doneAt || a.dueAt)).slice(0, req.query.all ? 300 : 40).map(taskOut);
   const many = req.query.all ? 60 : 10;
   const done = ts.filter((t) => t.doneAt);
-  const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day), f = a ? rules.flags(a) : {}; days.push({ date: day, in: a?.in || null, out: a?.out || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day), red: Boolean((f.late && !f.lateOk) || (f.early && !f.earlyOk)), off: !rules.workingDay(day) }); }
+  const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day), f = a ? rules.flags(a) : {}; days.push({ date: day, in: a?.in || null, out: a?.out || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day), red: Boolean((f.late && !f.lateOk) || (f.early && !f.earlyOk)), off: !rules.workingFor(u.id, day) }); }
   const projects = [];
   for (const k of Object.keys(db.depts)) {
     if (!DEPT[k]) continue;
@@ -1717,7 +1872,7 @@ router.get('/api/codes', mgr, h(() => ({ codes: (db.codes || []).filter((c) => c
 router.delete('/api/codes/:id', mgr, h((req) => { db.codes = (db.codes || []).filter((c) => c.id !== req.params.id); save(); }));
 
 // HR / admin: employees
-router.get('/api/users', mgr, h(() => ({ users: db.users.map((u) => ({ ...pub(u), lastLoginAt: u.lastLoginAt || null })) })));
+router.get('/api/users', mgr, h(() => ({ users: db.users.map((u) => ({ ...pub(u), lastLoginAt: u.lastLoginAt || null })), nextId: nextEmpId() })));
 router.post('/api/users', mgr, h((req) => {
   if (req.body.role === 'admin' && req.u.role !== 'admin') throw err(403, 'Only an admin can add an admin');
   return pub(addUser(req.body));
@@ -1734,6 +1889,16 @@ router.patch('/api/users/:id', mgr, h((req) => {
     u.email = e;
   }
   if (req.body.sheetName !== undefined) u.sheetName = String(req.body.sheetName).trim();
+  if (req.body.empId !== undefined) {
+    const id = String(req.body.empId).trim().toUpperCase().slice(0, 20);
+    const other = id && db.users.find((x) => x !== u && String(x.empId || '').toUpperCase() === id);
+    if (other) throw err(400, `${id} is already ${other.name}’s Employee ID`);
+    u.empId = id;
+    if (id) claimWaiting(u, id);
+  }
+  if (req.body.designation !== undefined) u.designation = String(req.body.designation).trim().slice(0, 60);
+  if (req.body.doj !== undefined) { const d = String(req.body.doj || ''); if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw err(400, 'Date of joining: pick a date'); u.doj = d; }
+  if (req.body.weekOff !== undefined) u.weekOff = [...new Set((Array.isArray(req.body.weekOff) ? req.body.weekOff : []).map(Number).filter((n) => n >= 0 && n <= 6))].sort();
   if (req.body.phone !== undefined) {
     const raw = String(req.body.phone || '').trim(), p = require('./store').normPhone(raw);
     if (raw && !p) throw err(400, 'Enter a 10-digit Indian mobile number');
