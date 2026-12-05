@@ -561,11 +561,12 @@ function dayStrip(m){
   return '<div class="wrap"><div class="daystrip"><span><b>You haven’t logged in for the day yet.</b> Press the button when you start work.</span><button class="btn sm" id="dsin">Log in for the day</button></div></div>';
 }
 function dayIn(after){
+  var w = waPre();
   api("/attendance/in", {method: "POST"}).then(function(a){
-    S.me.attendance = a;
+    S.me.attendance = a; waGo(w, waText("in", S.me, a), "att");
     toast(a.late && !a.lateOk ? "You’re logged in. You are late today – HR has been told." : "You’re logged in for the day.");
     (after || today)();
-  }).catch(fail);
+  }).catch(function(e){ waDrop(w); fail(e); });
 }
 // going out during the day (site visit, lunch…) and coming back – both times are kept for HR
 function comeBack(o, after){ if (!o) return; api("/outings/" + o.id + "/back", {method: "POST"}).then(function(){ toast("Welcome back – noted at " + time(Date.now())); (after || today)(); }).catch(fail); }
@@ -589,7 +590,8 @@ function wireOut(){
 function endDay(after){
   var m = S.me, o = m.office || {};
   if (o.outMin && istMin() < o.outMin && !confirm("It’s before " + o.outTime + ". Leaving early without HR’s permission is marked in red and HR is told.\n\nLog out for the day now?")) return;
-  api("/attendance/out", {method: "POST"}).then(function(a){ toast(a.early && !a.earlyOk ? "Logged out for the day – early, HR has been told" : "Logged out for the day. See you tomorrow."); m.attendance = a; (after || today)(); }).catch(fail);
+  var w = waPre();
+  api("/attendance/out", {method: "POST"}).then(function(a){ waGo(w, waText("out", m, a), "att"); toast(a.early && !a.earlyOk ? "Logged out for the day – early, HR has been told" : "Logged out for the day. See you tomorrow."); m.attendance = a; (after || today)(); }).catch(function(e){ waDrop(w); fail(e); });
 }
 var V = function(){ return document.getElementById("view"); };
 function changePw(){
@@ -923,7 +925,7 @@ function todayDraw(){
     chips.push('<span class="chip ' + (poa ? "green" : "") + '">' + (poa ? "POA sent ✓" : "POA not sent yet") + "</span>");
     if (open.length) chips.push('<span class="chip">' + plural(open.length, "task") + " from HR to do</span>");
     var canDay = m.me.role !== "admin" && m.workingDay && !m.onLeave;
-    var act = !canDay ? "" : !att || !att.in ? '<div class="actcol"><button class="btn big" id="cin">Log in for the day</button><span class="wahint">' + WA_ICON + "WhatsApp share appears after you log in</span></div>" : !att.out ? '<div class="actcol"><button class="btn big ghost" id="endday">Log out for the day</button>' + waLink(waText("in", m, att), "att", waGroup("att") ? "Send login to attendance group" : "Share login on WhatsApp") + "</div>" : '<div class="actcol"><span class="chip green">Day complete</span>' + waLink(waText("out", m, att), "att", waGroup("att") ? "Send logout to attendance group" : "Share logout on WhatsApp") + "</div>";
+    var act = !canDay ? "" : !att || !att.in ? '<div class="actcol"><button class="btn big" id="cin">Log in for the day</button><span class="wahint">' + WA_ICON + "WhatsApp share appears after you log in</span></div>" : !att.out ? '<div class="actcol"><button class="btn big ghost" id="endday">Log out for the day</button>' + waLink(waText("in", m, att), "att", waGroup("att") ? "Send login to " + waGroup("att") : "Share login on WhatsApp") + "</div>" : '<div class="actcol"><span class="chip green">Day complete</span>' + waLink(waText("out", m, att), "att", waGroup("att") ? "Send logout to " + waGroup("att") : "Share logout on WhatsApp") + "</div>";
     var warn = "";
     if (canDay && (!att || !att.in)) warn = '<div class="banner"><span>Press <b>Log in for the day</b> when you start work. Office starts at ' + esc(o.startTime || "9:00 AM") + " – logging in by " + esc(o.inTime || "9:15 AM") + " is on time.</span></div>";
     else if (att && att.late && !att.lateOk && !att.latePending) warn = '<div class="banner red"><span>You are late today. HR has been told. If there was a reason, let HR know.</span><button class="btn sm" data-go-leave>Ask permission</button></div>';
@@ -933,7 +935,7 @@ function todayDraw(){
       '<section class="hero"><div class="hero-top"><div><p>' + new Date(m.today + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + "</p><h1>" + hello() + ", " + esc(firstName(m.me.name)) + "</h1><p>" + esc(m.deptName === "All departments" ? "Govianu" : m.deptName) + " · office " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "</p></div><div>" + act + "</div></div>" +
         '<div class="chiprow">' + chips.join("") + "</div></section>" + warn + outCard(m) +
       '<div class="grid g2">' +
-      '<div class="card"><h2>Today’s plan (POA)</h2><p class="meta" style="margin-top:-.3rem">What will you do today? Write one per line and press Send – it is emailed like your DPR. Then share it on WhatsApp if your group wants it.</p>' +
+      '<div class="card"><h2>Today’s plan (POA)</h2><p class="meta" style="margin-top:-.3rem">What will you do today? Write one per line and press Send – it is emailed like your DPR, and WhatsApp opens with it ready for your group.</p>' +
         '<label for="tt">Today I will</label><textarea id="tt" rows="5" placeholder="Call the Parkview owner&#10;Send the JV papers to Legal&#10;Site visit at Kengeri">' + esc(poaText) + "</textarea>" +
         '<div style="margin-top:.7rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="stt" type="button">' + (poa ? "Send updated POA" : "Send POA") + "</button>" + waBtn("wapoa", "rep") + (poa && poa.mailedAt ? '<span class="pill ok">Sent at ' + time(poa.mailedAt) + "</span>" : "") + "</div>" +
         mailNote(m, o, "POA") +
@@ -949,7 +951,7 @@ function todayDraw(){
     itemsHtml();
     document.getElementById("addi").onclick = function(){ items.push({projectId: "", text: ""}); itemsHtml(); };
     document.getElementById("items").oninput = document.getElementById("items").onchange = function(e){ var i = e.target.dataset.ip || e.target.dataset.it; if (i == null) return; items[i][e.target.dataset.ip != null ? "projectId" : "text"] = e.target.value; };
-    document.getElementById("sdpr").onclick = function(){ var b = this; b.disabled = true; api("/dpr", {method: "POST", body: {summary: document.getElementById("ds").value, items: items, dept: myDept}}).then(function(){ toast("DPR sent."); today(); }).catch(function(e){ b.disabled = false; fail(e); }); };
+    document.getElementById("sdpr").onclick = function(){ var b = this; b.disabled = true; var w = waPre(); api("/dpr", {method: "POST", body: {summary: document.getElementById("ds").value, items: items, dept: myDept}}).then(function(r){ waGo(w, waText("dpr", m, r), "rep"); today(); }).catch(function(e){ waDrop(w); b.disabled = false; fail(e); }); };
     document.getElementById("wapoa").onclick = function(){
       var it = document.getElementById("tt").value.split("\n").map(function(x){ return x.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, "").trim(); }).filter(Boolean);
       if (!it.length) { toast("Write your plan first, then share it on WhatsApp"); return; }
@@ -969,8 +971,8 @@ function todayDraw(){
     if (stt) stt.onclick = function(){
       var v = document.getElementById("tt").value;
       if (!v.trim()) { toast("Write at least one thing you’ll do today"); return; }
-      stt.disabled = true;
-      api("/poa", {method: "POST", body: {text: v, dept: myDept}}).then(function(){ toast((poa ? "Updated POA" : "POA") + " sent. Share it on WhatsApp if your group wants it."); today(); }).catch(function(e){ stt.disabled = false; fail(e); });
+      stt.disabled = true; var w = waPre();
+      api("/poa", {method: "POST", body: {text: v, dept: myDept}}).then(function(p){ waGo(w, waText("poa", m, p), "rep"); today(); }).catch(function(e){ waDrop(w); stt.disabled = false; fail(e); });
     };
     wireTasks(today);
   }).catch(fail);
@@ -986,8 +988,8 @@ function mailNote(m, o, kind){
 // WhatsApp: opens WhatsApp on their phone (or WhatsApp Web) with the message written – they pick the group and press send
 var WA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.2-1.2-.2-.2-.4-.3z"/></svg>';
 // grp: "att" = attendance group (login, logout, going out, leave), "rep" = POA & DPR group – links set by HR under Employees
-function waGroup(grp){ var g = S.me.waGroups || {}; return grp === "att" ? g.attendance : g.reports; }
-function waLabel(grp, label){ return label || (waGroup(grp) ? (grp === "att" ? "Send to attendance group" : "Send to POA & DPR group") : "Send on WhatsApp"); }
+function waGroup(grp){ var g = S.me.waGroups || {}, v = grp === "att" ? g.attendance : g.reports; return v && !/^https?:/i.test(v) ? v : ""; }
+function waLabel(grp, label){ return label || (waGroup(grp) ? "Send to " + waGroup(grp) : "Send on WhatsApp"); }
 function waBtn(id, grp){ return '<button class="btn sm wa" id="' + id + '" type="button">' + WA_ICON + esc(waLabel(grp)) + "</button>"; }
 function waLink(text, grp, label){ return '<button class="btn sm wa" type="button" data-wag="' + grp + '" data-wat="' + esc(text) + '">' + WA_ICON + esc(waLabel(grp, label)) + "</button>"; }
 function copyText(t){
@@ -995,13 +997,15 @@ function copyText(t){
   document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e) {} ta.remove();
   try { navigator.clipboard.writeText(t).catch(function(){}); } catch (e) {}
 }
-function waOpen(text, grp){
-  var link = waGroup(grp);
-  if (!link) { window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener"); return; }
-  // WhatsApp can open a group but can't fill in its message box, so the message is copied for them to paste
-  copyText(text); window.open(link, "_blank", "noopener");
-  toast("Message copied – in the group, press and hold the message box, tap Paste, then Send");
-}
+// WhatsApp opens with the message already written; they tap the group and Send
+function waUrl(text){ return "https://wa.me/?text=" + encodeURIComponent(text); }
+function waTell(grp){ toast(waGroup(grp) ? "WhatsApp is opening with your message – choose “" + waGroup(grp) + "” and press Send" : "WhatsApp is opening with your message – choose the group and press Send"); }
+function waOpen(text, grp){ copyText(text); window.open(waUrl(text), "_blank"); waTell(grp); }
+// for Log in / Log out / Send POA / Send DPR: a tab is opened on the click itself (phones only allow that), then sent to
+// WhatsApp once the dashboard has saved it – or closed if saving failed
+function waPre(){ try { return window.open("", "_blank"); } catch (e) { return null; } }
+function waGo(w, text, grp){ if (!w || w.closed) return; copyText(text); try { w.location.href = waUrl(text); waTell(grp); } catch (e) {} }
+function waDrop(w){ try { if (w && !w.closed) w.close(); } catch (e) {} }
 document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-wat]"); if (b) waOpen(b.dataset.wat, b.dataset.wag); });
 function waHead(title, m){ var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : ""; return title + "\n" + name + (dept ? " – " + dept : ""); }
 function waText(kind, m, x){
@@ -1832,10 +1836,10 @@ function reports(){
 // HR / admin: the WhatsApp groups the buttons open
 function waGroupsCard(){
   var g = S.me.waGroups || {};
-  return '<div class="card" style="margin-top:1rem"><h2>WhatsApp groups</h2><p class="meta" style="margin-top:-.3rem">Paste each group’s invite link. The green WhatsApp buttons then open that group: login, logout, going out and leave go to the attendance group; POA and DPR go to the POA &amp; DPR group. The message is copied – they paste it and press send. Leave a box empty and WhatsApp asks them to pick a chat instead.</p>' +
-    '<ol class="steps"><li>In WhatsApp, open the group and tap its name at the top.</li><li>Tap <b>Invite via link</b> (you must be a group admin) → <b>Copy link</b>.</li><li>Paste it below and press Save.</li></ol>' +
-    '<label for="wga">Attendance group (e.g. 666.govianu) – login, logout, going out, leave</label><input id="wga" placeholder="https://chat.whatsapp.com/…" value="' + esc(g.attendance || "") + '">' +
-    '<label for="wgr">POA &amp; DPR group</label><input id="wgr" placeholder="https://chat.whatsapp.com/…" value="' + esc(g.reports || "") + '">' +
+  var nm = function(v){ return v && !/^https?:/i.test(v) ? v : ""; };
+  return '<div class="card" style="margin-top:1rem"><h2>WhatsApp groups</h2><p class="meta" style="margin-top:-.3rem">When someone logs in, logs out, sends the POA or DPR (or presses a green WhatsApp button), WhatsApp opens on their phone with the whole message already written – name, department, date, time and what they wrote. They tap the group and press Send. Type the group names exactly as they show in WhatsApp, so the buttons say where to send it.</p>' +
+    '<label for="wga">Attendance group – login, logout, going out, leave</label><input id="wga" placeholder="e.g. 666.govianu" value="' + esc(nm(g.attendance)) + '">' +
+    '<label for="wgr">POA &amp; DPR group</label><input id="wgr" placeholder="e.g. Govianu POA DPR" value="' + esc(nm(g.reports)) + '">' +
     '<p class="err" id="wge"></p><button class="btn" id="wgs" type="button">Save</button></div>';
 }
 function wireWaGroups(){

@@ -1581,13 +1581,15 @@ router.patch('/api/users/:id', mgr, h((req) => {
   return pub(u);
 }));
 router.post('/api/import', mgr, h(() => importFromSheet()));
-// The WhatsApp groups the buttons open: attendance (login, logout, going out, leave) and reports (POA, DPR).
-// A group's invite link (WhatsApp → group → Invite via link) opens that group on the phone.
+// The WhatsApp group names shown on the buttons: attendance (login, logout, going out, leave) and reports (POA, DPR).
+// WhatsApp opens with the message already written and the person picks that group – a website can't post into a group
+// by itself, and a group link opens the group with an empty message box.
 router.post('/api/settings/wa', mgr, h((req) => {
   const out = {};
   for (const k of ['attendance', 'reports']) {
-    const v = String(req.body[k] || '').trim();
-    if (v && !/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{10,}/.test(v)) throw err(400, 'Paste the group’s invite link – it starts with https://chat.whatsapp.com/ (WhatsApp → open the group → group name → Invite via link → Copy link)');
+    const v = String(req.body[k] || '').trim().replace(/\s+/g, ' ');
+    if (/^https?:\/\//i.test(v)) throw err(400, 'Type the group’s name as it shows in WhatsApp (for example 666.govianu), not a link');
+    if (v.length > 60) throw err(400, 'That group name is too long');
     if (v) out[k] = v;
   }
   db.settings.waGroups = out; save();
