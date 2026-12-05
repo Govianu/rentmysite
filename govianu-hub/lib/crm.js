@@ -1619,6 +1619,27 @@ router.patch('/api/users/:id', mgr, h((req) => {
   save();
   return pub(u);
 }));
+// Delete permanently: only someone already removed. Their account and everything recorded under them (attendance,
+// DPRs, POAs, leave, permissions, tasks, outings …) is erased and can't be brought back.
+router.delete('/api/users/:id', mgr, h((req) => {
+  const u = userById(req.params.id);
+  if (!u) throw err(404, 'Not found');
+  if (u === req.u) throw err(400, 'You can’t delete yourself');
+  if (u.active !== false) throw err(400, 'Remove them first – only removed employees can be deleted permanently');
+  if (u.role === 'admin' && req.u.role !== 'admin') throw err(403, 'Only an admin can delete an admin');
+  if (String(req.body?.confirm || '').trim().toLowerCase() !== String(u.name).trim().toLowerCase()) throw err(400, 'Type their name exactly to confirm');
+  let records = 0;
+  for (const [k, v] of Object.entries(db)) {
+    if (k === 'users' || !Array.isArray(v)) continue;
+    const keep = v.filter((x) => !(x && typeof x === 'object' && x.uid === u.id));
+    records += v.length - keep.length;
+    db[k] = keep;
+  }
+  db.users = db.users.filter((x) => x !== u);
+  save();
+  console.log(`[crm] ${req.u.name} permanently deleted employee ${u.id} (${records} records)`);
+  return { ok: true, records };
+}));
 router.post('/api/import', mgr, h(() => importFromSheet()));
 // The WhatsApp group names shown on the buttons: attendance (login, logout, going out, leave) and reports (POA, DPR).
 // WhatsApp opens with the message already written and the person picks that group – a website can't post into a group
