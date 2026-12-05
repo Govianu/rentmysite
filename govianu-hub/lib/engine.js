@@ -220,7 +220,11 @@ async function handleWhatsApp(ev) {
   const p = ev.payload || {};
   const conv = p.conversation || {};
   const phone = normPhone(ev.customer_identifier || `${conv.customer_country_code || ''}${conv.customer_contact || ''}`);
-  if (!db.settings.waPhoneNumberId && (p.phone_number_id || ev.system_identifier)) {
+  // which of our WhatsApp numbers this is about: the PMB number (PMB_WA_PHONE_NUMBER_ID) or the main one
+  const lineBrand = myop.brandOfWaId(p.phone_number_id || ev.system_identifier);
+  { const wid = String(p.phone_number_id || ev.system_identifier || ''); // each WhatsApp number id is logged once, to help set PMB_WA_PHONE_NUMBER_ID
+    if (wid && !(db.settings.waSeenIds ||= []).includes(wid)) { db.settings.waSeenIds.push(wid); console.log(`[myop] WhatsApp message on number id ${wid}${lineBrand ? ' (PartnerMyBusiness)' : db.settings.waPhoneNumberId && db.settings.waPhoneNumberId !== wid ? ' (not the main number – is this the PMB number?)' : ' (main number)'}`); } }
+  if (!lineBrand && !db.settings.waPhoneNumberId && (p.phone_number_id || ev.system_identifier)) {
     db.settings.waPhoneNumberId = String(p.phone_number_id || ev.system_identifier);
     console.log(`[myop] learned WhatsApp phone_number_id ${db.settings.waPhoneNumberId}`);
   }
@@ -233,7 +237,9 @@ async function handleWhatsApp(ev) {
       if (isStaff) return; // staff replying to an alert
       const text = textOf(p.data);
       const at = Date.parse(p.created || ev.timestamp) || now();
-      const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' });
+      const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' }, { brand: lineBrand || undefined });
+      // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
+      if (myop.pmbWaId()) lead.waVia = lineBrand || 'main';
       autoAssign(lead);
       lead.lastInboundAt = at;
       const pin = String(text).match(/https?:\/\/(?:maps\.google\.[a-z.]+\/\S*|(?:www\.)?google\.[a-z.]+\/maps\S*|maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+)/i);
@@ -266,7 +272,7 @@ async function handleWhatsApp(ev) {
       const emp = p.source === 'lc' ? byMyopUser(p.message_by) : null;
       if (p.source === 'lc' && !emp) trackUnmapped(p.message_by);
       const by = emp ? emp.id : p.source === 'cmp' ? 'myop-campaign' : p.source === 'lc' ? `myop:${p.message_by || '?'}` : 'api';
-      const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' });
+      const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' }, { brand: lineBrand || undefined });
       autoAssign(lead);
       const text = textOf(p.data);
       db.messages.push({ id: uid(), myopId: p.id, phone, brand: lead.brand, dir: 'out', by, via: 'myoperator', text, at: Date.parse(p.created || ev.timestamp) || now(), status: 'sent' });
@@ -538,13 +544,16 @@ function windowOpen(lead) {
   return lead?.waWindowUntil && lead.waWindowUntil > now();
 }
 
+// the number a lead is written to from: the one they last messaged, else their site's (PMB leads -> PMB number)
+const waBrandOf = (lead) => (lead.waVia ? (lead.waVia === 'pmb' ? 'pmb' : '') : lead.brand === 'pmb' ? 'pmb' : '');
 async function hubSend(user, phone, { text, template, templateBody, headerMediaUrl, by, shownText, buttons }) {
   const lead = db.leads[phone];
   if (!lead) throw new Error('Unknown lead');
+  const via = waBrandOf(lead);
   let r;
   let shown;
   if (template) {
-    r = await myop.sendTemplate(phone, template, { body: templateBody, headerMediaUrl });
+    r = await myop.sendTemplate(phone, template, { body: templateBody, headerMediaUrl, brand: via });
     shown = shownText || `[template] ${template}`;
   } else {
     if (!windowOpen(lead)) throw new Error('24-hour WhatsApp window is closed for this contact – send an approved template instead');
@@ -553,15 +562,15 @@ async function hubSend(user, phone, { text, template, templateBody, headerMediaU
       // tap-to-reply buttons; if WhatsApp refuses them, send the same words as text with the options written out
       shown = `${text}
 [buttons: ${opts.join(' | ')}]`;
-      r = await myop.sendButtons(phone, text, opts).catch((e) => {
+      r = await myop.sendButtons(phone, text, opts, via).catch((e) => {
         console.error('[buttons]', e.message);
         shown = `${text}
 
 Reply: ${opts.join(' / ')}`;
-        return myop.sendText(phone, shown);
+        return myop.sendText(phone, shown, via);
       });
     } else {
-      r = await myop.sendText(phone, text);
+      r = await myop.sendText(phone, text, via);
       shown = text;
     }
   }

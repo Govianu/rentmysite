@@ -271,7 +271,7 @@ r.patch('/api/leads/:phone', h((req) => {
 r.post('/api/leads/:phone/call', h(async (req) => {
   const lead = leadFor(req, req.params.phone);
   const { normPhone } = require('./lib/store');
-  const r2 = await myop.clickToCall({ customer: lead.phone, userId: req.user.myopUserId || '', agentPhone: normPhone(req.user.phone) || '', reference: `hub-${lead.phone}-${Date.now()}` });
+  const r2 = await myop.clickToCall({ customer: lead.phone, userId: req.user.myopUserId || '', agentPhone: normPhone(req.user.phone) || '', reference: `hub-${lead.phone}-${Date.now()}`, brand: lead.brand });
   logActivity(req.user.id, 'call_click', lead, `Started a call to ${lead.name || '+' + lead.phone} through MyOperator`);
   return { ok: true, dryRun: Boolean(r2.dryRun) };
 }));

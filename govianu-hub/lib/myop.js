@@ -11,14 +11,26 @@ function configured() {
   return Boolean(process.env.MYOP_API_KEY && process.env.MYOP_COMPANY_ID);
 }
 
-async function waRequest(method, pathname, body) {
+// PartnerMyBusiness can have its own WhatsApp number (PMB_WA_PHONE_NUMBER_ID). If that number is in a different
+// MyOperator account, PMB_MYOP_COMPANY_ID and PMB_MYOP_API_KEY are that account's; otherwise the main ones are used.
+const pmbWaId = () => String(process.env.PMB_WA_PHONE_NUMBER_ID || '').trim();
+const pmbOwnAccount = () => Boolean(process.env.PMB_MYOP_COMPANY_ID && process.env.PMB_MYOP_API_KEY);
+// which site a WhatsApp number (phone_number_id) belongs to: 'pmb' for the PMB number, '' for the main one
+const brandOfWaId = (id) => (id && pmbWaId() && String(id) === pmbWaId() ? 'pmb' : '');
+function account(brand) {
+  if (brand === 'pmb' && pmbOwnAccount()) return { company: process.env.PMB_MYOP_COMPANY_ID, key: process.env.PMB_MYOP_API_KEY };
+  return { company: process.env.MYOP_COMPANY_ID, key: process.env.MYOP_API_KEY };
+}
+
+async function waRequest(method, pathname, body, brand) {
+  const acct = account(brand);
   const res = await fetch(BASE + pathname, {
     method,
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${process.env.MYOP_API_KEY}`,
-      'X-MYOP-COMPANY-ID': process.env.MYOP_COMPANY_ID,
+      Authorization: `Bearer ${acct.key}`,
+      'X-MYOP-COMPANY-ID': acct.company,
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -41,58 +53,61 @@ function splitPhone(phone) {
   return { customer_country_code: phone.slice(0, phone.length - 10), customer_number: phone.slice(-10) };
 }
 
-function phoneNumberId() {
+function phoneNumberId(brand) {
+  if (brand === 'pmb' && pmbWaId()) return pmbWaId();
   const id = db.settings.waPhoneNumberId || process.env.MYOP_WA_PHONE_NUMBER_ID;
   if (!id) throw new Error('WhatsApp phone_number_id not known yet – it is learned from the first incoming WhatsApp webhook, or set it in Settings');
   return id;
 }
 
-// Returns { messageId, refId }
-async function send(phone, data) {
+// Returns { messageId, refId }. brand 'pmb' sends from the PartnerMyBusiness number when it is set up.
+async function send(phone, data, brand) {
   const refId = randomUUID();
   if (DRY_RUN) {
-    console.log(`[MYOP DRY RUN] → ${phone}: ${JSON.stringify(data).slice(0, 160)}`);
-    return { messageId: `dry-${refId}`, refId };
+    console.log(`[MYOP DRY RUN] → ${phone}${brand === 'pmb' && pmbWaId() ? ' (from PMB number)' : ''}: ${JSON.stringify(data).slice(0, 160)}`);
+    return { messageId: `dry-${refId}`, refId, from: phoneNumberIdSafe(brand) };
   }
   const r = await waRequest('POST', '/chat/messages', {
-    phone_number_id: phoneNumberId(),
+    phone_number_id: phoneNumberId(brand),
     ...splitPhone(phone),
     data,
     reply_to: null,
     myop_ref_id: refId,
     trail: { name: null },
-  });
+  }, brand);
   return { messageId: r.data?.message_id || null, refId };
 }
+function phoneNumberIdSafe(brand) { try { return phoneNumberId(brand); } catch { return ''; } }
 
-function sendText(phone, body) {
-  return send(phone, { type: 'text', context: { body, preview_url: false } });
+function sendText(phone, body, brand) {
+  return send(phone, { type: 'text', context: { body, preview_url: false } }, brand);
 }
 
 // Tap-to-reply buttons (WhatsApp interactive "button" message, MyOperator Postman: "Interactive button type").
 // Up to 3 buttons, titles up to 20 characters. Only inside the 24-hour window.
-function sendButtons(phone, body, titles) {
+function sendButtons(phone, body, titles, brand) {
   const buttons = titles.slice(0, 3).map((t, i) => ({ type: 'reply', reply: { id: 'btn-' + (i + 1), title: String(t).slice(0, 20) } }));
-  return send(phone, { type: 'interactive', context: { interactive_type: 'button', body: { text: String(body).slice(0, 1024) }, action: { buttons } } });
+  return send(phone, { type: 'interactive', context: { interactive_type: 'button', body: { text: String(body).slice(0, 1024) }, action: { buttons } } }, brand);
 }
 
-function sendTemplate(phone, templateName, { language = 'en', body, headerMediaUrl } = {}) {
+function sendTemplate(phone, templateName, { language = 'en', body, headerMediaUrl, brand } = {}) {
   const context = { template_name: templateName, language };
   if (headerMediaUrl) context.header = { media_url: headerMediaUrl };
   if (body && Object.keys(body).length) context.body = body;
-  return send(phone, { type: 'template', language, context });
+  return send(phone, { type: 'template', language, context }, brand);
 }
 
-function sendMedia(phone, kind, link, caption) {
+function sendMedia(phone, kind, link, caption, brand) {
   const filename = link.split('/').pop().split('?')[0] || 'file';
   const mime = { video: 'video/mp4', image: 'image/jpeg', document: 'application/pdf' }[kind];
-  return send(phone, { type: kind, context: { link, filename, caption, mime_type: mime } });
+  return send(phone, { type: kind, context: { link, filename, caption, mime_type: mime } }, brand);
 }
 
-async function listTemplates() {
+// brand 'pmb' lists the PMB account's templates when PMB is in its own MyOperator account
+async function listTemplates(brand) {
   const out = [];
   for (let offset = 0; offset < 500; offset += 20) {
-    const r = await waRequest('GET', `/chat/templates?limit=20&offset=${offset}`);
+    const r = await waRequest('GET', `/chat/templates?limit=20&offset=${offset}`, undefined, brand);
     const rows = r.data?.results || [];
     out.push(...rows);
     if (rows.length < 20) break; // keep paging: new templates are usually at the end
@@ -220,7 +235,7 @@ function obdConfigured() {
 }
 
 // OBD API, type 1: user dialer (agent's MyOperator user id) or anonymous dialer (agent's phone number)
-async function clickToCall({ customer, userId, agentPhone, reference }) {
+async function clickToCall({ customer, userId, agentPhone, reference, brand }) {
   if (!obdConfigured()) throw new Error('Click-to-call is not set up: add MYOP_OBD_API_KEY, MYOP_OBD_SECRET and MYOP_PUBLIC_IVR_ID to the Hub .env');
   if (!userId && !agentPhone) throw new Error('Your MyOperator user is not linked and no phone is saved on your profile');
   const body = {
@@ -235,7 +250,8 @@ async function clickToCall({ customer, userId, agentPhone, reference }) {
   };
   if (userId) body.user_id = userId;
   else body.number_2 = '+' + agentPhone;
-  if (process.env.MYOP_CALLER_ID) body.caller_id = process.env.MYOP_CALLER_ID;
+  const callerId = brand === 'pmb' && process.env.PMB_CALLER_ID ? process.env.PMB_CALLER_ID : process.env.MYOP_CALLER_ID;
+  if (callerId) body.caller_id = callerId;
   if (DRY_RUN) {
     console.log('[MYOP DRY RUN] click-to-call', JSON.stringify({ ...body, secret_token: '***' }));
     return { status: 'success', dryRun: true };
@@ -250,4 +266,4 @@ async function clickToCall({ customer, userId, agentPhone, reference }) {
   return json;
 }
 
-module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN };
+module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN , brandOfWaId, pmbWaId, pmbOwnAccount };
