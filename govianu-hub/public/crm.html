@@ -1012,12 +1012,12 @@ function waText(kind, m, x){
   var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : "";
   var deptOf = function(k){ var d = (m.departments || []).filter(function(y){ return y.key === k; })[0]; return d ? d.name : dept; };
   var date = String(m.today).split("-").reverse().join("-");
-  if (kind === "goout") return waHead("*Going out* 🚶", m) + "\n" + date + " · " + time(x.out) + "\n" + x.reason + (x.note ? " – " + x.note : "");
-  if (kind === "back") return waHead("*Back in the office* ↩️", m) + "\n" + date + " · " + time(x.back) + " (out since " + time(x.out) + ", " + x.reason + ")";
-  if (kind === "leave") return waHead("*Leave request* 📝", m) + "\n" + (x.type === "leave" ? "Leave" : x.type.charAt(0).toUpperCase() + x.type.slice(1) + " leave") + ": " + dmy(x.from) + (x.to !== x.from ? " to " + dmy(x.to) : "") + "\nReason: " + x.reason + "\nStatus: " + x.status;
-  if (kind === "perm") return waHead("*Permission request* 🕘", m) + "\n" + (x.kind === "late" ? "Coming late" : x.kind === "early" ? "Leaving early" : "Coming late and leaving early") + " on " + dmy(x.date) + "\nReason: " + x.reason + "\nStatus: " + x.status;
-  if (kind === "in") return "*Logged in* ✅\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.in) + (x.late ? " (late)" : "");
-  if (kind === "out") return "*Logged out* 🏁\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.out) + " (logged in " + time(x.in) + ")";
+  if (kind === "goout") return waHead("*Going out*", m) + "\n" + date + " · " + time(x.out) + "\n" + x.reason + (x.note ? " – " + x.note : "");
+  if (kind === "back") return waHead("*Back in the office*", m) + "\n" + date + " · " + time(x.back) + " (out since " + time(x.out) + ", " + x.reason + ")";
+  if (kind === "leave") return waHead("*Leave request*", m) + "\n" + (x.type === "leave" ? "Leave" : x.type.charAt(0).toUpperCase() + x.type.slice(1) + " leave") + ": " + dmy(x.from) + (x.to !== x.from ? " to " + dmy(x.to) : "") + "\nReason: " + x.reason + "\nStatus: " + x.status;
+  if (kind === "perm") return waHead("*Permission request*", m) + "\n" + (x.kind === "late" ? "Coming late" : x.kind === "early" ? "Leaving early" : "Coming late and leaving early") + " on " + dmy(x.date) + "\nReason: " + x.reason + "\nStatus: " + x.status;
+  if (kind === "in") return "*Logged in*\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.in) + (x.late ? " (late)" : "");
+  if (kind === "out") return "*Logged out*\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.out) + " (logged in " + time(x.in) + ")";
   var head = "*" + [kind === "poa" ? "POA" : "DPR", name, date, deptOf(x.dept)].filter(Boolean).join(" – ") + "*\n\n";
   if (kind === "poa") return head + x.items.map(function(t, i){ return (i + 1) + ". " + t; }).join("\n");
   return head + (x.summary || "") + ((x.items || []).length ? "\n\n*Project updates*\n" + x.items.map(function(i){ return "• " + i.text; }).join("\n") : "");
