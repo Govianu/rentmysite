@@ -238,6 +238,8 @@ async function handleWhatsApp(ev) {
       const text = textOf(p.data);
       const at = Date.parse(p.created || ev.timestamp) || now();
       const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' }, { brand: lineBrand || undefined });
+      // someone who writes to the PMB number is a PMB lead (unless the team fixed the site by hand)
+      if (lineBrand && lead.brand !== lineBrand && !lead.brandLocked) lead.brand = lineBrand;
       // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
       if (myop.pmbWaId()) lead.waVia = lineBrand || 'main';
       autoAssign(lead);
