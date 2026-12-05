@@ -572,7 +572,7 @@ function comeBack(o, after){ if (!o) return; api("/outings/" + o.id + "/back", {
 function outCard(m){
   var att = m.attendance, outs = m.outings || [], on = outNow(m);
   if (!att || !att.in || (att.out && !outs.length)) return "";
-  var list = outs.length ? '<div class="outs">' + outs.map(function(o){ return '<div><span class="meta">' + time(o.out) + " – " + (o.back ? time(o.back) : "now") + "</span> <b>" + esc(o.reason) + "</b>" + (o.note ? " · " + esc(o.note) : "") + (o.back ? ' <span class="meta">(' + mins(Math.round((o.back - o.out) / 1000)) + ")</span>" : "") + "</div>"; }).join("") + "</div>" : "";
+  var list = outs.length ? '<div class="outs">' + outs.map(function(o){ return '<div><span class="meta">' + time(o.out) + " – " + (o.back ? time(o.back) : "now") + "</span> <b>" + esc(o.reason) + "</b>" + (o.note ? " · " + esc(o.note) : "") + (o.back ? ' <span class="meta">(' + mins(Math.round((o.back - o.out) / 1000)) + ")</span>" : "") + " " + waLink(waText(o.back ? "back" : "goout", m, o), "att", o.back ? "Share “back”" : "Share") + "</div>"; }).join("") + "</div>" : "";
   if (att.out) return '<section class="card" style="margin-top:1rem"><h2>Out of the office today</h2>' + list + "</section>";
   return '<section class="card" style="margin-top:1rem"><h2>Going out?</h2>' +
     (on ? '<div class="banner" style="margin:0 0 .6rem"><span><b>You’re out</b> – ' + esc(on.reason) + (on.note ? ": " + esc(on.note) : "") + " since " + time(on.out) + '. Press the button when you’re back.</span><button class="btn sm" id="oback">I’m back</button></div>'
@@ -923,7 +923,7 @@ function todayDraw(){
     chips.push('<span class="chip ' + (poa ? "green" : "") + '">' + (poa ? "POA sent ✓" : "POA not sent yet") + "</span>");
     if (open.length) chips.push('<span class="chip">' + plural(open.length, "task") + " from HR to do</span>");
     var canDay = m.me.role !== "admin" && m.workingDay && !m.onLeave;
-    var act = !canDay ? "" : !att || !att.in ? '<div class="actcol"><button class="btn big" id="cin">Log in for the day</button><span class="wahint">' + WA_ICON + "WhatsApp share appears after you log in</span></div>" : !att.out ? '<div class="actcol"><button class="btn big ghost" id="endday">Log out for the day</button>' + waLink(waText("in", m, att), "Share login on WhatsApp") + "</div>" : '<div class="actcol"><span class="chip green">Day complete</span>' + waLink(waText("out", m, att), "Share logout on WhatsApp") + "</div>";
+    var act = !canDay ? "" : !att || !att.in ? '<div class="actcol"><button class="btn big" id="cin">Log in for the day</button><span class="wahint">' + WA_ICON + "WhatsApp share appears after you log in</span></div>" : !att.out ? '<div class="actcol"><button class="btn big ghost" id="endday">Log out for the day</button>' + waLink(waText("in", m, att), "att", waGroup("att") ? "Send login to attendance group" : "Share login on WhatsApp") + "</div>" : '<div class="actcol"><span class="chip green">Day complete</span>' + waLink(waText("out", m, att), "att", waGroup("att") ? "Send logout to attendance group" : "Share logout on WhatsApp") + "</div>";
     var warn = "";
     if (canDay && (!att || !att.in)) warn = '<div class="banner"><span>Press <b>Log in for the day</b> when you start work. Office starts at ' + esc(o.startTime || "9:00 AM") + " – logging in by " + esc(o.inTime || "9:15 AM") + " is on time.</span></div>";
     else if (att && att.late && !att.lateOk && !att.latePending) warn = '<div class="banner red"><span>You are late today. HR has been told. If there was a reason, let HR know.</span><button class="btn sm" data-go-leave>Ask permission</button></div>';
@@ -935,13 +935,13 @@ function todayDraw(){
       '<div class="grid g2">' +
       '<div class="card"><h2>Today’s plan (POA)</h2><p class="meta" style="margin-top:-.3rem">What will you do today? Write one per line and press Send – it is emailed like your DPR. Then share it on WhatsApp if your group wants it.</p>' +
         '<label for="tt">Today I will</label><textarea id="tt" rows="5" placeholder="Call the Parkview owner&#10;Send the JV papers to Legal&#10;Site visit at Kengeri">' + esc(poaText) + "</textarea>" +
-        '<div style="margin-top:.7rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="stt" type="button">' + (poa ? "Send updated POA" : "Send POA") + "</button>" + waBtn("wapoa") + (poa && poa.mailedAt ? '<span class="pill ok">Sent at ' + time(poa.mailedAt) + "</span>" : "") + "</div>" +
+        '<div style="margin-top:.7rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="stt" type="button">' + (poa ? "Send updated POA" : "Send POA") + "</button>" + waBtn("wapoa", "rep") + (poa && poa.mailedAt ? '<span class="pill ok">Sent at ' + time(poa.mailedAt) + "</span>" : "") + "</div>" +
         mailNote(m, o, "POA") +
         (open.length || doneToday.length ? '<h3 style="font-size:.95rem;margin:1.1rem 0 .3rem">Tasks given to you</h3>' + open.concat(doneToday).map(taskRow).join("") : "") + "</div>" +
       '<div class="card"><h2>Today’s report (DPR)</h2><p class="meta" style="margin-top:-.3rem">Tell us how the day went – a few lines is enough. You can send it any time until midnight.</p>' +
         '<label for="ds">What did you do today?</label><textarea id="ds" placeholder="Calls made, visits, documents, follow-ups…">' + esc(dpr ? dpr.summary : "") + "</textarea>" +
         '<div id="items"></div><button class="btn ghost sm" id="addi" type="button" style="margin-top:.5rem">+ Add an update for a project</button>' +
-        '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "Send updated DPR" : "Send DPR") + "</button> " + waBtn("wadpr") + (dpr ? '<span class="pill ok">Sent at ' + time(dpr.at) + "</span>" : "") + "</div>" +
+        '<div style="margin-top:.9rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap"><button class="btn" id="sdpr">' + (dpr ? "Send updated DPR" : "Send DPR") + "</button> " + waBtn("wadpr", "rep") + (dpr ? '<span class="pill ok">Sent at ' + time(dpr.at) + "</span>" : "") + "</div>" +
         mailNote(m, o, "DPR") +
         "</div></div>";
     var items = (dpr && dpr.items) || [];
@@ -953,12 +953,12 @@ function todayDraw(){
     document.getElementById("wapoa").onclick = function(){
       var it = document.getElementById("tt").value.split("\n").map(function(x){ return x.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, "").trim(); }).filter(Boolean);
       if (!it.length) { toast("Write your plan first, then share it on WhatsApp"); return; }
-      waOpen(waText("poa", m, {items: it, dept: myDept}));
+      waOpen(waText("poa", m, {items: it, dept: myDept}), "rep");
     };
     document.getElementById("wadpr").onclick = function(){
       var sum = document.getElementById("ds").value.trim(), its = items.filter(function(i){ return String(i.text || "").trim(); });
       if (!sum && !its.length) { toast("Write your DPR first, then share it on WhatsApp"); return; }
-      waOpen(waText("dpr", m, {summary: sum, items: its, dept: myDept}));
+      waOpen(waText("dpr", m, {summary: sum, items: its, dept: myDept}), "rep");
     };
     var ci = document.getElementById("cin"), ed = document.getElementById("endday");
     if (ci) ci.onclick = function(){ dayIn(today); };
@@ -985,13 +985,33 @@ function mailNote(m, o, kind){
 }
 // WhatsApp: opens WhatsApp on their phone (or WhatsApp Web) with the message written – they pick the group and press send
 var WA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.2-1.2-.2-.2-.4-.3z"/></svg>';
-function waBtn(id){ return '<button class="btn sm wa" id="' + id + '" type="button">' + WA_ICON + "Send on WhatsApp</button>"; }
-function waOpen(text){ window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener"); }
-function waLink(text, label){ return '<a class="btn sm wa" href="https://wa.me/?text=' + encodeURIComponent(text) + '" target="_blank" rel="noopener">' + WA_ICON + esc(label || "Send on WhatsApp") + "</a>"; }
+// grp: "att" = attendance group (login, logout, going out, leave), "rep" = POA & DPR group – links set by HR under Employees
+function waGroup(grp){ var g = S.me.waGroups || {}; return grp === "att" ? g.attendance : g.reports; }
+function waLabel(grp, label){ return label || (waGroup(grp) ? (grp === "att" ? "Send to attendance group" : "Send to POA & DPR group") : "Send on WhatsApp"); }
+function waBtn(id, grp){ return '<button class="btn sm wa" id="' + id + '" type="button">' + WA_ICON + esc(waLabel(grp)) + "</button>"; }
+function waLink(text, grp, label){ return '<button class="btn sm wa" type="button" data-wag="' + grp + '" data-wat="' + esc(text) + '">' + WA_ICON + esc(waLabel(grp, label)) + "</button>"; }
+function copyText(t){
+  var ta = document.createElement("textarea"); ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:-1000px;opacity:0";
+  document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e) {} ta.remove();
+  try { navigator.clipboard.writeText(t).catch(function(){}); } catch (e) {}
+}
+function waOpen(text, grp){
+  var link = waGroup(grp);
+  if (!link) { window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener"); return; }
+  // WhatsApp can open a group but can't fill in its message box, so the message is copied for them to paste
+  copyText(text); window.open(link, "_blank", "noopener");
+  toast("Message copied – in the group, press and hold the message box, tap Paste, then Send");
+}
+document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-wat]"); if (b) waOpen(b.dataset.wat, b.dataset.wag); });
+function waHead(title, m){ var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : ""; return title + "\n" + name + (dept ? " – " + dept : ""); }
 function waText(kind, m, x){
   var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : "";
   var deptOf = function(k){ var d = (m.departments || []).filter(function(y){ return y.key === k; })[0]; return d ? d.name : dept; };
   var date = String(m.today).split("-").reverse().join("-");
+  if (kind === "goout") return waHead("*Going out* 🚶", m) + "\n" + date + " · " + time(x.out) + "\n" + x.reason + (x.note ? " – " + x.note : "");
+  if (kind === "back") return waHead("*Back in the office* ↩️", m) + "\n" + date + " · " + time(x.back) + " (out since " + time(x.out) + ", " + x.reason + ")";
+  if (kind === "leave") return waHead("*Leave request* 📝", m) + "\n" + (x.type === "leave" ? "Leave" : x.type.charAt(0).toUpperCase() + x.type.slice(1) + " leave") + ": " + dmy(x.from) + (x.to !== x.from ? " to " + dmy(x.to) : "") + "\nReason: " + x.reason + "\nStatus: " + x.status;
+  if (kind === "perm") return waHead("*Permission request* 🕘", m) + "\n" + (x.kind === "late" ? "Coming late" : x.kind === "early" ? "Leaving early" : "Coming late and leaving early") + " on " + dmy(x.date) + "\nReason: " + x.reason + "\nStatus: " + x.status;
   if (kind === "in") return "*Logged in* ✅\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.in) + (x.late ? " (late)" : "");
   if (kind === "out") return "*Logged out* 🏁\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.out) + " (logged in " + time(x.in) + ")";
   var head = "*" + [kind === "poa" ? "POA" : "DPR", name, date, deptOf(x.dept)].filter(Boolean).join(" – ") + "*\n\n";
@@ -1598,11 +1618,11 @@ function leave(){
       '<div class="card"><h2>Claim comp-off</h2><p class="meta">Worked on a holiday or a Sunday? Claim it here. 8+ hours = 1 day, 4+ hours = half a day, after HR approves.</p><form id="cf"><div class="row"><div><label for="cd">Date worked</label><input id="cd" type="date" required></div><div><label for="ch">Hours</label><input id="ch" type="number" min="1" max="16" step="0.5" required></div></div>' +
         '<label for="cr">What you worked on</label><textarea id="cr" required></textarea><button class="btn" style="margin-top:.6rem">Claim</button></form></div></div>' +
       '<div class="card" style="margin-top:1rem"><h2>Ask permission to come late or leave early</h2><p class="meta" style="margin-top:-.3rem">Office hours are ' + esc((S.me.office || {}).startTime || "9:00 AM") + " – " + esc((S.me.office || {}).outTime || "6:00 PM") + ", log in by " + esc((S.me.office || {}).inTime || "9:15 AM") + '. With HR’s OK it is not marked red and HR is not alerted. Ask before, or the same day.</p><form id="pmf" class="row"><div style="flex:0 0 170px"><label for="pmd">Day</label><input id="pmd" type="date" required value="' + S.me.today + '"></div><div style="flex:0 0 200px"><label for="pmk">For</label><select id="pmk"><option value="late">Coming late</option><option value="early">Leaving early</option><option value="both">Both</option></select></div><div style="flex:2 1 260px"><label for="pmr">Reason</label><input id="pmr" required placeholder="e.g. Bank visit for the Parkview loan"></div><div style="flex:0"><button class="btn">Ask HR</button></div></form></div>' +
-      '<div class="card" style="margin-top:1rem"><h2>My requests</h2><div class="tw"><table><thead><tr><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th></tr></thead><tbody>' +
-        ((d.permissions || []).map(function(p){ return "<tr><td>Permission – " + (p.kind === "late" ? "coming late" : p.kind === "early" ? "leaving early" : "late and early") + "</td><td>" + dmy(p.date) + "</td><td>" + esc(p.reason) + "</td><td>" + st(p.status) + (p.decidedBy ? ' <span class="meta">by ' + esc(p.decidedBy) + "</span>" : "") + "</td></tr>"; }).join("") + d.leaves.map(function(l){ return "<tr><td>" + (l.type === "leave" ? "Leave" : esc(l.type) + " leave") + (l.source === "hr" ? " (marked by HR)" : "") + "</td><td>" + dmy(l.from) + (l.to !== l.from ? " – " + dmy(l.to) : "") + "</td><td>" + esc(l.reason) + "</td><td>" + st(l.status) + (l.decidedBy ? ' <span class="meta">by ' + esc(l.decidedBy) + "</span>" : "") + "</td></tr>"; }).concat(d.compoffs.map(function(c){ return "<tr><td>Comp-off claim (" + c.days + " day)</td><td>" + dmy(c.date) + " · " + c.hours + " h</td><td>" + esc(c.reason) + "</td><td>" + st(c.status) + "</td></tr>"; })).join("") || '<tr><td colspan=4 class="empty">Nothing yet</td></tr>') + "</tbody></table></div></div>";
+      '<div class="card" style="margin-top:1rem"><h2>My requests</h2><div class="tw"><table><thead><tr><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>' +
+        ((d.permissions || []).map(function(p){ return "<tr><td>Permission – " + (p.kind === "late" ? "coming late" : p.kind === "early" ? "leaving early" : "late and early") + "</td><td>" + dmy(p.date) + "</td><td>" + esc(p.reason) + "</td><td>" + st(p.status) + (p.decidedBy ? ' <span class="meta">by ' + esc(p.decidedBy) + "</span>" : "") + "</td><td>" + waLink(waText("perm", S.me, p), "att", "Share") + "</td></tr>"; }).join("") + d.leaves.map(function(l){ return "<tr><td>" + (l.type === "leave" ? "Leave" : esc(l.type) + " leave") + (l.source === "hr" ? " (marked by HR)" : "") + "</td><td>" + dmy(l.from) + (l.to !== l.from ? " – " + dmy(l.to) : "") + "</td><td>" + esc(l.reason) + "</td><td>" + st(l.status) + (l.decidedBy ? ' <span class="meta">by ' + esc(l.decidedBy) + "</span>" : "") + "</td><td>" + (l.source === "hr" ? "" : waLink(waText("leave", S.me, l), "att", "Share")) + "</td></tr>"; }).concat(d.compoffs.map(function(c){ return "<tr><td>Comp-off claim (" + c.days + " day)</td><td>" + dmy(c.date) + " · " + c.hours + " h</td><td>" + esc(c.reason) + "</td><td>" + st(c.status) + "</td><td></td></tr>"; })).join("") || '<tr><td colspan=5 class="empty">Nothing yet</td></tr>') + "</tbody></table></div></div>";
     if (S.permKind) { document.getElementById("pmk").value = S.permKind; S.permKind = ""; document.getElementById("pmr").focus(); }
-    document.getElementById("pmf").onsubmit = function(e){ e.preventDefault(); api("/permissions", {method: "POST", body: {date: pmd.value, kind: pmk.value, reason: pmr.value}}).then(function(){ toast("Sent to HR"); leave(); }).catch(fail); };
-    document.getElementById("lf").onsubmit = function(e){ e.preventDefault(); api("/leaves", {method: "POST", body: {from: lf1.value, to: lf2.value, type: lt.value, reason: lr.value}}).then(function(){ toast("Sent to HR"); leave(); }).catch(fail); };
+    document.getElementById("pmf").onsubmit = function(e){ e.preventDefault(); api("/permissions", {method: "POST", body: {date: pmd.value, kind: pmk.value, reason: pmr.value}}).then(function(){ toast("Sent to HR – share it on WhatsApp from My requests below"); leave(); }).catch(fail); };
+    document.getElementById("lf").onsubmit = function(e){ e.preventDefault(); api("/leaves", {method: "POST", body: {from: lf1.value, to: lf2.value, type: lt.value, reason: lr.value}}).then(function(){ toast("Sent to HR – share it on WhatsApp from My requests below"); leave(); }).catch(fail); };
     document.getElementById("cf").onsubmit = function(e){ e.preventDefault(); api("/compoffs", {method: "POST", body: {date: cd.value, hours: ch.value, reason: cr.value}}).then(function(){ toast("Comp-off claimed"); leave(); }).catch(fail); };
   }).catch(fail);
 }
@@ -1743,12 +1763,15 @@ function feedRender(){
 function personOpen(id){
   api("/hr/person/" + id).then(function(p){
     var u = p.user, s = p.stats, dlg = document.getElementById("hd");
+    if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "hd"; dlg.className = "pd"; dlg.setAttribute("aria-label", "Person"); V().appendChild(dlg); }
     var cal = p.days.map(function(x){ var cls = x.leave ? "l" : x.in ? (x.red ? "p r" : "p") : x.off ? "w" : "a"; return '<div class="dd ' + cls + '" title="' + dmy(x.date) + (x.in ? " · " + time(x.in) + "–" + time(x.out) : x.leave ? " · leave" : "") + (x.dpr ? " · DPR" : "") + '"><span>' + new Date(x.date + "T00:00:00").getDate() + "</span>" + (x.dpr ? "<i>✓</i>" : "") + "</div>"; }).join("");
     dlg.innerHTML = '<div class="pd-head"><div style="display:flex;gap:.7rem;align-items:center"><span class="av big">' + initials(u.name) + "</span><div><h2 style=\"margin:0\">" + esc(u.name) + '</h2><span class="meta">' + esc(p.departments.join(", ") || "—") + " · " + esc(u.role) + " · " + esc(u.email) + (u.phone ? " · " + esc(u.phone) : "") + '</span></div></div><button class="btn ghost sm" id="hdx" aria-label="Close">✕</button></div>' +
+      (u.active ? "" : '<div class="banner" style="margin:.4rem 0 .8rem"><span><b>Removed</b>' + (u.removedAt ? " on " + dmy(dayOfMs(u.removedAt)) + (u.removedBy ? " by " + esc(u.removedBy) : "") : "") + " – nothing new is tracked. Their history is below; the last 14 / 30 days end on the day they were removed.</span></div>") +
       '<div class="mystats"><div><span class="meta">Days in (30 d)</span><b>' + s.daysPresent + '</b></div><div><span class="meta">DPRs (30 d)</span><b>' + s.dprs + '</b></div><div><span class="meta">Tasks done</span><b>' + s.done + '</b></div><div><span class="meta">On time</span><b>' + s.onTime + '</b></div><div><span class="meta">Rating</span><b>' + (s.rating || "—") + '</b></div><div><span class="meta">Comp-off</span><b>' + p.compoff + "</b></div></div>" +
       '<h3>Last 14 days</h3><div class="d14">' + cal + '</div><p class="meta" style="margin:.3rem 0 0"><i class="key p"></i>present <i class="key l"></i>leave <i class="key a"></i>absent · ✓ DPR sent</p>' +
       "<h3>Projects</h3>" + (p.projects.length ? '<div class="plist">' + p.projects.map(function(x){ return '<div><b>' + esc(tidy(x.name)) + '</b> <span class="pill ' + (x.status === "ongoing" ? "ok" : x.status === "completed" ? "done" : "") + '">' + esc(ST_LABEL[x.status] || x.status) + '</span><div class="meta">' + esc(x.dept) + (x.handled ? " · handles it" : "") + (x.updates ? " · " + x.updates + " update" + (x.updates > 1 ? "s" : "") : "") + (x.last ? " · last " + shortDate(x.last.date) + ": " + esc(x.last.text) : "") + "</div></div>"; }).join("") + "</div>" : '<p class="meta">No projects linked yet. Sales projects come from “Employee: Handled” in the sheet; others appear when they add project updates in their DPR.</p>') +
       "<h3>Tasks</h3>" + (p.tasks.length ? p.tasks.slice(0, 12).map(function(t){ return '<div class="fi"><span class="ai ' + (t.doneAt ? "t-task" : t.overdue ? "t-late" : "t-open") + '"></span><div><div class="fh"><b>' + esc(t.title) + "</b> " + (t.doneAt ? stars(t.rating) : t.overdue ? '<span class="pill bad">overdue</span>' : '<span class="pill">open</span>') + '</div><div class="meta">' + (t.project ? esc(t.project) + " · " : "") + (t.doneAt ? "done " + when(t.doneAt) : "due " + when(t.dueAt)) + " · by " + esc(t.by || "") + "</div></div></div>"; }).join("") : '<p class="meta">No tasks yet.</p>') +
+      ((p.poas || []).length ? "<h3>Recent POAs</h3>" + p.poas.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + '</span><ol style="margin:.3rem 0 0 1.1rem;padding:0">' + r.items.map(function(i){ return "<li>" + esc(i) + "</li>"; }).join("") + "</ol></div>"; }).join("") : "") +
       "<h3>Recent DPRs</h3>" + (p.dprs.length ? p.dprs.map(function(r){ return '<div class="upd dpr"><span class="meta">' + dmy(r.date) + " · " + esc(r.dept) + "</span><br>" + esc(r.summary) + (r.items.length ? '<ul style="margin:.3rem 0">' + r.items.map(function(i){ return "<li>" + esc(i.text) + "</li>"; }).join("") + "</ul>" : "") + "</div>"; }).join("") : '<p class="meta">No DPRs yet.</p>');
     document.getElementById("hdx").onclick = function(){ dlg.close(); };
     dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
@@ -1806,18 +1829,40 @@ function reports(){
     wireTasks(reports);
   }).catch(fail);
 }
+// HR / admin: the WhatsApp groups the buttons open
+function waGroupsCard(){
+  var g = S.me.waGroups || {};
+  return '<div class="card" style="margin-top:1rem"><h2>WhatsApp groups</h2><p class="meta" style="margin-top:-.3rem">Paste each group’s invite link. The green WhatsApp buttons then open that group: login, logout, going out and leave go to the attendance group; POA and DPR go to the POA &amp; DPR group. The message is copied – they paste it and press send. Leave a box empty and WhatsApp asks them to pick a chat instead.</p>' +
+    '<ol class="steps"><li>In WhatsApp, open the group and tap its name at the top.</li><li>Tap <b>Invite via link</b> (you must be a group admin) → <b>Copy link</b>.</li><li>Paste it below and press Save.</li></ol>' +
+    '<label for="wga">Attendance group (e.g. 666.govianu) – login, logout, going out, leave</label><input id="wga" placeholder="https://chat.whatsapp.com/…" value="' + esc(g.attendance || "") + '">' +
+    '<label for="wgr">POA &amp; DPR group</label><input id="wgr" placeholder="https://chat.whatsapp.com/…" value="' + esc(g.reports || "") + '">' +
+    '<p class="err" id="wge"></p><button class="btn" id="wgs" type="button">Save</button></div>';
+}
+function wireWaGroups(){
+  var b = document.getElementById("wgs"); if (!b) return;
+  b.onclick = function(){ document.getElementById("wge").textContent = "";
+    api("/settings/wa", {method: "POST", body: {attendance: document.getElementById("wga").value, reports: document.getElementById("wgr").value}}).then(function(g){ S.me.waGroups = g; toast("WhatsApp groups saved"); }).catch(function(e){ document.getElementById("wge").textContent = e.message; }); };
+}
 function people(){
   api("/users").then(function(d){
     var m = S.me;
     var dn = function(keys){ return keys.map(function(k){ var x = m.departments.find(function(y){ return y.key === k; }); return x ? x.name : k; }).join(", "); };
+    var act = d.users.filter(function(u){ return u.active; }), gone = d.users.filter(function(u){ return !u.active; }).sort(function(a, b){ return (b.removedAt || 0) - (a.removedAt || 0); });
     V().innerHTML = '<div class="card"><h2>Add an employee</h2><p class="meta">Give them their email and the first password; they can change it after logging in.</p><form id="uf"><div class="row"><div><label for="un">Name</label><input id="un" required></div><div><label for="ue">Email</label><input id="ue" type="email" required></div><div><label for="uph">Phone</label><input id="uph"></div><div><label for="ur">Role</label><select id="ur"><option value="employee">Employee</option><option value="hr">HR</option>' + (m.me.role === "admin" ? '<option value="admin">Admin</option>' : "") + '</select></div><div><label for="up">First password</label><input id="up" required minlength="6"></div></div><label>Departments</label>' + deptChecks([], "nd") + '<button class="btn" style="margin-top:.6rem">Add employee</button></form></div>' +
-      '<div class="card" style="margin-top:1rem"><h2>Employees (' + d.users.length + ')</h2><div class="tw"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Departments</th><th>Last login</th><th></th></tr></thead><tbody>' +
-      d.users.map(function(u){ return "<tr" + (u.active ? "" : ' style="opacity:.5"') + "><td><b>" + esc(u.name) + '</b><div class="meta">' + esc(u.phone) + "</div></td><td>" + esc(u.email) + "</td><td>" + esc(u.role) + "</td><td>" + esc(dn(u.departments)) + (u.sheetName ? '<div class="meta">In sheet: ' + esc(u.sheetName) + "</div>" : "") + '</td><td class="meta">' + when(u.lastLoginAt) + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + u.id + '">Edit</button> <button class="btn ghost sm" data-rp="' + u.id + '">Reset password</button> <button class="btn ghost sm" data-ac="' + u.id + '" data-on="' + !u.active + '">' + (u.active ? "Deactivate" : "Activate") + "</button></td></tr>"; }).join("") + "</tbody></table></div></div><div id='edbox'></div>";
+      '<div class="card" style="margin-top:1rem"><h2>Employees (' + act.length + ')</h2><div class="tw"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Departments</th><th>Last login</th><th></th></tr></thead><tbody>' +
+      act.map(function(u){ return "<tr><td><b>" + esc(u.name) + '</b><div class="meta">' + esc(u.phone) + "</div></td><td>" + esc(u.email) + "</td><td>" + esc(u.role) + "</td><td>" + esc(dn(u.departments)) + (u.sheetName ? '<div class="meta">In sheet: ' + esc(u.sheetName) + "</div>" : "") + '</td><td class="meta">' + when(u.lastLoginAt) + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + u.id + '">Edit</button> <button class="btn ghost sm" data-rp="' + u.id + '">Reset password</button> ' + (u.id === m.me.id ? "" : '<button class="btn ghost sm" data-rm="' + u.id + '" style="color:var(--bad)">Remove</button>') + "</td></tr>"; }).join("") + "</tbody></table></div></div><div id='edbox'></div>" +
+      (gone.length ? '<div class="card" style="margin-top:1rem"><h2>Removed employees (' + gone.length + ')</h2><p class="meta" style="margin-top:-.3rem">They can’t sign in and nothing new is tracked. Everything they did – attendance, DPRs, POAs, leave, calls, project updates – stays under their name. Open their history any time.</p><div class="tw"><table><thead><tr><th>Name</th><th>Departments</th><th>Removed</th><th></th></tr></thead><tbody>' +
+        gone.map(function(u){ return "<tr><td><b>" + esc(u.name) + '</b><div class="meta">' + esc(u.email) + "</div></td><td>" + esc(dn(u.departments)) + '</td><td class="meta">' + (u.removedAt ? dmy(dayOfMs(u.removedAt)) + (u.removedBy ? " by " + esc(u.removedBy) : "") : "—") + '</td><td style="white-space:nowrap"><button class="btn ghost sm" data-hist="' + u.id + '">View history</button> <button class="btn ghost sm" data-back="' + u.id + '">Bring back</button></td></tr>'; }).join("") + "</tbody></table></div></div>" : "") +
+      waGroupsCard();
     var wb = document.createElement("div"); V().appendChild(wb); waitingCard(wb);
     document.getElementById("uf").onsubmit = function(e){ e.preventDefault(); var deps = Array.prototype.map.call(V().querySelectorAll('input[name="nd"]:checked'), function(c){ return c.value; });
       api("/users", {method: "POST", body: {name: un.value, email: ue.value, phone: uph.value, role: ur.value, password: up.value, departments: deps}}).then(function(){ toast("Employee added"); people(); }).catch(fail); };
     V().querySelectorAll("[data-rp]").forEach(function(b){ b.onclick = function(){ var p = prompt("New password for this employee (at least 6 characters)"); if (p) api("/users/" + b.dataset.rp, {method: "PATCH", body: {password: p}}).then(function(){ toast("Password reset – tell the employee"); }).catch(fail); }; });
-    V().querySelectorAll("[data-ac]").forEach(function(b){ b.onclick = function(){ api("/users/" + b.dataset.ac, {method: "PATCH", body: {active: b.dataset.on === "true"}}).then(people).catch(fail); }; });
+    V().querySelectorAll("[data-rm]").forEach(function(b){ b.onclick = function(){ var u = d.users.find(function(x){ return x.id === b.dataset.rm; });
+      if (confirm("Remove " + u.name + "?\n\nThey won’t be able to sign in, and nothing new is tracked for them – no attendance, reminders, emails or calls.\n\nEverything they did stays under their name. You can open it under Removed employees, or bring them back.")) api("/users/" + u.id, {method: "PATCH", body: {active: false}}).then(function(){ toast(u.name + " removed – their history is under Removed employees"); people(); }).catch(fail); }; });
+    V().querySelectorAll("[data-back]").forEach(function(b){ b.onclick = function(){ api("/users/" + b.dataset.back, {method: "PATCH", body: {active: true}}).then(function(){ toast("Brought back – they can sign in again"); people(); }).catch(fail); }; });
+    V().querySelectorAll("[data-hist]").forEach(function(b){ b.onclick = function(){ personOpen(b.dataset.hist); }; });
+    wireWaGroups();
     V().querySelectorAll("[data-ed]").forEach(function(b){ b.onclick = function(){ var u = d.users.find(function(x){ return x.id === b.dataset.ed; });
       document.getElementById("edbox").innerHTML = '<div class="card" style="margin-top:1rem"><h2>' + esc(u.name) + "</h2><label for=\"eem\">Login email</label><input id=\"eem\" type=\"text\" value=\"" + esc(u.email) + "\"><label>Departments</label>" + deptChecks(u.departments, "ed") + '<label for="esn">Name in the task sheet</label><input id="esn" value="' + esc(u.sheetName || "") + '" placeholder="e.g. Ramya \'R – leave empty if the sheet uses their name"><p class="meta">Sales shows each person only the projects with this name under “Employee: Handled”.</p><button class="btn" id="eds" style="margin-top:.6rem">Save</button></div>';
       document.getElementById("eds").onclick = function(){ api("/users/" + u.id, {method: "PATCH", body: {email: document.getElementById("eem").value, sheetName: document.getElementById("esn").value, departments: Array.prototype.map.call(V().querySelectorAll('input[name="ed"]:checked'), function(c){ return c.value; })}}).then(function(){ toast("Saved"); people(); }).catch(fail); };

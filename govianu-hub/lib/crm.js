@@ -79,7 +79,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '' };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '' };
 const userById = (id) => db.users.find((u) => u.id === id);
 // Tasks people wrote for themselves are now a daily POA (plan of action) with no ticking. Open ones from before move into
 // that day's POA once, so they don't stay "overdue" forever; tasks HR gives someone stay as tasks.
@@ -763,7 +763,7 @@ router.get('/api/me', h((req) => ({
   // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
   attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
   onLeave: onLeave(req.u.id, today()), workingDay: rules.workingDay(today()), office: rules.info(),
-  dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()), poa: (db.poas || []).find((p) => p.uid === req.u.id && p.date === today()) || null,
+  dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()), poa: (db.poas || []).find((p) => p.uid === req.u.id && p.date === today()) || null, waGroups: db.settings.waGroups || {},
   compoffBalance: compoffBalance(req.u.id), maxTasks: MAX_TASKS,
   outings: (db.outings || []).filter((o) => o.uid === req.u.id && o.date === today()).sort((a, b) => a.out - b.out), outReasons: OUT_REASONS,
   departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })),
@@ -1520,7 +1520,7 @@ router.get('/api/hr', mgr, h((req) => {
 router.get('/api/hr/person/:id', mgr, h((req) => {
   const u = userById(req.params.id);
   if (!u) throw err(404, 'Not found');
-  const d = today(), from = dayBefore(d, 29);
+  const d = u.active === false && u.removedAt ? new Date(u.removedAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) : today(), from = dayBefore(d, 29);
   const ts = db.tasks.filter((t) => t.uid === u.id).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || (b.doneAt || b.dueAt) - (a.doneAt || a.dueAt)).slice(0, 40).map(taskOut);
   const done = ts.filter((t) => t.doneAt);
   const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day), f = a ? rules.flags(a) : {}; days.push({ date: day, in: a?.in || null, out: a?.out || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day), red: Boolean((f.late && !f.lateOk) || (f.early && !f.earlyOk)), off: !rules.workingDay(day) }); }
@@ -1537,6 +1537,7 @@ router.get('/api/hr/person/:id', mgr, h((req) => {
     stats: { daysPresent: db.attendance.filter((x) => x.uid === u.id && x.date >= from && x.in).length, dprs: db.dprs.filter((x) => x.uid === u.id && x.date >= from).length, done: done.length, onTime: done.filter((t) => t.rating === 5).length, rating: avg(done.map((t) => t.rating)), open: ts.filter((t) => !t.doneAt).length, overdue: ts.filter((t) => t.overdue).length },
     days, tasks: ts, projects,
     dprs: db.dprs.filter((x) => x.uid === u.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((x) => ({ date: x.date, dept: DEPT[x.dept]?.name || '', summary: x.summary, items: x.items })),
+    poas: (db.poas || []).filter((x) => x.uid === u.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((x) => ({ date: x.date, dept: DEPT[x.dept]?.name || '', items: x.items })),
     leaves: db.leaves.filter((l) => l.uid === u.id).sort((a, b) => b.at - a.at).slice(0, 5),
   };
 }));
@@ -1566,12 +1567,32 @@ router.patch('/api/users/:id', mgr, h((req) => {
   if (req.body.phone !== undefined) u.phone = String(req.body.phone);
   if (req.body.role && ['employee', 'hr', 'admin'].includes(req.body.role)) u.role = req.body.role;
   if (Array.isArray(req.body.departments)) u.departments = req.body.departments.filter((d) => DEPT[d]);
-  if (req.body.active !== undefined) u.active = Boolean(req.body.active);
+  if (req.body.active !== undefined) {
+    // "Remove": they can't sign in and nothing new is tracked (no rules, no emails, no call matching); everything they
+    // did stays in the records under their name, and HR can open it under Employees → Removed employees
+    const on = Boolean(req.body.active);
+    if (!on && u === req.u) throw err(400, 'You can’t remove yourself');
+    if (!on && u.active !== false) { u.removedAt = now(); u.removedBy = req.u.name; }
+    if (on) { delete u.removedAt; delete u.removedBy; }
+    u.active = on;
+  }
   if (req.body.password) { if (String(req.body.password).length < 6) throw err(400, 'Password must be at least 6 characters'); u.pw = hashPw(req.body.password); }
   save();
   return pub(u);
 }));
 router.post('/api/import', mgr, h(() => importFromSheet()));
+// The WhatsApp groups the buttons open: attendance (login, logout, going out, leave) and reports (POA, DPR).
+// A group's invite link (WhatsApp → group → Invite via link) opens that group on the phone.
+router.post('/api/settings/wa', mgr, h((req) => {
+  const out = {};
+  for (const k of ['attendance', 'reports']) {
+    const v = String(req.body[k] || '').trim();
+    if (v && !/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{10,}/.test(v)) throw err(400, 'Paste the group’s invite link – it starts with https://chat.whatsapp.com/ (WhatsApp → open the group → group name → Invite via link → Copy link)');
+    if (v) out[k] = v;
+  }
+  db.settings.waGroups = out; save();
+  return out;
+}));
 // Admin pastes the service-account key (the .json from Google Cloud) once; it is saved on the server only
 router.post('/api/google-key', mgr, h((req) => {
   if (req.u.role !== 'admin') throw err(403, 'Only an admin can set the Google key');
