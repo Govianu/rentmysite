@@ -37,6 +37,13 @@ function welcome(lead, role) {
 async function sendWelcome(lead, role) {
   const engine = require('./engine');
   if (lead.welcomeSentAt || !myop.configured()) return 'skipped';
+  // Already talking with us (a WhatsApp either way, or a call)? No "thank you for your enquiry" on top of that chat –
+  // e.g. when someone the team asked to sign up on the website does so: the conversation simply carries on.
+  if (lead.lastInboundAt || lead.lastOutboundAt || lead.lastCallAt || (db.messages || []).some((m) => m.phone === lead.phone && !m.internal)) {
+    lead.welcomeSentAt = now(); lead.welcomeSkipped = 'already in a conversation';
+    delete lead.welcomePending;
+    return 'skipped – already in a conversation';
+  }
   const w = welcome(lead, role);
   if (engine.windowOpen(lead)) {
     await engine.hubSend(null, lead.phone, { text: w.text, by: 'ai' });
