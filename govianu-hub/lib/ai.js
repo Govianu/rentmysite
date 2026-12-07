@@ -135,6 +135,7 @@ function aiConfigured() {
  * @param {object} p.lead
  * @param {{at:number, by:string, text:string}[]} [p.notes] internal team notes
  */
+let lastError = '';
 async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
   if (!client) client = new Anthropic();
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -170,13 +171,15 @@ async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
       output_config: { effort: 'low', format: betaZodOutputFormat(Reply) },
       messages: [{ role: 'user', content: context }],
     });
-    if (res.stop_reason === 'refusal' || !res.parsed_output) return null;
+    if (res.stop_reason === 'refusal' || !res.parsed_output) { lastError = 'the AI declined to answer this chat'; return null; }
+    lastError = '';
     return res.parsed_output;
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) console.error('[ai] invalid ANTHROPIC_API_KEY');
-    else if (e instanceof Anthropic.RateLimitError) console.error('[ai] rate limited');
-    else if (e instanceof Anthropic.APIError) console.error(`[ai] API error ${e.status}: ${e.message}`);
-    else console.error('[ai]', e.message);
+    if (e instanceof Anthropic.AuthenticationError) lastError = 'the AI key (ANTHROPIC_API_KEY) is not valid';
+    else if (e instanceof Anthropic.RateLimitError) lastError = 'the AI is rate limited (too many requests, or out of credit)';
+    else if (e instanceof Anthropic.APIError) lastError = `AI error ${e.status}: ${String(e.message).slice(0, 160)}`;
+    else lastError = String(e.message).slice(0, 160);
+    console.error('[ai]', lastError);
     return null;
   }
 }
@@ -270,4 +273,4 @@ async function readIntent({ timeline, lead }) {
   }
 }
 
-module.exports = { draftReply, aiConfigured, extractProperty, spaceFromChat, readIntent, SPACE_TYPES };
+module.exports = { draftReply, aiLastError: () => lastError, aiConfigured, extractProperty, spaceFromChat, readIntent, SPACE_TYPES };

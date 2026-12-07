@@ -762,7 +762,9 @@ async function aiReply(phone) {
   const notes = (lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text }));
   const feasibility = lead.brand === 'pmb' ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
   const out = await draftReply({ timeline, lead, notes, feasibility });
-  if (!out) { pend.aiError = 'the AI did not answer – trying again in a few minutes'; save(); return; }
+  const hl = (db.aiHealth ||= { fails: 0 });
+  if (!out) { hl.fails++; hl.lastFailAt = now(); hl.lastError = require('./ai').aiLastError() || 'the AI did not answer'; pend.aiError = hl.lastError; save(); return; }
+  Object.assign(hl, { fails: 0, lastOkAt: now() });
   delete pend.aiError;
   pend.aiRepliedFor = lead.lastInboundAt; // handled (a reply, or the AI decided none is needed)
   if ( db.pending[phone]?.status !== 'open' || lead.aiPaused) return;
@@ -811,6 +813,26 @@ async function aiReply(phone) {
   save();
 }
 
+// Is the AI answering? Shown as a red banner on WhatsApp & Calls when it is not: switched off, no key, failing, or
+// customers waiting more than 10 minutes with no reply while it should be answering
+function aiHealth(brand) {
+  const problems = [];
+  if (!db.settings.ai.enabled) problems.push('The AI replies are switched off in the Hub settings.');
+  else if (!aiConfigured()) problems.push('The AI key (ANTHROPIC_API_KEY) is missing in the Hub .env.');
+  const hl = db.aiHealth || {};
+  if (hl.fails >= 2 && hl.lastFailAt > (hl.lastOkAt || 0)) problems.push(`The AI failed its last ${hl.fails} replies: ${hl.lastError || 'no answer'}.`);
+  const t = now(), lastOut = {}, stuck = [];
+  for (const m of db.messages) if (m.dir === 'out' && m.phone && !m.internal && m.at > (lastOut[m.phone] || 0)) lastOut[m.phone] = m.at;
+  for (const p of Object.values(db.pending)) {
+    const lead = db.leads[p.phone];
+    if (p.status !== 'open' || !lead || (brand && lead.brand !== brand) || lead.aiPaused || !windowOpen(lead) || !lead.lastInboundAt) continue;
+    if ((lastOut[p.phone] || 0) >= lead.lastInboundAt || p.aiRepliedFor === lead.lastInboundAt || t - lead.lastInboundAt < 10 * MIN) continue;
+    stuck.push({ phone: p.phone, name: lead.name || '', waitingMin: Math.round((t - lead.lastInboundAt) / MIN), closesInMin: Math.round((lead.waWindowUntil - t) / MIN), error: p.aiError || '' });
+  }
+  stuck.sort((a, b) => a.closesInMin - b.closesInMin);
+  if (db.settings.ai.enabled && aiConfigured() && stuck.length) problems.push(`${stuck.length} customer${stuck.length === 1 ? ' is' : 's are'} waiting for a reply the AI has not sent.`);
+  return { ok: !problems.length, problems, stuck: stuck.slice(0, 20) };
+}
 // Customer messages the AI never answered – the 20-second timer was lost in a restart, or the AI call failed:
 // try again (up to 3 times per customer message, 5 minutes apart) while their WhatsApp window is open
 function aiSweep() {
@@ -877,11 +899,13 @@ async function reminderTick() {
 }
 
 // ───────────────────────── campaign ─────────────────────────
-let nextSendAt = 0;
+// two streams, each with its own timer: the main campaign must never use up PMB outreach's turns (or the other way)
+const nextAt = { main: 0, pmb: 0 };
 async function campaignTick() {
   const c = db.settings.campaign;
   const out = require('./outreach'), o = out.settings();
-  if ((!db.campaignRunning && !db.outreachRunning) || now() < nextSendAt) return;
+  if (!db.campaignRunning && !db.outreachRunning) return;
+  if (now() < nextAt.main && now() < nextAt.pmb) return;
   // sending hours and the daily count are India time, whatever the server's clock is set to
   const h = Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false })) % 24;
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -894,14 +918,16 @@ async function campaignTick() {
   const queued = Object.values(db.leads).filter((l) => l.campaign?.state === 'queued');
   if (db.campaignRunning && !queued.some((l) => !out.isOutreach(l))) { db.campaignRunning = false; save(); }
   if (db.outreachRunning && !queued.some(out.isOutreach)) { db.outreachRunning = false; save(); }
-  const lead = queued.find(can);
+  const due = (l) => now() >= nextAt[out.isOutreach(l) ? 'pmb' : 'main'] && can(l);
+  // PMB first when both are due, so neither waits on the other
+  const lead = queued.find((l) => out.isOutreach(l) && due(l)) || queued.find(due);
   if (!lead) return;
-  const isOut = out.isOutreach(lead);
-  nextSendAt = now() + (isOut ? o.gapSec : c.gapSec) * 1000;
+  const isOut = out.isOutreach(lead), stream = isOut ? 'pmb' : 'main';
+  nextAt[stream] = now() + (isOut ? o.gapSec : c.gapSec) * 1000;
   const why = skipReason(lead);
   if (why) {
     lead.campaign = { state: 'skipped', note: why };
-    nextSendAt = now();
+    nextAt[stream] = now();
     return save();
   }
   try {
@@ -1084,4 +1110,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

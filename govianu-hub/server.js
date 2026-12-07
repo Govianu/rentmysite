@@ -116,6 +116,7 @@ r.get('/api/me', h((req) => ({
   campaignPausedReason: db.campaignPausedReason || '',
   autopilot: { on: Boolean(db.settings.campaign.autopilot), status: db.autopilotStatus || '', perDay: db.settings.campaign.dailyCap },
   sentToday: db.sentToday,
+  aiHealth: engine.aiHealth(brandOf(req)),
   unread: db.notifications.filter((n) => n.employeeId === req.user.id && !n.read).length,
 })));
 

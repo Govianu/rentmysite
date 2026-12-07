@@ -60,9 +60,14 @@
         <input id="cMyPhoneIn" value="${esc(myPhone)}" placeholder="98xxxxxxxx" aria-label="My WhatsApp number for alerts" style="width:150px">
         <button class="btn ${myPhone ? 'ghost ' : ''}small" type="submit">${myPhone ? 'Update' : 'Save'}</button>
         <span class="meta">${myPhone ? 'Customer messages, missed calls and reminders also come to this WhatsApp.' : 'Add it so customer messages, missed calls and reminders reach your phone too.'}</span></form>`;
-    el.innerHTML = `${viewBar}${phoneBar}${askNotif}${warn.length && isHubAdmin() ? `<div class="comms-banner">${warn.map(esc).join('<br>')}</div>` : ''}
+    const ah = S.me.aiHealth;
+    const aiBar = ah && !ah.ok ? `<div class="comms-banner err"><strong>⚠️ The AI is not replying.</strong> ${ah.problems.map(esc).join(' ')}
+        ${ah.stuck.length ? `<br>Reply to them yourself now (WhatsApp lets us reply only within 24 hours of their last message):<br>${ah.stuck.map((x) => `<button type="button" style="background:none;border:0;padding:0;color:inherit;text-decoration:underline;font-weight:700;cursor:pointer" data-aiopen="${esc(x.phone)}">${esc(x.name || '+' + x.phone)}</button> <span class="meta">waiting ${x.waitingMin >= 60 ? Math.floor(x.waitingMin / 60) + ' h ' : ''}${x.waitingMin % 60} m · window closes in ${x.closesInMin >= 60 ? Math.floor(x.closesInMin / 60) + ' h ' : ''}${x.closesInMin % 60} m</span>`).join('<br>')}` : ''}
+        <br><span class="meta">The Hub retries every few minutes. If this stays, send the Hub log to whoever looks after the server.</span></div>` : '';
+    el.innerHTML = `${viewBar}${phoneBar}${aiBar}${askNotif}${warn.length && isHubAdmin() ? `<div class="comms-banner">${warn.map(esc).join('<br>')}</div>` : ''}
       <div class="comms-tabs" role="tablist">${subs.map(([k, l]) => (k === 'uploads' && S.plotWords ? [k, 'Uploaded ' + S.plotWords.nouns] : [k, l])).map(([k, l]) => `<button type="button" data-sub="${k}" ${k === S.sub ? 'aria-current="page"' : ''}>${l}</button>`).join('')}<span style="flex:1"></span>${adminCtl}</div>
       <div id="commsBody"><p class="meta">Loading…</p></div>`;
+    el.querySelectorAll('[data-aiopen]').forEach((b) => b.addEventListener('click', () => openLead(b.dataset.aiopen)));
     el.querySelectorAll('[data-sub]').forEach((b) => b.addEventListener('click', () => { S.sub = b.dataset.sub; window.loadComms(); }));
     document.getElementById('cMyPhone').addEventListener('submit', (e) => {
       e.preventDefault();
