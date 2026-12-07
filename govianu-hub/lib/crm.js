@@ -40,6 +40,8 @@ const DEPARTMENTS = [
   { key: 'legal', name: 'Legal', tab: 'LEGAL.2027', more: ['GOVTWRKS.2027', 'CASE.2027', 'DOCPROJECT.2027'], tables: ['CASE.LEGAL', 'GOVTWORKS', 'LIASON'], drive: [F('Govianu.legal', '1UqFYS8PY81ciBH2h_5Hg-ljTfQPsljPW'), F('2027 legal projects', '1GioXGe8liAZcn74Vn5yF9zo6UA121scg'), F('2027 court case', '186__Y2Go0hiZ3klNbBwlq22O4fQI-j4P'), F('2027 Govt works', '1SrWSXsjeNpunUyYHp_UKpS0IHHBOgvvq'), F('2026 Legal team', '1Mxb_UG_Fn61OS2-sBBiGkZwM9RkSS5uM'), F('Empanelled associates', '1Fd8c8M--MXO5DwLnKxV8JFBWNBKNoIA3')] },
   { key: 'digital', name: 'Digital Marketing', tab: 'DIGITAL.2027', tables: ['DIG.MARKETING'], drive: [F('2027 digital govianu', '16uI9-FfGHHeiEjwLXYcPHOfFjhk4gm_c'), F('Govianu.Digitalmarketing', '1AEnSPaZJCK67YcV6JjDvkx1uGz_14H77'), F('2026 Digital marketing', '1c1tk1d71GQzg-r8fARYvEbZXsHDryXOu')] },
   { key: 'architecture', name: 'Architecture', tab: 'ARCHITECTS', more: ['EXECUTION.2027'], tables: ['ENGINEERS'], drive: [F('2027 Govianu.Architect', '1CzKnjxcR3Lp-jVhKkIiPMokbntW-_PAq'), F('2027 projects', '1PGU5I6nw6qirOLkYYdpvWKxc-5_hy8YG'), F('Onboarded', '1bGwPFshDaJCb_ooKKldiymt2YoQxeXSC'), F('2027 Architect', '1svb3CdH42-9IYwn4HOX_tAhSK8jqd7MI')] },
+  // no tab in the department sheet yet: tasks, DPRs, POAs and attendance only
+  { key: 'webdev', name: 'Web Development', drive: [] },
   { key: 'accounts', name: 'Accounts', tab: 'FUNDS.2027', tables: ['funds(acc)', 'ACCOUNTS'], drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
 ];
 // Friendly names for the tabs. A tab whose name contains "credential" or "password" is never read.
@@ -579,6 +581,7 @@ function importAll(got) {
   if (sumTab) { try { tables._summary = parseSummary(got[sumTab], sumTab); out.summary = { projects: tables._summary.projects.length }; } catch (e) { out.summary = { error: e.message }; } }
   for (const d of DEPARTMENTS) {
     try {
+      if (!d.tab) { out[d.key] = { tables: {} }; continue; }
       const list = [d.tab, ...(d.more || [])].filter((t) => got[t]).map((tab) => ({ tab, rows: got[tab] }));
       out[d.key] = list.length ? importTabs(d.key, list) : { error: d.tab + ' tab not found' };
       out[d.key].tables = {};
@@ -1918,7 +1921,10 @@ router.patch('/api/users/:id', mgr, h((req) => {
     u.phone = p ? fmtPhone(p) : '';
   }
   if (req.body.phones !== undefined) u.phones = extraPhones(req.body.phones, u);
-  if (req.body.role && ['employee', 'hr', 'admin'].includes(req.body.role)) u.role = req.body.role;
+  if (req.body.role && ['employee', 'hr', 'admin'].includes(req.body.role)) {
+    if (u.role === 'admin' && req.body.role !== 'admin' && !db.users.some((x) => x !== u && x.role === 'admin' && x.active !== false)) throw err(400, 'Keep at least one admin – make someone else admin first');
+    u.role = req.body.role;
+  }
   if (Array.isArray(req.body.departments)) u.departments = req.body.departments.filter((d) => DEPT[d]);
   if (req.body.active !== undefined) {
     // "Remove": they can't sign in and nothing new is tracked (no rules, no emails, no call matching); everything they
