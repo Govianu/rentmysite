@@ -913,7 +913,7 @@ async function campaignTick() {
   // PMB outreach (schools …) runs on its own switch, hours and daily limit; everything else is the main campaign
   const sentPmb = db.sentToday.pmb || 0;
   const can = (l) => (out.isOutreach(l)
-    ? db.outreachRunning && h >= o.startHour && h < o.endHour && sentPmb < o.dailyCap
+    ? db.outreachRunning && h >= o.startHour && h < o.endHour && sentPmb < o.dailyCap && out.approvedNow(l)
     : db.campaignRunning && h >= c.startHour && h < c.endHour && db.sentToday.count - sentPmb < c.dailyCap);
   const queued = Object.values(db.leads).filter((l) => l.campaign?.state === 'queued');
   if (db.campaignRunning && !queued.some((l) => !out.isOutreach(l))) { db.campaignRunning = false; save(); }

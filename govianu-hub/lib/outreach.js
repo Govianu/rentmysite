@@ -7,48 +7,50 @@ const { parse } = require('csv-parse/sync');
 const { db, save, normPhone } = require('./store');
 const myop = require('./myop');
 
-const MONEY = 'No investment from your side: whatever you earn through us, 75% is yours and our share is 25%.';
-const CLOSE = 'Reply YES to know more, or STOP if you would rather not hear from us.';
-const opener = (body) => `Hello {{name}},\n\nGreetings from PartnerMyBusiness.ai, Bengaluru. We came across {{centre}} in {{area}}.\n\n${body}\n\nWe bring the partners and the students, and handle the payments. ${MONEY}\n\n${CLOSE}`;
+const MONEY = 'Nothing to invest: partners bring their own equipment and stock, you approve every partner, booking and timing, and we handle the bookings and payments. Whatever you earn through us, 75% is yours and our share is 25%.';
+const CLOSE = 'Reply YES and we will send you a free plan for your space, or STOP if you would rather not hear from us.';
+// v2 (the host pitch): the hours their space sits empty, then everything that space could earn from, then the money
+const opener = (hook, uses) => `Hello {{name}},\n\nGreetings from PartnerMyBusiness.ai, Bengaluru. We came across {{centre}} in {{area}}.\n\n${hook} You already pay rent for those hours.\n\nWe partner with you to make that space earn: ${uses}\n\n${MONEY}\n\n${CLOSE}`;
 
 // how each kind runs and what fits it; the first match on category + name wins
 const KINDS = [
-  { key: 'abacus', label: 'Abacus & Vedic Maths', test: (t) => /abacus|vedic/i.test(t), template: 'pmb_abacus_intro_v1',
+  { key: 'abacus', label: 'Abacus & Vedic Maths', test: (t) => /abacus|vedic/i.test(t), template: 'pmb_abacus_intro_v2',
     runs: 'kids\' batches after school and on weekends; the classroom is often empty in the mornings and early afternoons',
-    text: opener('Abacus centres are full after school and on weekends, but the classroom is often empty in the mornings and early afternoons. We help centres like yours earn more from those hours and reach new students: abacus and Vedic maths programmes in partner schools and apartments, summer camps, parent workshops, and other trainers using your room in the mornings.') },
-  { key: 'chess', label: 'Chess academies', test: (t) => /chess/i.test(t), template: 'pmb_chess_intro_v1',
+    text: opener('Your centre is full after school and on weekends, but the classroom is often empty in the mornings and early afternoons.', 'tuition, coding, art and language batches by vetted teachers, parent and teacher workshops, interviews and training sessions for companies, day bookings as a quiet office or meeting room, and small events and exams.') },
+  { key: 'chess', label: 'Chess academies', test: (t) => /chess/i.test(t), template: 'pmb_chess_intro_v2',
     runs: 'classes in the evenings and on weekends; the hall is often free in the daytime',
-    text: opener('Chess academies are busy in the evenings and on weekends, and the hall is often free in the daytime. We help academies like yours earn more and find new students: chess programmes in partner schools and apartments, rated and open tournaments in partner halls, summer camps, corporate chess events, and other trainers using your space in the daytime.') },
-  { key: 'dance', label: 'Dance', test: (t) => /dance|bharatanatyam|kathak|kuchipudi|odissi|hip.?hop|salsa|ballet/i.test(t) && !/zumba|fitness/i.test(t), template: 'pmb_dance_intro_v1',
+    text: opener('Your academy is busy in the evenings and on weekends, but the hall is often empty in the daytime.', 'tuition, coding, art and language batches by vetted teachers, meetings, interviews and training sessions for companies, day bookings as a shared office, board-game and hobby clubs, and tournaments and small events.') },
+  { key: 'dance', label: 'Dance', test: (t) => /dance|bharatanatyam|kathak|kuchipudi|odissi|hip.?hop|salsa|ballet/i.test(t) && !/zumba|fitness/i.test(t), template: 'pmb_dance_intro_v2',
     runs: 'classes in the evenings and on weekends; the studio floor is often empty in the mornings',
-    text: opener('Dance studios are busy in the evenings and on weekends, and the floor is often empty in the mornings. We help studios like yours earn more: wedding and sangeet choreography through event managers, performances at events, workshops in partner schools and corporates, summer camps, and fitness or Zumba batches using your studio in the mornings.') },
-  { key: 'martial', label: 'Karate & martial arts', test: (t) => /karate|martial|taekwondo|jiu|judo|kung fu|kickbox|self.?defen[cs]e|mma/i.test(t), template: 'pmb_martial_intro_v1',
+    text: opener('Your studio is full in the evenings and on weekends, but the floor is often empty in the mornings and afternoons.', 'fitness, Zumba and aerobics batches by vetted trainers, rehearsals for weddings, sangeet and stage shows, photo, video and reel shoots, auditions and workshops, and birthday parties and small events.') },
+  { key: 'martial', label: 'Karate & martial arts', test: (t) => /karate|martial|taekwondo|jiu|judo|kung fu|kickbox|self.?defen[cs]e|mma/i.test(t), template: 'pmb_martial_intro_v2',
     runs: 'classes in the evenings and on weekends, often in school halls, grounds or apartments',
-    text: opener('Martial-arts classes run in the evenings and on weekends. We help academies like yours earn more and reach new students: self-defence workshops for corporates, colleges and women\'s groups, karate programmes in partner schools and apartments, belt gradings and tournaments in partner halls, and summer camps.') },
-  { key: 'spoken', label: 'Spoken English & public speaking', test: (t) => /spoken|english|speaking|ielts|toastmaster|soft skill|personality|communication/i.test(t), template: 'pmb_spoken_intro_v1',
+    text: opener('Your dojo is full in the evenings and on weekends, but the hall sits empty most mornings and afternoons.', 'yoga, fitness and kids\' activity batches by vetted trainers, corporate team-building and self-defence workshops, birthday parties and small community events, photo and video shoots, and day bookings for meetings, interviews and trainings.') },
+  { key: 'spoken', label: 'Spoken English & public speaking', test: (t) => /spoken|english|speaking|ielts|toastmaster|soft skill|personality|communication/i.test(t), template: 'pmb_spoken_intro_v2',
     runs: 'batches peak in the evenings and on weekends; classrooms are often free in the daytime',
-    text: opener('Spoken English and soft-skills classes peak in the evenings and on weekends. We help institutes like yours earn more: corporate communication training, placement and interview preparation in partner colleges, weekend workshops, and other trainers using your classroom in the daytime.') },
-  { key: 'yoga', label: 'Yoga & fitness', test: (t) => /yoga|fitness|gym|zumba|crossfit|functional|pilates|aerobic|wellness/i.test(t), template: 'pmb_yoga_intro_v1',
+    text: opener('Your classes peak in the evenings and on weekends, but the classroom is often empty in the daytime.', 'tuition, exam-coaching and language batches by vetted teachers, corporate trainings, interviews and recruitment drives, day bookings as a meeting room or shared office, and online-exam and assessment sessions.') },
+  { key: 'yoga', label: 'Yoga & fitness', test: (t) => /yoga|fitness|gym|zumba|crossfit|functional|pilates|aerobic|wellness/i.test(t), template: 'pmb_yoga_intro_v2',
     runs: 'busy early mornings and evenings; often empty from late morning to afternoon',
-    text: opener('Studios are busy early in the morning and in the evening, and often empty from late morning to afternoon. We help studios like yours earn more: corporate wellness programmes, classes in partner apartments and offices, weekend workshops and retreats, and dance, Zumba or physio partners using your studio in the quiet hours.') },
+    text: opener('Your studio is busy early in the morning and in the evening, but often empty from late morning to the afternoon.', 'physio, Zumba, prenatal and senior-fitness sessions by vetted partners, corporate wellness sessions and offsites, workshops, talks and small events, photo and video shoots, and day bookings for meetings and trainings.') },
   // colleges and other institutions (generic first message, the AI tailors the rest)
-  { key: 'evening', label: 'Evening colleges', test: (t) => /evening college/i.test(t), template: 'pmb_institution_intro_v1', runs: 'classes in the evening; the campus is free in the mornings and daytime and on Sundays' },
-  { key: 'engineering', label: 'Engineering colleges', test: (t) => /engineering|institute of technology/i.test(t), template: 'pmb_institution_intro_v1', runs: 'labs, seminar halls and grounds free on evenings, weekends and semester breaks' },
-  { key: 'law', label: 'Law colleges', test: (t) => /\blaw\b|legal/i.test(t), template: 'pmb_institution_intro_v1', runs: 'moot court and auditorium free on evenings and weekends' },
-  { key: 'business', label: 'Management colleges & B-schools', test: (t) => /\bmba\b|pgdm|business school|b-school|management/i.test(t), template: 'pmb_institution_intro_v1', runs: 'auditorium and classrooms free on evenings and weekends' },
-  { key: 'school', label: 'Schools', test: (t) => /\bschool\b|vidyalaya/i.test(t), template: 'pmb_institution_intro_v1', runs: 'campus free after 3:30 pm, on weekends and in the holidays' },
-  { key: 'college', label: 'Colleges & institutions', test: () => true, template: 'pmb_institution_intro_v1', runs: 'campus free after classes, on Sundays and in the vacations' },
+  { key: 'evening', label: 'Evening colleges', test: (t) => /evening college/i.test(t), template: 'pmb_institution_intro_v2', runs: 'classes in the evening; the campus is free in the mornings and daytime and on Sundays' },
+  { key: 'engineering', label: 'Engineering colleges', test: (t) => /engineering|institute of technology/i.test(t), template: 'pmb_institution_intro_v2', runs: 'labs, seminar halls and grounds free on evenings, weekends and semester breaks' },
+  { key: 'law', label: 'Law colleges', test: (t) => /\blaw\b|legal/i.test(t), template: 'pmb_institution_intro_v2', runs: 'moot court and auditorium free on evenings and weekends' },
+  { key: 'business', label: 'Management colleges & B-schools', test: (t) => /\bmba\b|pgdm|business school|b-school|management/i.test(t), template: 'pmb_institution_intro_v2', runs: 'auditorium and classrooms free on evenings and weekends' },
+  { key: 'school', label: 'Schools', test: (t) => /\bschool\b|vidyalaya/i.test(t), template: 'pmb_institution_intro_v2', runs: 'campus free after 3:30 pm, on weekends and in the holidays' },
+  { key: 'college', label: 'Colleges & institutions', test: () => true, template: 'pmb_institution_intro_v2', runs: 'campus free after classes, on Sundays and in the vacations' },
 ];
 const KIND = Object.fromEntries(KINDS.map((k) => [k.key, k]));
 const kindOf = (text) => KINDS.find((k) => k.test(String(text || '')));
 
 const GENERIC = {
-  template: 'pmb_institution_intro_v1',
+  template: 'pmb_institution_intro_v2',
   text:
     'Hello {{name}},\n\n' +
     'Greetings from PartnerMyBusiness.ai, Bengaluru. We came across {{centre}} in {{area}}.\n\n' +
-    'Your classrooms, halls, labs and grounds sit idle outside your teaching hours: evenings, weekends and holidays, or the daytime if you teach in the evening. That space can earn for you every month, without changing how you run: skill and certification courses, coaching batches, corporate trainings, exam-centre bookings, events and sports academies. You approve every partner and every booking.\n\n' +
-    `We bring the partners and handle the payments. ${MONEY}\n\n${CLOSE}`,
+    'Your classrooms, halls, labs and grounds sit empty outside teaching hours: evenings, weekends and holidays, or the daytime if you teach in the evening.\n\n' +
+    'We partner with you to make that space earn: courses and coaching batches, corporate trainings and offsites, recruitment drives and exam-centre bookings, conferences, events and exhibitions, sports academies and tournaments, and film and ad shoots.\n\n' +
+    `${MONEY}\n\n${CLOSE}`,
 };
 const templateOf = (kind) => (KIND[kind]?.text ? { template: KIND[kind].template, text: KIND[kind].text } : GENERIC);
 const TEMPLATES = [...KINDS.filter((k) => k.text).map((k) => ({ template: k.template, text: k.text })), GENERIC].map((t) => ({
@@ -76,6 +78,8 @@ function firstMessage(lead) {
 }
 
 const cache = { at: 0, list: [] };
+// the last known status (no network): the send loop checks it every second
+const approvedNow = (lead) => myop.DRY_RUN || cache.list.find((x) => x.name === templateOf(lead.kind).template)?.status === 'approved';
 async function templateStatus() {
   if (Date.now() - cache.at > 10 * 60_000) {
     cache.list = await myop.listTemplates('pmb').catch(() => cache.list);
@@ -196,8 +200,10 @@ async function autopilotTick(skipReason) {
     l.campaign = { state: 'queued' };
     n++;
   }
-  const queued = Object.values(db.leads).filter((l) => isOutreach(l) && l.campaign?.state === 'queued').length;
-  db.outreachRunning = queued > 0;
+  const inQueue = Object.values(db.leads).filter((l) => isOutreach(l) && l.campaign?.state === 'queued');
+  for (const l of inQueue) if (!ok(l)) waiting.add(templateOf(l.kind).template);
+  const queued = inQueue.filter(ok).length;
+  db.outreachRunning = inQueue.length > 0;
   db.outreachStatus = [queued ? `sending – ${queued} in the queue, up to ${o.dailyCap} a day (${o.startHour}:00–${o.endHour}:00)` : '',
     waiting.size ? `waiting for Meta to approve: ${[...waiting].join(', ')}` : '', !queued && !waiting.size ? 'everyone on the lists has been messaged – new uploads are picked up automatically' : '']
     .filter(Boolean).join(' · ');
@@ -207,4 +213,4 @@ async function autopilotTick(skipReason) {
 
 const OPT_OUT = /^\s*(stop|unsubscribe|not interested|no thanks|not now|remove me)[\s.!]*$/i;
 
-module.exports = { KINDS, KIND, kindOf, TEMPLATES, templateOf, settings, isOutreach, firstMessage, templateStatus, createTemplates, importList, stats, autopilotTick, OPT_OUT, personName };
+module.exports = { approvedNow, KINDS, KIND, kindOf, TEMPLATES, templateOf, settings, isOutreach, firstMessage, templateStatus, createTemplates, importList, stats, autopilotTick, OPT_OUT, personName };
