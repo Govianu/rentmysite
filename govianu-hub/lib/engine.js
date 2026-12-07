@@ -756,11 +756,16 @@ async function aiReply(phone) {
   const pend = db.pending[phone];
   const lead = db.leads[phone];
   if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || lead.aiPaused) return;
+  // remembered, so the sweep below can try again if this attempt is lost (restart) or fails (AI error)
+  pend.aiTriedAt = now(); pend.aiTries = (pend.aiTriedFor === lead.lastInboundAt ? pend.aiTries || 0 : 0) + 1; pend.aiTriedFor = lead.lastInboundAt;
   const timeline = await aiTimeline(phone);
   const notes = (lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text }));
   const feasibility = lead.brand === 'pmb' ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
   const out = await draftReply({ timeline, lead, notes, feasibility });
-  if (!out || db.pending[phone]?.status !== 'open' || lead.aiPaused) return;
+  if (!out) { pend.aiError = 'the AI did not answer – trying again in a few minutes'; save(); return; }
+  delete pend.aiError;
+  pend.aiRepliedFor = lead.lastInboundAt; // handled (a reply, or the AI decided none is needed)
+  if ( db.pending[phone]?.status !== 'open' || lead.aiPaused) return;
   if (out.brand !== 'unknown' && !lead.brandLocked && lead.stage === 'replied' && !lead.campaign?.sentAt) lead.brand = out.brand;
   lead.aiSummary = out.summary;
   if (out.customerType && out.customerType !== 'unknown') lead.customerType = out.customerType;
@@ -806,6 +811,26 @@ async function aiReply(phone) {
   save();
 }
 
+// Customer messages the AI never answered – the 20-second timer was lost in a restart, or the AI call failed:
+// try again (up to 3 times per customer message, 5 minutes apart) while their WhatsApp window is open
+function aiSweep() {
+  if (!db.settings.ai.enabled || !aiConfigured()) return;
+  const t = now();
+  const open = Object.values(db.pending).filter((p) => p.status === 'open');
+  if (!open.length) return;
+  // the last message we sent each customer: anyone answered after their message = nothing to do
+  const lastOut = {};
+  for (const m of db.messages) if (m.dir === 'out' && m.phone && !m.internal && m.at > (lastOut[m.phone] || 0)) lastOut[m.phone] = m.at;
+  for (const p of open) {
+    const lead = db.leads[p.phone];
+    if (p.status !== 'open' || !lead || lead.aiPaused || !windowOpen(lead) || !lead.lastInboundAt) continue;
+    if (p.aiRepliedFor === lead.lastInboundAt || (lastOut[p.phone] || 0) >= lead.lastInboundAt) continue;
+    if (t - lead.lastInboundAt < 2 * MIN || aiTimers.has(p.phone) && t - lead.lastInboundAt < 5 * MIN) continue;
+    const tries = p.aiTriedFor === lead.lastInboundAt ? p.aiTries || 0 : 0;
+    if (tries >= 3 || t - (p.aiTriedAt || 0) < 5 * MIN) continue;
+    aiReply(p.phone).catch((e) => console.error('[ai sweep]', e.message));
+  }
+}
 // ───────────────────────── reminders & escalation ─────────────────────────
 async function reminderTick() {
   const r = db.settings.reminders;
@@ -1010,6 +1035,7 @@ function startEngine() {
   syncSites();
   setInterval(syncSites, 5 * 60_000);
   setInterval(() => campaignTick().catch((e) => console.error('[campaign]', e.message)), 1000);
+  setInterval(aiSweep, 60_000);
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
   setInterval(() => require('./outreach').autopilotTick(require('./leads').skipReason).catch((e) => console.error('[outreach]', e.message)), 5 * 60_000);
