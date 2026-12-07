@@ -18,6 +18,7 @@ const PAGE = 99; // the API takes "less than 100"
 let st;
 try { st = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { st = {}; }
 st.calls ||= {}; st.employees ||= {};
+if (!st.fixedTimes) { for (const [k, c] of Object.entries(st.calls)) if (c.startedAt % 1000) delete st.calls[k]; st.fixedTimes = 1; st.lastRecheck = 0; st.backfill = 1; }
 let timer;
 const flush = () => { clearTimeout(timer); try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(st)); } catch (e) { console.error('[callyzer] save', e.message); } };
 const save = () => { clearTimeout(timer); timer = setTimeout(flush, 1000); };
@@ -33,8 +34,8 @@ function toCall(x, emp) {
   const client = norm(String(x.client_country_code || '') + String(x.client_number || '')) || norm(x.client_number) || String(x.client_number || '').replace(/[^\d+]/g, '');
   const type = String(x.call_type || '').toLowerCase();
   const dur = Number(x.duration) || 0;
-  const time = /^\d{1,2}:\d{2}/.test(String(x.call_time || '')) ? String(x.call_time).padStart(8, '0').slice(0, 8) : '00:00:00';
-  const at = Date.parse(`${x.call_date}T${time}+05:30`) || Date.now();
+  const at = callTime(x);
+  if (!at) return null; // no date we can read: left out rather than shown on the wrong day
   const out = type === 'outgoing', missed = type === 'missed' || type === 'rejected';
   return {
     id: 'cz_' + x.id, source: 'callyzer', phone: client,
@@ -46,6 +47,27 @@ function toCall(x, emp) {
     recordingUrl: recUrl(x), callType: x.call_type || '',
   };
 }
+// when the call happened (IST), from Callyzer's date and time in whatever format they come; null if unreadable.
+// (It used to fall back to "now", which put old calls on today at the moment they were received.)
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function callTime(x) {
+  for (const k of ['call_start_time', 'start_time', 'call_timestamp', 'timestamp']) {
+    const n = Number(x[k]); if (n > 1e9) return n < 1e12 ? n * 1000 : n;
+  }
+  let d = String(x.call_date || '').trim(), t = String(x.call_time || '').trim();
+  const both = d.match(/^(.+?)[ T](\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)$/i); if (both) { d = both[1]; if (!t) t = both[2]; }
+  let y, m, day, r;
+  if ((r = d.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) [y, m, day] = [r[1], r[2], r[3]];
+  else if ((r = d.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))) [day, m, y] = [r[1], r[2], r[3]];
+  else if ((r = d.match(/^(\d{1,2})[ -]([A-Za-z]{3})[A-Za-z]*,?[ -](\d{4})$/)) && MON[r[2].toLowerCase()]) [day, m, y] = [r[1], MON[r[2].toLowerCase()], r[3]];
+  else return null;
+  let hh = 0, mm = 0, ss = 0;
+  const tm = t.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)?$/i);
+  if (tm) { hh = +tm[1]; mm = +tm[2]; ss = +(tm[3] || 0); if (tm[4]) { const pm = /p/i.test(tm[4]); if (hh === 12) hh = pm ? 12 : 0; else if (pm) hh += 12; } }
+  const p = (n) => String(n).padStart(2, '0');
+  const at = Date.parse(`${y}-${p(m)}-${p(day)}T${p(hh)}:${p(mm)}:${p(ss)}+05:30`);
+  return Number.isFinite(at) && at < Date.now() + 3600_000 ? at : null;
+}
 // the recording link: call_recording_url, or any other field with "record" in its name that holds a web link
 function recUrl(x) {
   const keys = ['call_recording_url', 'recording_url', 'call_recording'].concat(Object.keys(x).filter((k) => /record/i.test(k)));
@@ -53,6 +75,7 @@ function recUrl(x) {
   return '';
 }
 function add(list) {
+  list = list.filter(Boolean);
   let n = 0;
   for (const c of list) {
     if (!c || c.id === 'cz_undefined' || c.id === 'cz_') continue;
@@ -92,7 +115,7 @@ async function pull() {
   // once an hour: re-read the last 36 hours by call time, so recordings and notes that reach Callyzer after the call
   // (the phone uploads them later) are picked up too
   const recheck = st.lastSync && Date.now() - (st.lastRecheck || 0) > 3600_000;
-  const range = recheck ? { call_from: to - 36 * 3600, call_to: to } : { synced_from: from, synced_to: to };
+  const range = recheck ? { call_from: to - (st.backfill ? 7 * 86400 : 36 * 3600), call_to: to } : { synced_from: from, synced_to: to };
   let page = 1, added = 0, total = 0, tries = 0;
   try {
     for (;;) {
@@ -109,7 +132,7 @@ async function pull() {
       if (!list.length || page * PAGE >= total || page >= 300) break;
       page++; await sleep(2100); // one request per two seconds
     }
-    Object.assign(st, recheck ? { lastRecheck: Date.now(), lastOk: Date.now(), error: '' } : { lastSync: to * 1000, lastOk: Date.now(), error: '' }); save();
+    Object.assign(st, recheck ? { lastRecheck: Date.now(), lastOk: Date.now(), error: '', backfill: 0 } : { lastSync: to * 1000, lastOk: Date.now(), error: '' }); save();
     if (added) console.log(`[callyzer] ${added} new calls`);
     return { ok: true, added, total };
   } catch (e) {
