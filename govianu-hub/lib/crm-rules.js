@@ -18,6 +18,15 @@ const WEEK_OFF = String(process.env.CRM_WEEK_OFF ?? '0').split(',').map((x) => x
 const DPR_TO = process.env.CRM_DPR_TO || 'support@govianu.com';
 const DPR_CC = process.env.CRM_DPR_CC || 'maheshgovianu@gmail.com';
 const HUB_URL = process.env.CRM_URL || 'https://hub.govianu.com/crm';
+// A team's own week off and day-wise hours, from a date. Sales: Tuesday is the week off and Sunday is a working day,
+// 10 AM – 6 PM (same 15-minute login buffer). Someone's own week off set on Employees → Edit still wins.
+const TEAM_RULES = {
+  sales: { from: '2026-12-07', name: 'Sales', weekOff: [2], hours: { 0: { start: '10:00', out: '18:00' } } },
+};
+const BUFFER = IN - START, NOLOGIN_GAP = NOLOGIN_AT - START;
+const weekday = (date) => new Date(date + 'T12:00:00+05:30').getUTCDay();
+const teamOf = (u, date) => { for (const k of u?.departments || []) { const t = TEAM_RULES[k]; if (t && date >= t.from) return t; } return null; };
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 // minutes since midnight, India time
 const minOf = (ms) => { const p = new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false, hour: '2-digit', minute: '2-digit' }).split(':'); return (+p[0] % 24) * 60 + +p[1]; };
@@ -34,9 +43,17 @@ function createRules(ctx) {
 
   const isHoliday = (date) => (db.settings.holidays || []).includes(date);
   const workingDay = (date) => !WEEK_OFF.includes(new Date(date + 'T12:00:00+05:30').getUTCDay()) && !isHoliday(date);
-  // each person can have their own week-off days (Employees → Edit); without them, the office's (CRM_WEEK_OFF)
-  const offDays = (u) => (Array.isArray(u?.weekOff) && u.weekOff.length ? u.weekOff : WEEK_OFF);
-  const workingFor = (id, date) => !isHoliday(date) && !offDays(ctx.userById?.(id)).includes(new Date(date + 'T12:00:00+05:30').getUTCDay());
+  // week-off days: set by hand on Employees → Edit, else the team's (Sales: Tuesday), else from the attendance Excel,
+  // else the office's (CRM_WEEK_OFF)
+  const own = (u) => Array.isArray(u?.weekOff) && u.weekOff.length;
+  const offDays = (u, date = today()) => (own(u) && u.weekOffOwn ? u.weekOff : teamOf(u, date)?.weekOff || (own(u) ? u.weekOff : WEEK_OFF));
+  const teamOffDays = (u, date = today()) => teamOf(u, date)?.weekOff || WEEK_OFF;
+  const workingFor = (id, date) => !isHoliday(date) && !offDays(ctx.userById?.(id), date).includes(weekday(date));
+  // the hours for a person on a day (Sales on Sunday: 10–6); in = log in by, nologin = when the reminder goes
+  function shift(u, date = today()) {
+    const h = teamOf(u, date)?.hours?.[weekday(date)], start = h ? hm(h.start, '09:00') : START, out = h ? hm(h.out, '18:00') : OUT;
+    return { start, in: start + BUFFER, out, nologin: start + NOLOGIN_GAP };
+  }
   // everyone the rules apply to: active people except admins
   const staff = () => db.users.filter((u) => u.active !== false && u.role !== 'admin');
   const permitted = (id, date, kind) => db.permissions.some((p) => p.uid === id && p.date === date && p.status === 'approved' && (p.kind === kind || p.kind === 'both'));
@@ -46,9 +63,10 @@ function createRules(ctx) {
   // late / early for one attendance row, and whether it is allowed
   function flags(a) {
     if (!a) return {};
-    const late = a.in ? Math.max(0, minOf(a.in) - IN) : 0, early = a.out ? Math.max(0, OUT - minOf(a.out)) : 0;
+    const who = ctx.userById?.(a.uid), sh = shift(who, a.date);
+    const late = a.in ? Math.max(0, minOf(a.in) - sh.in) : 0, early = a.out ? Math.max(0, sh.out - minOf(a.out)) : 0;
     // the day someone's account is made does not count (they were not on the dashboard yet)
-    const joined = ctx.userById?.(a.uid)?.createdAt, first = joined && dayOf(joined) === a.date;
+    const joined = who?.createdAt, first = joined && dayOf(joined) === a.date;
     const leave = onLeave(a.uid, a.date) || first, work = workingFor(a.uid, a.date);
     return {
       late, early,
@@ -65,7 +83,7 @@ function createRules(ctx) {
     if (!u || u.role === 'admin') return null;
     const d = today();
     let a = db.attendance.find((x) => x.uid === u.id && x.date === d);
-    if (a?.in || minOf(now()) >= OUT) return a || null;
+    if (a?.in || minOf(now()) >= shift(u, d).out) return a || null;
     if (!a) { a = { id: uid(), uid: u.id, date: d }; db.attendance.push(a); }
     a.in = now(); a.auto = true; a.dept = dept && dept !== 'all' ? dept : '';
     save();
@@ -77,7 +95,7 @@ function createRules(ctx) {
     if (!f.late || f.lateOk || !once(`${a.date}|late|${u.id}`)) return;
     save();
     mail(ctx.HR_EMAIL, `Late login: ${u.name} at ${clock(minOf(a.in))} (${f.late} min late)`,
-      `${u.name} logged in at ${clock(minOf(a.in))} today, ${f.late} minutes after ${clock(IN)}.\n\n` +
+      `${u.name} logged in at ${clock(minOf(a.in))} today, ${f.late} minutes after ${clock(shift(u, a.date).in)}.\n\n` +
       (f.latePending ? 'They have asked for permission – approve or reject it under Approvals.\n' : 'No permission was approved for today. It shows in red on the dashboard until you approve it under Approvals.\n') +
       `\n${HUB_URL}`);
   }
@@ -86,7 +104,7 @@ function createRules(ctx) {
     if (!f.early || f.earlyOk || !once(`${a.date}|early|${u.id}`)) return;
     save();
     mail(ctx.HR_EMAIL, `Early logout: ${u.name} at ${clock(minOf(a.out))} (${f.early} min early)`,
-      `${u.name} ended the day at ${clock(minOf(a.out))}, ${f.early} minutes before ${clock(OUT)}.\n\n` +
+      `${u.name} ended the day at ${clock(minOf(a.out))}, ${f.early} minutes before ${clock(shift(u, a.date).out)}.\n\n` +
       (f.earlyPending ? 'They have asked for permission – approve or reject it under Approvals.\n' : 'No permission was approved for today. It shows in red on the dashboard until you approve it under Approvals.\n') +
       `\n${HUB_URL}`);
   }
@@ -101,16 +119,21 @@ function createRules(ctx) {
     const d = today(), m = minOf(now());
     if (isHoliday(d)) return;
     let changed = false;
-    if (m >= NOLOGIN_AT && m < OUT && once(`${d}|nologin-run`)) {
+    // "not logged in" goes at each person's own time (9:30 AM, Sales on Sunday 10:30 AM): one run per time
+    const groups = new Map();
+    for (const u of staff()) { const sh = shift(u, d); if (m >= sh.nologin && m < sh.out) groups.set(sh.nologin, [...(groups.get(sh.nologin) || []), u]); }
+    for (const [nl, people] of groups) {
+      if (!once(nl === NOLOGIN_AT ? `${d}|nologin-run` : `${d}|nologin-run|${nl}`)) continue;
       changed = true;
-      const missing = staff().filter((u) => workingFor(u.id, d) && !onLeave(u.id, d) && !db.attendance.some((a) => a.uid === u.id && a.date === d && a.in));
+      const missing = people.filter((u) => workingFor(u.id, d) && !onLeave(u.id, d) && !db.attendance.some((a) => a.uid === u.id && a.date === d && a.in));
       for (const u of missing) {
         db.notices[`${d}|nologin|${u.id}`] = now();
+        const sh = shift(u, d);
         mail(u.email, 'You have not logged in today',
-          `Hi ${u.name.split(' ')[0]},\n\nYou have not logged in to the Govianu employee dashboard today (${longDate(d)}). Office starts at ${clock(START)} – please log in by ${clock(IN)}.\n\n` +
+          `Hi ${u.name.split(' ')[0]},\n\nYou have not logged in to the Govianu employee dashboard today (${longDate(d)}). Office starts at ${clock(sh.start)} – please log in by ${clock(sh.in)}.\n\n` +
           `Log in here: ${HUB_URL}\n\nOn leave or out on work? Tell HR so they can mark it – then these emails stop.\n\nGovianu HR`);
       }
-      if (missing.length) mail(ctx.HR_EMAIL, `Not logged in by ${clock(NOLOGIN_AT)}: ${plural(missing.length, 'person')}`,
+      if (missing.length) mail(ctx.HR_EMAIL, `Not logged in by ${clock(nl)}: ${plural(missing.length, 'person')}`,
         `These people have not logged in today (${longDate(d)}):\n\n${missing.map((u) => '• ' + u.name + deptText(u)).join('\n')}\n\n` +
         `Each of them got a "you have not logged in" email. If someone is on leave, tick "On leave" for them on the dashboard Overview – they will not be emailed again today.\n\n${HUB_URL}`);
     }
@@ -178,9 +201,14 @@ function createRules(ctx) {
   function start() { clearInterval(timer); timer = setInterval(() => { try { tick(); } catch (e) { console.error('[crm rules]', e.message); } }, 60_000); timer.unref?.(); }
 
   return {
-    IN, OUT, NOLOGIN_AT, DPR_CHECK_AT, DPR_TO, DPR_CC, WEEK_OFF, clock, minOf, flags, withFlags, workingDay, workingFor, offDays, isHoliday, permitted,
+    IN, OUT, NOLOGIN_AT, DPR_CHECK_AT, DPR_TO, DPR_CC, WEEK_OFF, clock, minOf, flags, withFlags, workingDay, workingFor, offDays, teamOffDays, shift, isHoliday, permitted,
     autoCheckIn, afterCheckIn, afterCheckOut, tick, start, dprMail, poaMail, dprToday, tasksToday, staff,
-    info: () => ({ startTime: clock(START), inMin: IN, outMin: OUT, inTime: clock(IN), outTime: clock(OUT), noLoginAt: clock(NOLOGIN_AT), dprCheckAt: clock(DPR_CHECK_AT), weekOff: WEEK_OFF, dprTo: DPR_TO, dprCc: DPR_CC }),
+    // the office's hours, or a person's own for today (Sales on Sunday: 10–6)
+    info: (u) => {
+      const sh = u ? shift(u) : { start: START, in: IN, out: OUT, nologin: NOLOGIN_AT }, d = today();
+      const teams = Object.values(TEAM_RULES).filter((t) => d >= t.from).map((t) => `${t.name}: ${t.weekOff.map((x) => DAYS[x]).join(', ')} off${Object.entries(t.hours || {}).map(([k, h]) => `, ${DAYS[k]} ${clock(hm(h.start, '09:00'))} – ${clock(hm(h.out, '18:00'))}`).join('')}`);
+      return { startTime: clock(sh.start), inMin: sh.in, outMin: sh.out, inTime: clock(sh.in), outTime: clock(sh.out), noLoginAt: clock(sh.nologin), dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF, teams: teams.join(' · '), dprTo: DPR_TO, dprCc: DPR_CC };
+    },
   };
 }
 

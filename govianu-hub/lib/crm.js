@@ -81,7 +81,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '', empId: u.empId || '', designation: u.designation || '', doj: u.doj || '', weekOff: Array.isArray(u.weekOff) ? u.weekOff : [] };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '', empId: u.empId || '', designation: u.designation || '', doj: u.doj || '', weekOff: Array.isArray(u.weekOff) ? u.weekOff : [], offDays: rules.offDays(u) };
 const userById = (id) => db.users.find((u) => u.id === id);
 // Tasks people wrote for themselves are now a daily POA (plan of action) with no ticking. Open ones from before move into
 // that day's POA once, so they don't stay "overdue" forever; tasks HR gives someone stay as tasks.
@@ -204,8 +204,17 @@ function ratingFor(t) {
 }
 const taskOut = (t) => ({ ...t, rating: ratingFor(t), overdue: !t.doneAt && now() > t.dueAt, userName: userById(t.uid)?.name || '' });
 const days = (from, to) => { const out = []; for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10)); return out; };
+// A day worked (logged in and out) on one's own week off or a public holiday earns comp-off by itself – 8 h or more =
+// 1 day, 4 h or more = half a day – from 7 Dec 2026, unless a comp-off claim was made for that day.
+const AUTO_COMPOFF_FROM = '2026-12-07';
+const coDays = (ms) => { const h = ms / 3_600_000; return h >= 8 ? 1 : h >= 4 ? 0.5 : 0; };
+function autoCompoffs(id) {
+  const claimed = new Set(db.compoffs.filter((c) => c.uid === id).map((c) => c.date));
+  return db.attendance.filter((a) => a.uid === id && a.in && a.out && a.date >= AUTO_COMPOFF_FROM && !claimed.has(a.date) && !rules.workingFor(id, a.date))
+    .map((a) => ({ date: a.date, hours: Math.round((a.out - a.in) / 360_000) / 10, days: coDays(a.out - a.in), auto: true })).filter((x) => x.days).sort((a, b) => (a.date < b.date ? 1 : -1));
+}
 function compoffBalance(id) {
-  const earned = db.compoffs.filter((c) => c.uid === id && c.status === 'approved').reduce((s, c) => s + c.days, 0);
+  const earned = db.compoffs.filter((c) => c.uid === id && c.status === 'approved').reduce((s, c) => s + c.days, 0) + autoCompoffs(id).reduce((s, c) => s + c.days, 0);
   const used = db.leaves.filter((l) => l.uid === id && l.type === 'comp-off' && l.status !== 'rejected').reduce((s, l) => s + days(l.from, l.to).length, 0);
   return earned - used;
 }
@@ -842,7 +851,7 @@ router.get('/api/me', h((req) => ({
   me: pub(req.u), accounts: accountsOut(req, req.u.id), maxAccounts: MAX_ACCOUNTS, gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
   // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
   attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
-  onLeave: onLeave(req.u.id, today()), workingDay: rules.workingFor(req.u.id, today()), office: rules.info(),
+  onLeave: onLeave(req.u.id, today()), workingDay: rules.workingFor(req.u.id, today()), office: rules.info(req.u),
   dprToday: rules.dprToday(req.u.id, today()), tasksToday: rules.tasksToday(req.u.id, today()), poa: (db.poas || []).find((p) => p.uid === req.u.id && p.date === today()) || null, waGroups: db.settings.waGroups || {},
   compoffBalance: compoffBalance(req.u.id), maxTasks: MAX_TASKS,
   outings: (db.outings || []).filter((o) => o.uid === req.u.id && o.date === today()).sort((a, b) => a.out - b.out), outReasons: OUT_REASONS,
@@ -898,7 +907,8 @@ function attendanceRegister(month) {
   const days = []; for (let i = 1; i <= n; i++) { const date = `${month}-${String(i).padStart(2, '0')}`; days.push({ date, d: i, weekday: WEEKDAYS[new Date(date + 'T12:00:00+05:30').getUTCDay()], holiday: rules.isHoliday(date) }); }
   const people = db.users.filter((u) => u.role !== 'admin' && (u.active !== false || (u.removedAt && dayOf(u.removedAt) >= d0)) && (u.doj || dayOf(u.createdAt || 0)) <= dEnd);
   const rows = people.map((u) => {
-    const start = u.doj || dayOf(u.createdAt || now()), end = u.active === false && u.removedAt ? dayOf(u.removedAt) : null, off = rules.offDays(u);
+    const start = u.doj || dayOf(u.createdAt || now()), end = u.active === false && u.removedAt ? dayOf(u.removedAt) : null, off = (date) => rules.offDays(u, date);
+    const auto = autoCompoffs(u.id);
     const tot = { late: 0, early: 0, missedIn: 0, missedOut: 0, leaves: 0, dprs: db.dprs.filter((x) => x.uid === u.id && x.date.startsWith(month)).reduce((set, x) => set.add(x.date), new Set()).size };
     const cells = days.map(({ date }) => {
       if (date > t) return {};
@@ -907,6 +917,7 @@ function attendanceRegister(month) {
       const lv = db.leaves.find((l) => l.uid === u.id && l.status === 'approved' && l.from <= date && l.to >= date);
       if (a?.in) {
         const c = { in: rules.minOf(a.in), out: a.out ? rules.minOf(a.out) : null, late: Boolean(f.late && !f.lateOk), early: Boolean(f.early && !f.earlyOk) };
+        const co = auto.find((x) => x.date === date); if (co) c.co = co.days; // worked on the week off / a holiday: comp-off earned
         if (c.late) tot.late++;
         if (c.early) tot.early++;
         if (!a.out && date < t) { c.missedOut = true; tot.missedOut++; }
@@ -914,7 +925,7 @@ function attendanceRegister(month) {
       }
       if (lv) { tot.leaves++; return { code: LEAVE_CODE[lv.type] || String(lv.type).toUpperCase(), kind: 'leave' }; }
       if (rules.isHoliday(date)) return { code: 'Public Holiday', kind: 'hol' };
-      if (off.includes(new Date(date + 'T12:00:00+05:30').getUTCDay())) return { code: 'Week Off', kind: 'wo' };
+      if (off(date).includes(new Date(date + 'T12:00:00+05:30').getUTCDay())) return { code: 'Week Off', kind: 'wo' };
       if (date < t) { tot.missedIn++; return { code: 'No login', kind: 'miss' }; }
       return {};
     });
@@ -1655,7 +1666,7 @@ router.get('/api/leaves', h((req) => {
   const all = req.mgr && req.query.all;
   const mine = (x) => all || x.uid === whoFor(req);
   const name = (x) => ({ ...x, userName: userById(x.uid)?.name || '' });
-  return { leaves: db.leaves.filter(mine).sort((a, b) => b.at - a.at).map(name), compoffs: db.compoffs.filter(mine).sort((a, b) => b.at - a.at).map(name), permissions: db.permissions.filter(mine).sort((a, b) => b.at - a.at).slice(0, 200).map(name), balance: compoffBalance(whoFor(req)) };
+  return { leaves: db.leaves.filter(mine).sort((a, b) => b.at - a.at).map(name), compoffs: db.compoffs.filter(mine).sort((a, b) => b.at - a.at).map(name), autoCompoffs: all ? [] : autoCompoffs(whoFor(req)), permissions: db.permissions.filter(mine).sort((a, b) => b.at - a.at).slice(0, 200).map(name), balance: compoffBalance(whoFor(req)) };
 }));
 router.post('/api/leaves', h((req) => {
   const { from, to = from, type = 'casual', reason = '' } = req.body;
@@ -1670,6 +1681,7 @@ router.post('/api/compoffs', h((req) => {
   const { date, hours, reason = '' } = req.body;
   const hrs = Number(hours);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !(hrs > 0 && hrs <= 16)) throw err(400, 'Give the date you worked and the hours');
+  if (autoCompoffs(req.u.id).some((x) => x.date === date)) throw err(400, 'That day is already counted – comp-off for a week off or holiday you logged in on is added by itself');
   const c = { id: uid(), uid: req.u.id, date, hours: hrs, days: hrs >= 8 ? 1 : hrs >= 4 ? 0.5 : 0, reason: String(reason), status: 'pending', at: now() };
   db.compoffs.push(c); save();
   return c;
@@ -1898,7 +1910,11 @@ function setDetails(u, b) {
   }
   if (b.designation !== undefined) u.designation = String(b.designation).trim().slice(0, 60);
   if (b.doj !== undefined) { const d = String(b.doj || ''); if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw err(400, 'Date of joining: pick a date'); u.doj = d; }
-  if (b.weekOff !== undefined) u.weekOff = [...new Set((Array.isArray(b.weekOff) ? b.weekOff : []).map(Number).filter((n) => n >= 0 && n <= 6))].sort();
+  if (b.weekOff !== undefined) {
+    const w = [...new Set((Array.isArray(b.weekOff) ? b.weekOff : []).map(Number).filter((n) => n >= 0 && n <= 6))].sort();
+    const team = rules.teamOffDays(b.departments ? { ...u, departments: b.departments } : u);
+    if (!w.length || w.join() === [...team].sort().join()) { u.weekOff = []; delete u.weekOffOwn; } else if (w.join() !== (u.weekOff || []).join() || u.weekOffOwn) { u.weekOff = w; u.weekOffOwn = true; }
+  }
 }
 router.patch('/api/users/:id', mgr, h((req) => {
   const u = userById(req.params.id);
