@@ -112,7 +112,7 @@
 
   <h2>Site readiness, your part</h2>
   <div class="ready">
-    <div><b>Washroom</b><small>about ₹1 lakh</small></div>
+    <div><b>Washroom</b><small>on or near the site</small></div>
     <div><b>Power connection</b><small>meter and wiring to the site</small></div>
     <div><b>Clean and level</b><small>clearing, levelling</small></div>
     <div><b>Concreting and gate</b><small>basic entry, a gate, lighting</small></div>
@@ -137,11 +137,10 @@
       var x = S.startersFor(document.getElementById('pSize').value, document.getElementById('pRoad').value);
       if (!x) { out.innerHTML = '<tr><td>Enter the size of your plot</td><td>–</td></tr>'; return; }
       out.innerHTML = x.items.map(function (i) {
-        return '<tr><td><b>' + i.name + '</b><br><small>' + i.how + (i.invest ? ', setup about ' + S.money(i.invest) : ', no setup cost to you') + '</small></td><td>' + S.money(i.own) + ' a month</td></tr>';
+        return '<tr><td><b>' + i.name + '</b><br><small>' + i.how + '' + '</small></td><td>' + S.money(i.own) + ' a month</td></tr>';
       }).join('') +
-        '<tr><td>You invest in total</td><td>about ' + S.money(x.invest) + '</td></tr>' +
         '<tr class="total"><td>Your 50% share, every month</td><td>about ' + S.money(x.own) + '</td></tr>' +
-        '<tr><td>Money back in</td><td>' + S.months(x.backMonths) + '</td></tr>' +
+        '<tr><td>How much to invest</td><td>depends on your site – your relationship manager tells you after the CTA</td></tr>' +
         '<tr><td>If our partner invests instead (25%)</td><td>about ' + S.money(x.partner) + ' a month</td></tr>' +
         '<tr><td>The same money in plain rent</td><td>2–3% a year</td></tr>';
     }

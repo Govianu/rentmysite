@@ -508,10 +508,10 @@ footer .brand{color:#fff}
       if (!x) { res.innerHTML = '<b>Enter the size of your plot above</b><p>We show what small businesses on it can earn for you.</p>'; return; }
       var yes = pick === 'yes', where = 'On your ' + x.size.toLocaleString('en-IN') + ' sq ft plot';
       res.innerHTML = (yes
-        ? '<b>Invest about ' + S.money(x.invest) + ', get about ' + S.money(x.own) + ' a month</b><p>' + where + ', starting small. Money back in ' + S.months(x.backMonths) + ', then it keeps earning. You get 50% of the profit and the assets are yours.</p>'
+        ? '<b>You invest, you get about ' + S.money(x.own) + ' a month</b><p>' + where + ', starting small. You get 50% of the profit and the assets are yours. How much to invest depends on your site and its revenue streams: our team tells you after looking at your site, once you sign the CTA.</p>'
         : '<b>Our partner invests, you get about ' + S.money(x.partner) + ' a month</b><p>' + where + '. We set it all up with our investing partner and you get 25% of the profit, under a 5-year agreement.</p>')
         + '<ul class="inv-list">' + x.items.map(function (i) {
-          return '<li><span>' + esc(i.name) + '<small>' + esc(i.how) + '</small></span><span>' + S.money(yes ? i.own : i.partner) + ' a month<small>' + (yes ? (i.invest ? 'setup about ' + S.money(i.invest) : 'no setup cost to you') : 'partner sets it up') + '</small></span></li>';
+          return '<li><span>' + esc(i.name) + '<small>' + esc(i.how) + '</small></span><span>' + S.money(yes ? i.own : i.partner) + ' a month<small>' + (yes ? 'your 50%' : 'your 25%') + '</small></span></li>';
         }).join('') + '</ul>';
     }
     box.addEventListener('click', function (e) { var b = e.target.closest('button[data-inv]'); if (b) { pick = b.dataset.inv; show(); } });

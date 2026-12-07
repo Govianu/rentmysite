@@ -52,6 +52,22 @@ router.get('/report', async (req, res) => {
 // The feasibility report: verdict, key indicators and every commercial revenue stream for this space.
 // With an Anthropic key, AI streams for this exact site are fetched in the background; the page asks again
 // (refresh=1) to pick them up.
+// The owner sees what they can earn, never what to invest: the amount depends on the site and the streams and our
+// team gives it after the CTA is signed. So no setup cost, investment or money-back figure leaves the server.
+function noInvestFigures(report, starters) {
+  const strip = (x) => {
+    const y = { ...x };
+    if (y.invest) y.invest = { basis: y.invest.basis || '' };
+    if (y.options) y.options = Object.fromEntries(Object.entries(y.options).map(([k, o]) => [k, { profitMonthly: o.profitMonthly }]));
+    delete y.investment; delete y.setupCost;
+    return y;
+  };
+  const totals = { ...report.totals }; delete totals.investLow; delete totals.investHigh;
+  return {
+    ...report, totals, core: (report.core || []).map(strip), addOns: (report.addOns || []).map(strip), ai: report.ai ? { ...report.ai, streams: (report.ai.streams || []).map(strip) } : report.ai,
+    starters: starters ? { ...starters, invest: undefined, backMonths: undefined, returnPct: undefined, items: starters.items.map((i) => ({ ...i, invest: undefined, backMonths: undefined })) } : starters,
+  };
+}
 router.get('/feasibility', async (req, res) => {
   const f = require('../utils/feasibility');
   const u = req.user;
@@ -67,7 +83,7 @@ router.get('/feasibility', async (req, res) => {
   }
   // small businesses to start with on this plot (car parking, one-day events, a hoarding or shoots) – public/js/starters.js
   const starters = require('../public/js/starters').startersFor(u.space?.size, u.space?.road);
-  res.json({ ...f.feasibilityFor(u), starters, plan: u.plan?.choice || '', aiConfigured: f.aiConfigured(), aiPending });
+  res.json({ ...noInvestFigures(f.feasibilityFor(u), starters), plan: u.plan?.choice || '', aiConfigured: f.aiConfigured(), aiPending });
 });
 
 router.post('/space', async (req, res) => {
