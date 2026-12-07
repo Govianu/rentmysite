@@ -659,14 +659,13 @@ async function feasibilityText(lead, timeline) {
   if (!sp.type || sp.type === 'Other') return startLines.join('\n');
   const f = require('../../utils/feasibility').feasibilityFor({ space: { type: sp.type, size: sp.sizeSqft, road: sp.road === 'unknown' ? 'main' : sp.road, location: sp.place } });
   const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
-  const lines = [...startLines, 'BIGGER BUSINESSES they can add later (only if they ask, or the plot is large):', `Space: ${sp.property || sp.type} (${sp.sizeSqft.toLocaleString('en-IN')} sq ft, ${sp.road} road${sp.place ? ', ' + sp.place : ''})`];
+  const lines = [...startLines, 'BIGGER BUSINESSES they can add later (only if they ask; name them – NEVER quote their setup cost or investment, it scares owners):', `Space: ${sp.property || sp.type} (${sp.sizeSqft.toLocaleString('en-IN')} sq ft, ${sp.road} road${sp.place ? ', ' + sp.place : ''})`];
   for (const c of f.core.filter((x) => x.monthly)) {
-    lines.push(`- ${c.name}: about ${inr(c.monthly)} a month site revenue; investment ${c.invest ? `${inr(c.invest.low)}–${inr(c.invest.high)} (${c.invest.basis})` : 'little'}${c.options ? `; if they invest: about ${inr(c.options.selfFunded.profitMonthly)} profit a month, money back in about ${c.options.selfFunded.paybackMonths} months` : ''}; feasibility ${c.feasibility}`);
+    lines.push(`- ${c.name}: about ${inr(c.monthly)} a month site revenue; feasibility ${c.feasibility}`);
   }
   for (const a of f.addOns.slice(0, 3)) lines.push(`- Add-on ${a.name}: ${inr(a.low)}–${inr(a.high)} a month; the brand or operator pays this setup (${a.funding})`);
   const more = require('../../public/js/streams').forText(`${sp.property || ''} ${sp.type}`, { road: sp.road }).slice(0, 15).map((x) => x.name);
   if (more.length) lines.push(`Other streams from our library of 100+ that fit this kind of space (suggest 2–3 relevant ones, no figures): ${more.join(', ')}`);
-  lines.push(`All core streams together: about ${inr(f.totals.core)} a month; total investment ${inr(f.totals.investLow)}–${inr(f.totals.investHigh)}`);
   return lines.join('\n');
 }
 

@@ -13,10 +13,12 @@
     // Set so a 60×40 ft main-road plot earns the owner about ₹50,000 a month at 50% (Govianu's figures, 3 Dec 2026)
     sqftPerCar: 400,           // a car with room to move: 300–500 sq ft
     carPerMonth: 9000,         // pay-and-park by the hour plus monthly passes, per car space, main road (about ₹300 a day)
-    parkingSetup: [40000, 5000], // lights, signboard, a small cabin, barrier and ticketing: base + per car
+    // A STARTER setup, kept small on purpose (owners take fright at lakhs): more is added from the earnings, step by step
+    parkingSetup: [25000, 500, 75000], // signboard, lights, a small cabin and ticketing to start: base + per car, capped
+
     eventsPerMonth: 6,         // one-day events: birthdays, small functions, pop-up stalls, mostly weekends
     eventFee: [[3000, 15000], [10000, 25000], [25000, 50000], [Infinity, 80000]], // [up to sq ft, ₹ per day]
-    eventSetup: [100000, 10],  // lights, power points and a shade: base + per sq ft (as the report's markets setup)
+    eventSetup: [30000, 1, 60000], // lights and power points (organisers bring tents and decor): base + per sq ft, capped
     hoarding: [[10000, 35000], [Infinity, 50000]], // [up to sq ft, ₹ a month]; the advertiser puts it up
     shootDays: 3, shootFee: 15000 // photo and film shoots off the main road: production houses pay per day
   };
@@ -38,9 +40,9 @@
     var f = ROAD[road], list = [];
     var cars = Math.max(1, Math.floor(size / RATES.sqftPerCar));
     list.push(item('parking', 'Car parking', cars + ' car' + (cars > 1 ? 's' : '') + ' on pay-and-park and monthly passes',
-      RATES.parkingSetup[0] + RATES.parkingSetup[1] * cars, cars * RATES.carPerMonth * f));
+      Math.min(RATES.parkingSetup[2], RATES.parkingSetup[0] + RATES.parkingSetup[1] * cars), cars * RATES.carPerMonth * f));
     list.push(item('events', 'One-day events', 'Birthdays, small functions and pop-up stalls, about ' + RATES.eventsPerMonth + ' days a month',
-      RATES.eventSetup[0] + RATES.eventSetup[1] * size, RATES.eventsPerMonth * band(RATES.eventFee, size) * f));
+      Math.min(RATES.eventSetup[2], RATES.eventSetup[0] + RATES.eventSetup[1] * size), RATES.eventsPerMonth * band(RATES.eventFee, size) * f));
     if (road === 'main') list.push(item('hoarding', 'Hoarding for brand ads', 'The advertiser puts it up and pays every month', 0, band(RATES.hoarding, size)));
     else list.push(item('shoots', 'Photo and film shoots', 'Production houses pay per day, about ' + RATES.shootDays + ' days a month', 0, RATES.shootDays * RATES.shootFee * f));
     var invest = 0, own = 0, partner = 0;
