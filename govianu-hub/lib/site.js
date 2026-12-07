@@ -174,7 +174,8 @@ async function askReadiness({ send = false } = {}) {
 
 // "You snooze, you lose": four opportunity messages, one every 3 days, to RentMySite potential leads who went
 // quiet (no reply for 2 days) after the readiness + investment message, until they sign the CTA or agree.
-const OPPORTUNITIES = ['rms_opportunity_courts', 'rms_opportunity_parking', 'rms_opportunity_hoarding', 'rms_opportunity_ev'];
+// only the messages without big investment figures (courts ₹20 lakh and a ₹2 lakh hoarding scared owners off)
+const OPPORTUNITIES = ['rms_opportunity_parking', 'rms_opportunity_ev'];
 async function opportunityTick({ send = false } = {}) {
   const engine = require('./engine');
   const { TEMPLATES, approvedNames } = require('./followup');
@@ -196,7 +197,7 @@ async function opportunityTick({ send = false } = {}) {
         else await engine.hubSend(null, lead.phone, { template: name, templateBody: { name: firstName(lead.name) }, shownText: text, by: 'ai' });
         lead.opportunitiesSent = n + 1;
         lead.opportunityAt = t;
-        logActivity(null, 'ai_reply', lead, `Missed-opportunity message ${n + 1} of 4 (${name.replace('rms_opportunity_', '')})`);
+        logActivity(null, 'ai_reply', lead, `Missed-opportunity message ${n + 1} of ${OPPORTUNITIES.length} (${name.replace('rms_opportunity_', '')})`);
         row.sent = true;
       } catch (e) { row.error = e.message; }
     }
