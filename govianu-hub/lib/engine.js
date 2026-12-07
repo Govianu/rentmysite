@@ -857,8 +857,9 @@ async function campaignTick() {
   const c = db.settings.campaign;
   const out = require('./outreach'), o = out.settings();
   if ((!db.campaignRunning && !db.outreachRunning) || now() < nextSendAt) return;
-  const h = new Date().getHours();
-  const today = new Date().toISOString().slice(0, 10);
+  // sending hours and the daily count are India time, whatever the server's clock is set to
+  const h = Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false })) % 24;
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   if (db.sentToday.date !== today) db.sentToday = { date: today, count: 0, pmb: 0 };
   // PMB outreach (schools …) runs on its own switch, hours and daily limit; everything else is the main campaign
   const sentPmb = db.sentToday.pmb || 0;
