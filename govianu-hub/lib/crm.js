@@ -1690,10 +1690,11 @@ router.post('/api/requests/:id/email', h(async (req) => {
   const text = [`${title} from ${u.name}${depts ? ' (' + depts + ')' : ''}`, '', what, `Reason: ${x.reason || '—'}`, `Status: ${x.status}${x.decidedBy ? ' (by ' + x.decidedBy + ')' : ''}`, '',
     `Sent from the Govianu employee dashboard by ${u.name} <${u.email}>. HR approves it on the dashboard under Approvals. Reply to this email to answer ${u.name.split(' ')[0]}.`].join('\n');
   const subject = [title, u.name, kind === 'leave' ? dmy(x.from) : dmy(x.date)].join(' – ');
-  try { await deliver(rules.DPR_TO, subject, text, { cc: real ? u.email : undefined, replyTo: real ? u.email : undefined, fromName: u.name, asUser: u.id }); }
+  const viaGmail = !!(u.gmail?.rt && gmail.configured());
+  try { await deliver(rules.DPR_TO, subject, text, { cc: [rules.DPR_CC, real ? u.email : ''].filter(Boolean).join(', ') || undefined, replyTo: real ? u.email : undefined, fromName: u.name, asUser: u.id }); }
   catch (e) { emailTries.delete(id); throw err(400, 'Could not send the email: ' + e.message); }
   x.emailedAt = now(); save();
-  return { ok: true, to: rules.DPR_TO, emailedAt: x.emailedAt };
+  return { ok: true, to: rules.DPR_TO, from: viaGmail && !u.gmail?.error ? u.gmail.email : '', emailedAt: x.emailedAt };
 }));
 router.patch('/api/leaves/:id', mgr, h((req) => {
   const l = db.leaves.find((x) => x.id === req.params.id) || db.compoffs.find((x) => x.id === req.params.id) || db.permissions.find((x) => x.id === req.params.id);
