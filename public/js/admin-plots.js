@@ -61,14 +61,14 @@
   function pinsHtml() {
     if (!pins.length) return '';
     const todo = pins.filter((l) => !l.siteStatus).length;
-    return `<h2 style="margin:0 0 .3rem">Google pins to approve (${todo})</h2>
-      <p class="meta">Potential leads from WhatsApp who shared the location of their space. Open the pin, check the site, then approve it or mark it not suitable.</p>
+    return `<h2 style="margin:0 0 .3rem">Sites to approve (${todo})</h2>
+      <p class="meta">Potential leads who signed the CTA or shared the location of their space on WhatsApp. Open the pin, check the site, then approve it or mark it not suitable. No pin yet? Ask them for the location in the chat.</p>
       ${pins.map((l) => `<article class="pa-item" style="grid-template-columns:1fr" data-pin="${esc(l.phone)}"><div>
-        <div class="item-top"><h3>${esc(l.name || '+' + l.phone)}</h3>${l.siteStatus === 'approved' ? '<span class="pill approved">Site approved</span>' : l.siteStatus === 'rejected' ? '<span class="pill rejected">Not suitable</span>' : '<span class="pill pending">Pin to check</span>'}</div>
+        <div class="item-top"><h3>${esc(l.name || '+' + l.phone)}</h3>${l.ctaSigned ? '<span class="pill approved">CTA signed</span>' : ''}${l.siteStatus === 'approved' ? '<span class="pill approved">Site approved</span>' : l.siteStatus === 'rejected' ? '<span class="pill rejected">Not suitable</span>' : l.mapPin ? '<span class="pill pending">Pin to check</span>' : '<span class="pill pending">No Google pin yet</span>'}</div>
         <p class="meta">+${esc(l.phone)}${l.funding ? ` · ${esc(FUND[l.funding] || l.funding)}` : ''}${l.assignedName ? ` · with ${esc(l.assignedName)}` : ''}</p>
         ${l.aiSummary ? `<p class="item-body">${esc(l.aiSummary)}</p>` : ''}
         ${l.siteNote ? `<p class="meta">Note: ${esc(l.siteNote)}</p>` : ''}
-        <div class="pa-actions"><a class="btn ghost small" href="${esc(l.mapPin)}" target="_blank" rel="noopener">📍 Open Google pin</a>
+        <div class="pa-actions">${l.mapPin ? `<a class="btn ghost small" href="${esc(l.mapPin)}" target="_blank" rel="noopener">📍 Open Google pin</a>` : ''}
           ${l.siteStatus !== 'approved' ? '<button class="btn small" type="button" data-site="approved">✓ Approve site</button>' : ''}
           ${l.siteStatus !== 'rejected' ? '<button class="btn warn small" type="button" data-site="rejected">Not suitable</button>' : ''}
           <a class="btn ghost small" href="#comms">Open chat in WhatsApp &amp; Calls</a></div>
@@ -78,7 +78,7 @@
   async function load() {
     const [d, hot] = await Promise.all([api('/plots/admin/list?status=' + status), api('/hub/leads?view=hot&limit=200').catch(() => null)]);
     data = d;
-    pins = ((hot && hot.rows) || []).filter((l) => l.mapPin).sort((a, b) => Boolean(a.siteStatus) - Boolean(b.siteStatus));
+    pins = ((hot && hot.rows) || []).filter((l) => l.mapPin || l.ctaSigned).sort((a, b) => Boolean(a.siteStatus) - Boolean(b.siteStatus));
     if (typeof setCount === 'function') setCount('plots', (data.counts.pending_review || 0) + (data.counts.kyc || 0) + pins.filter((l) => !l.siteStatus).length);
     const nav = document.querySelector('[data-view="plots"]');
     if (nav) nav.dataset.count = data.counts.pending_review || '';

@@ -108,7 +108,7 @@ async function handleSiteEvent(ev) {
     if (!lead.brand) lead.brand = brand;
     lead.ctaSignedAt = now();
     lead.potential = true;
-    lead.stage = 'cta_sent';
+    if (lead.stage !== 'lost') lead.stage = 'signed';
     const what = `✅ Signed the CTA on the website${ev.signedAs ? ` (as ${ev.signedAs})` : ''} – take it forward`;
     lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
     logActivity(null, 'note', lead, what);

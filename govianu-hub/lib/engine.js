@@ -995,7 +995,14 @@ function backfillPins() {
   if (n) { console.log(`[hub] picked up ${n} Google pins from earlier messages`); save(); }
 }
 
+// leads who signed the CTA but were left on "cta sent" (the old code set that stage on signing)
+function fixSignedStages() {
+  let n = 0;
+  for (const l of Object.values(db.leads)) if (l.ctaSignedAt && !['signed', 'lost'].includes(l.stage)) { l.stage = 'signed'; n++; }
+  if (n) { console.log(`[engine] ${n} CTA-signed leads moved to stage "signed"`); save(); }
+}
 function startEngine() {
+  fixSignedStages();
   backfillPins();
   backfillAgents();
   backfillContacts();
