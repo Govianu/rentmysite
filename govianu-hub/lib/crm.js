@@ -1345,7 +1345,7 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr };
   if (req.mgr) {
@@ -1394,6 +1394,13 @@ router.post('/api/govcalls/:phone/assign', mgr, h(async (req) => {
   await govOf().assign(lead, { to, by: req.u.name, why: 'given by ' + req.u.name });
   return govRow(lead);
 }));
+// ── Re-approach (enquiries of the last months, lib/govreach.js): HR / admin start, pause and watch it ──
+const reachOf = () => require('./govreach');
+router.get('/api/govreach', mgr, h(async () => ({ ...reachOf().stats(), templateStatus: await reachOf().templateStatus().catch(() => '') })));
+router.post('/api/govreach/import', mgr, h(async () => { try { const r = await reachOf().importLeads(); reachOf().syncSheet().catch(() => {}); return { ...r, ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
+router.post('/api/govreach/template', mgr, h(async () => { try { return await reachOf().createTemplate(); } catch (e) { throw err(400, e.message); } }));
+router.post('/api/govreach/run', mgr, h((req) => reachOf().setOn(Boolean(req.body.on), Number(req.body.perDay) || 0)));
+router.post('/api/govreach/sync', mgr, h(async () => { try { await reachOf().syncSheet(); return reachOf().stats(); } catch (e) { throw err(400, e.message); } }));
 // HR / admin: make the WhatsApp template the first message uses (Meta approves it, usually within minutes)
 router.post('/api/govcalls/template', mgr, h(async () => {
   try { return await govOf().createTemplate(); } catch (e) { throw err(400, e.message); }

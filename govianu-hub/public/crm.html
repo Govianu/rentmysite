@@ -781,6 +781,7 @@ function salesCalls(){
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
+    var rq = document.createElement("div"); rq.style.margin = "0 0 1rem"; gq.after(rq); reachCard(rq);
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     document.getElementById("cwho").onchange = function(e){ S.callWho = e.target.value; salesCalls(); };
     V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });
@@ -835,6 +836,33 @@ function govQueue(el, mgr){
     el.querySelectorAll("[data-govchat]").forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); govChat(b.dataset.govchat, d.team, function(){ govQueue(el, mgr); }); }; });
     if (S.openGov) { var p = S.openGov; S.openGov = null; govChat(p, d.team, function(){ govQueue(el, mgr); }); }
   }).catch(function(e){ el.innerHTML = '<section class="card"><h2>Missed calls on 8088 330 330 (Govianu)</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
+}
+/* ───────── Re-approach: Govianu enquiries of the last months, messaged again from 806 (HR / admin) ───────── */
+function reachCard(el){
+  if (!el) return;
+  api("/govreach").then(function(d){
+    var s = d.settings || {}, c = d.counts || {}, on = s.on;
+    var setup = !d.source ? "Add GOV_REACH_SOURCE_ID (the projects sheet) to the hub .env." : !d.sheet ? "Add GOV_REACH_SHEET_ID (the new re-approach sheet) to the hub .env." : "";
+    el.innerHTML = '<section class="card"><div class="sechead"><h2>Re-approach – enquiries of the last ' + (s.months || 6) + ' months</h2>' + (d.sheet ? '<a class="linkbtn" target="_blank" rel="noopener" href="' + esc(d.sheet) + '">Open the sheet</a>' : "") + "</div>" +
+      '<p class="meta" style="margin:0 0 .5rem">People who enquired (Enquiry tab) get a WhatsApp from 806 about what they asked then. The assistant answers; anyone who looks interested is given to Sales in turn and shows in the list above. Status of everyone is kept in the sheet.</p>' +
+      (setup ? '<p class="meta" style="color:var(--warn)">' + esc(setup) + (d.serviceEmail ? " Share both sheets with " + esc(d.serviceEmail) + " (Editor for the new one)." : "") + "</p>" : "") +
+      '<p style="margin:.3rem 0">' + plural(d.total || 0, "person", "people") + " in the list" + (d.importedAt ? " · imported " + when(d.importedAt) : "") + " · sent today " + (d.sentToday || 0) + "</p>" +
+      '<p class="meta" style="margin:.2rem 0 .6rem">' + (Object.keys(c).map(function(k){ return esc(k) + ": <b>" + c[k] + "</b>"; }).join(" · ") || "Nothing imported yet.") + "</p>" +
+      '<p class="meta" style="margin:0 0 .6rem">Message template <b>' + esc(d.template) + "</b>: " + (d.templateStatus === "approved" ? '<span class="pill ok">approved</span>' : '<span class="pill warn">' + esc(d.templateStatus || "unknown") + '</span> <button class="linkbtn" id="rtpl">Create / check</button>') + "</p>" +
+      '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap"><button class="btn ghost sm" id="rimp">Import from the Enquiry tab</button><button class="btn ghost sm" id="rsync">Update the sheet now</button>' +
+        '<label for="rpd" style="margin:0 0 0 .5rem">Per day</label><input id="rpd" type="number" min="1" max="500" value="' + (s.perDay || 100) + '" style="width:5.5rem">' +
+        (on ? '<button class="btn sm bad" id="rrun" data-on="0">Pause sending</button><span class="pill ok">Sending, 10 am – 7 pm</span>' : '<button class="btn sm" id="rrun" data-on="1">Start sending</button>' + (s.pausedReason ? '<span class="pill bad">' + esc(s.pausedReason) + "</span>" : '<span class="pill">Not sending</span>')) + "</div>" +
+      (d.sync && d.sync.error ? '<p class="meta" style="color:var(--bad)">Sheet: ' + esc(d.sync.error) + "</p>" : d.sync && d.sync.at ? '<p class="meta">Sheet updated ' + when(d.sync.at) + "</p>" : "") + "</section>";
+    var again = function(){ reachCard(el); };
+    var b = document.getElementById("rimp"); if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Importing…"; api("/govreach/import", {method: "POST"}).then(function(r){ toast(plural(r.added, "new person", "new people") + " added (" + r.found + " found, " + r.notInterested + " not interested / DND skipped)"); again(); }).catch(function(e){ b.disabled = false; b.textContent = "Import from the Enquiry tab"; fail(e); }); };
+    var y = document.getElementById("rsync"); if (y) y.onclick = function(){ y.disabled = true; api("/govreach/sync", {method: "POST"}).then(function(){ toast("Sheet updated"); again(); }).catch(function(e){ y.disabled = false; fail(e); }); };
+    var t = document.getElementById("rtpl"); if (t) t.onclick = function(){ t.disabled = true; api("/govreach/template", {method: "POST"}).then(function(r){ toast("Template: " + r.status); again(); }).catch(fail); };
+    var r = document.getElementById("rrun"); if (r) r.onclick = function(){
+      var start = r.dataset.on === "1", pd = +document.getElementById("rpd").value || 100;
+      if (start && !confirm("Start sending the re-approach WhatsApp from 806?\n\nUp to " + pd + " people a day, 10 am – 7 pm, newest enquiries first, to the " + (d.total || 0) + " people in the list (only once the template is approved).")) return;
+      api("/govreach/run", {method: "POST", body: {on: start, perDay: pd}}).then(function(){ toast(start ? "Sending started" : "Sending paused"); again(); }).catch(fail);
+    };
+  }).catch(function(e){ el.innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
 function govChat(phone, team, done){
   var dlg = document.getElementById("govd");

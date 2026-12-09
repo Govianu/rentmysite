@@ -143,7 +143,7 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   save();
   const engine = require('./engine');
   await teamNotify(lead, assignedText(lead, u, to ? 'given by ' + (by || 'HR') : 'in turn'), [u]);
-  await engine.alertEmployee(asEmp(u), `📞 ${to ? 'Given to you' : 'New Govianu caller for you'}: ${lead.name || '+' + lead.phone} (${why}). ${lead.aiSummary ? lead.aiSummary + '\n' : ''}Our assistant is asking them on WhatsApp what the call was about – open the chat, then call them back.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
+  await engine.alertEmployee(asEmp(u), `📞 ${to ? 'Given to you' : 'New Govianu caller for you'}: ${lead.name || '+' + lead.phone} (${why}). ${lead.aiSummary ? lead.aiSummary + '\n' : ''}${lead.govReach && !lead.govMissedAt ? 'They enquired earlier, replied to our WhatsApp and look interested – read the chat, then call them.' : 'Our assistant is asking them on WhatsApp what the call was about – open the chat, then call them back.'}`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
   return u;
 }
 
@@ -216,9 +216,9 @@ async function teamNotify(lead, text, skip = []) {
 }
 function assignedText(lead, u, how) {
   const n = lead.govMissedCount || 0;
-  return [`📞 Govianu ${lead.govMissedAt ? 'missed call' : 'WhatsApp enquiry'} – given to ${u.name}`,
+  return [`📞 Govianu ${lead.govMissedAt ? 'missed call' : lead.govReach ? 're-approach lead – interested' : 'WhatsApp enquiry'} – given to ${u.name}`,
     `Caller: ${lead.name || 'not known'} (+${lead.phone})`,
-    lead.govMissedAt ? `Called 8088 330 330: ${fmtWhen(lead.govMissedAt)}${n > 1 ? ` (${n} missed calls so far)` : ''}` : `Wrote to the Govianu WhatsApp: ${fmtWhen(lead.lastInboundAt || now())}`,
+    lead.govReach && !lead.govMissedAt ? `Enquired earlier about ${lead.reachInterest || "our projects"}; replied to our re-approach WhatsApp` : lead.govMissedAt ? `Called 8088 330 330: ${fmtWhen(lead.govMissedAt)}${n > 1 ? ` (${n} missed calls so far)` : ''}` : `Wrote to the Govianu WhatsApp: ${fmtWhen(lead.lastInboundAt || now())}`,
     `Given to: ${u.name} – ${how} at ${fmtWhen(now())}`,
     lead.aiSummary ? `About: ${lead.aiSummary}` : 'About: our assistant is asking them on WhatsApp',
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');

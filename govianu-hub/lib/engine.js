@@ -81,8 +81,11 @@ const nurture = () => setTimeout(() => require('./site').askReadiness({ send: tr
 // stopped for this chat (a person took over) – unless it's a Govianu chat whose Sales person is off today
 const aiStopped = (lead) => Boolean(lead.aiPaused && !gov.aiCovers(lead));
 const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !aiStopped(lead));
-const shouldAlert = (lead) => isHot(lead) || !aiHandles(lead);
+// re-approached leads nobody has been given yet: no alerts (they come once the assistant finds them interested)
+const shouldAlert = (lead) => !reach().quiet(lead) && (isHot(lead) || !aiHandles(lead));
+const reach = () => require('./govreach');
 async function alertLeadTeam(lead, text) {
+  if (reach().quiet(lead)) return;
   if (gov.isGov(lead)) return gov.alertSales(lead, text);
   const owner = employee(lead.assignedTo);
   for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, text, lead.phone, { email: true });
@@ -244,7 +247,7 @@ async function handleWhatsApp(ev) {
       if (isStaff) return; // staff replying to an alert
       const text = textOf(p.data);
       // someone we approached first answers STOP / not interested: no more messages, no AI reply
-      if (require('./outreach').isOutreach(db.leads[phone]) && require('./outreach').OPT_OUT.test(String(text))) {
+      if ((require('./outreach').isOutreach(db.leads[phone]) || reach().isReach(db.leads[phone])) && require('./outreach').OPT_OUT.test(String(text))) {
         const l = db.leads[phone];
         Object.assign(l, { optedOut: true, dnd: true, lastInboundAt: Date.parse(p.created || ev.timestamp) || now(), waWindowUntil: Date.parse(conv.expire_at) || now() + 24 * 60 * MIN });
         if (l.campaign?.state === 'queued' || l.campaign?.state === 'sent') l.campaign.state = 'replied';
@@ -261,7 +264,7 @@ async function handleWhatsApp(ev) {
       // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
       if (myop.extraWaIds()) lead.waVia = lineBrand || 'main';
       autoAssign(lead);
-      if (gov.isGov(lead) && !gov.salesOf(lead)) await gov.assign(lead, { why: 'WhatsApp message' });
+      if (gov.isGov(lead) && !gov.salesOf(lead) && !reach().quiet(lead)) await gov.assign(lead, { why: 'WhatsApp message' });
       lead.lastInboundAt = at;
       const pin = String(text).match(/https?:\/\/(?:maps\.google\.[a-z.]+\/\S*|(?:www\.)?google\.[a-z.]+\/maps\S*|maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+)/i);
       if (pin) { lead.mapPin = pin[0]; lead.mapPinAt = at; }
@@ -806,6 +809,12 @@ async function aiReply(phone) {
   if (isGov) {
     if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
     if (out.reply.trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; }
+    // a re-approached lead who looks like a buyer: given to a Sales person now (then on the dashboard, alerted)
+    if (reach().quiet(lead) && (['qualified', 'needs_human'].includes(out.stage) || out.rating >= 4)) {
+      await gov.assign(lead, { why: 're-approach – interested' });
+      if (out.stage === 'qualified') { advance(lead, 'qualified'); lead.aiQualifiedAlerted = true; }
+      return save();
+    }
     if (out.stage === 'qualified' && !lead.aiQualifiedAlerted) { advance(lead, 'qualified'); lead.aiQualifiedAlerted = true; await gov.alertSales(lead, `🔥 Govianu caller ready for you: ${lead.name || fmtPhone(phone)}\n${out.summary}\nCall them now.`); }
     if (out.stage === 'needs_human') await gov.alertSales(lead, `🙋 Wants a person: ${lead.name || fmtPhone(phone)} (Govianu)\n${out.summary}\nThe assistant is chatting with them – reply or call to take over.`);
     if (out.stage === 'not_interested') { lead.aiFlag = 'not_interested'; resolvePending(phone, null, 'AI: not interested'); }
@@ -1106,6 +1115,7 @@ function startEngine() {
   setInterval(aiSweep, 60_000);
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
   setInterval(() => gov.callbackTick().catch((e) => console.error('[govianu call-backs]', e.message)), 60_000);
+  reach().start();
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
   setInterval(() => require('./outreach').autopilotTick(require('./leads').skipReason).catch((e) => console.error('[outreach]', e.message)), 5 * 60_000);
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);
