@@ -23,7 +23,9 @@ function setActive(lead, on) {
   }
 }
 // the messages of the Govianu chat (an RMS / PMB contact: only since they started talking to Govianu)
-const govMessages = (lead, all) => (lead.brand === BRAND ? all : all.filter((m) => (m.at || 0) >= (lead.govSince || 0)));
+// (callers from before govSince existed: from when they were first given to Sales)
+const govStart = (lead) => (lead.brand === BRAND ? 0 : lead.govSince || lead.salesAssignedAt || 0);
+const govMessages = (lead, all) => all.filter((m) => (m.at || 0) >= govStart(lead));
 const CRM_URL = () => (process.env.CRM_URL || 'https://hub.govianu.com/crm').replace(/\/$/, '');
 const leadLink = (phone) => `${CRM_URL()}?gl=${encodeURIComponent(phone)}`;
 
@@ -123,4 +125,4 @@ async function alertSales(lead, text) {
   for (const e of alertees(lead)) await engine.alertEmployee(e, text, lead.phone).catch((x) => console.error('[govianu] alert', x.message));
 }
 
-module.exports = { BRAND, isGov, everGov, setActive, govMessages, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

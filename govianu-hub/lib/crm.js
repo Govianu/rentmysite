@@ -1339,7 +1339,7 @@ function govRow(lead) {
     assignedBy: lead.salesAssignedBy === 'turn' ? 'in turn' : lead.salesAssignedBy ? 'by ' + lead.salesAssignedBy : '',
     pickedBy: cb.by, pickedAt: cb.pickedAt, pickedHow: cb.how, calledAt: ins.length ? ins[ins.length - 1].at : lead.govMissedAt || null, callsIn: ins.length, callsMissed: ins.filter((c) => c.status !== 'bridged').length,
     last: last ? { dir: last.dir, text: String(last.text || '').slice(0, 160), at: last.at } : null, lastInAt: lastIn?.at || null,
-    waiting: pend?.status === 'open', status, summary: lead.brand === 'govianu' || (lead.aiSummaryAt || 0) >= (lead.govSince || 0) ? lead.aiSummary || '' : '', aiPaused: Boolean(lead.aiPaused),
+    waiting: pend?.status === 'open', status, summary: (lead.aiSummaryAt || 0) >= govOf().govStart(lead) ? lead.aiSummary || '' : '', aiPaused: Boolean(lead.aiPaused),
     windowOpen: Boolean(require('./engine').windowOpen(lead)), stage: lead.stage || '', createdAt: lead.createdAt || null,
   };
 }
