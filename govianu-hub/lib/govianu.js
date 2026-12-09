@@ -100,6 +100,25 @@ function pickSales() {
   return tied[Math.floor(Math.random() * tied.length)];
 }
 
+// Is the caller's Sales person (or, if nobody has them yet, the whole Sales team) off today – week off (Sales: Tuesday),
+// holiday or leave? Then the assistant covers the chat, and says when they will be called.
+const dayAfter = (d, n) => new Date(Date.parse(d + 'T12:00:00+05:30') + n * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+function working(u, d) { try { const c = crm(); return c.rules.workingFor(u.id, d) && !c.onLeave(u.id, d); } catch { return true; } }
+function salesAway(lead) {
+  const d = today();
+  const people = salesOf(lead) ? [salesOf(lead)] : salesTeam();
+  if (!people.length || people.some((u) => working(u, d))) return null;
+  for (let n = 1; n <= 14; n++) {
+    const nd = dayAfter(d, n);
+    if (people.some((u) => working(u, nd))) return { back: nd, backDay: n === 1 ? 'tomorrow' : new Date(nd + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'short' }) };
+  }
+  return { back: '', backDay: 'in the next few days' };
+}
+// the assistant answers this Govianu chat even though a person took it over: their Sales person is away today
+// (not if someone switched the assistant off for this chat by hand)
+// (and not if someone took the chat over today – they are covering it themselves)
+const aiCovers = (lead) => Boolean(isGov(lead) && lead.aiPaused && !lead.aiPausedManual && (lead.aiPausedAt || 0) < Date.parse(today() + 'T00:00:00+05:30') && salesAway(lead));
+
 async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   if (!isGov(lead)) return null;
   if (!to && salesOf(lead)) return salesOf(lead);
@@ -125,4 +144,4 @@ async function alertSales(lead, text) {
   for (const e of alertees(lead)) await engine.alertEmployee(e, text, lead.phone).catch((x) => console.error('[govianu] alert', x.message));
 }
 
-module.exports = { BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

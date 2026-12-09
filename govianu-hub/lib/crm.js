@@ -1380,7 +1380,7 @@ router.post('/api/govcalls/:phone/reply', h(async (req) => {
 // let the assistant carry on (or stop it)
 router.post('/api/govcalls/:phone/ai', h((req) => {
   const lead = govLead(req);
-  lead.aiPaused = !req.body.on;
+  lead.aiPaused = !req.body.on; lead.aiPausedManual = lead.aiPaused; // switched off by hand: stays off, even on the Sales person's day off
   lead.aiPausedAt = Date.now(); lead.aiPausedBy = lead.aiPaused ? 'crm:' + req.u.id : null;
   require('./store').logActivity(null, lead.aiPaused ? 'ai_paused' : 'ai_resumed', lead, `${req.u.name} ${lead.aiPaused ? 'stopped' : 'turned on'} the assistant for this chat`);
   require('./store').save();

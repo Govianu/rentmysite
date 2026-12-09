@@ -250,9 +250,11 @@ async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
 async function draftGovianu({ timeline, lead, notes }) {
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const sales = String(lead.salesName || '').trim().split(/\s+/)[0];
+  const away = require('./govianu').salesAway(lead);
   const context = [
     `Caller: name=${lead.name || 'unknown'}, source=${lead.source || 'unknown'}, missed calls=${lead.govMissedCount || 0}, stage=${lead.stage}${lead.aiSummary ? `\nWhat we know so far: ${lead.aiSummary}` : ''}`,
     `Their Govianu sales contact: ${sales || 'not given yet – say "our sales team"'}`,
+    away ? `TODAY ${sales ? sales + ' is' : 'the Sales team is'} OFF (week off / leave) and back ${away.backDay}. You cover this chat today, even if ${sales || 'a team member'} wrote earlier: read the whole conversation, carry on from where it stopped (do not start over or repeat questions already answered), work out which project / area or need they mean (ask if it is not clear), collect the remaining details for their need, and tell them ${sales || 'our sales team'} will call them ${away.backDay}. Never promise a call today.` : '',
     notes.length ? `Team notes (internal – never quote them):\n${notes.map((n) => `- ${fmt(n.at)} ${n.by}: ${n.text}`).join('\n')}` : '',
     db.settings.ai.extraInstructions ? `Extra instructions from the team: ${db.settings.ai.extraInstructions}` : '',
     `Current time (India): ${fmt(Date.now())}`,

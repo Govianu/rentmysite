@@ -78,7 +78,9 @@ const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potent
 // Interested: send the readiness + investment message (once) shortly after
 const nurture = () => setTimeout(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 30_000);
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
-const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !lead.aiPaused);
+// stopped for this chat (a person took over) – unless it's a Govianu chat whose Sales person is off today
+const aiStopped = (lead) => Boolean(lead.aiPaused && !gov.aiCovers(lead));
+const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !aiStopped(lead));
 const shouldAlert = (lead) => isHot(lead) || !aiHandles(lead);
 async function alertLeadTeam(lead, text) {
   if (gov.isGov(lead)) return gov.alertSales(lead, text);
@@ -783,7 +785,7 @@ async function aiNudge(phone, { send = false, instruction = '', text = '' } = {}
 async function aiReply(phone) {
   const pend = db.pending[phone];
   const lead = db.leads[phone];
-  if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || lead.aiPaused) return;
+  if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || aiStopped(lead)) return;
   // remembered, so the sweep below can try again if this attempt is lost (restart) or fails (AI error)
   pend.aiTriedAt = now(); pend.aiTries = (pend.aiTriedFor === lead.lastInboundAt ? pend.aiTries || 0 : 0) + 1; pend.aiTriedFor = lead.lastInboundAt;
   // an RMS / PMB contact talking to Govianu: the Govianu assistant reads only the Govianu part of the chat
@@ -796,7 +798,7 @@ async function aiReply(phone) {
   Object.assign(hl, { fails: 0, lastOkAt: now() });
   delete pend.aiError;
   pend.aiRepliedFor = lead.lastInboundAt; // handled (a reply, or the AI decided none is needed)
-  if ( db.pending[phone]?.status !== 'open' || lead.aiPaused) return;
+  if ( db.pending[phone]?.status !== 'open' || aiStopped(lead)) return;
   const isGov = gov.isGov(lead);
   if (!isGov && !['unknown', 'govianu'].includes(out.brand) && !lead.brandLocked && lead.stage === 'replied' && !lead.campaign?.sentAt) lead.brand = out.brand;
   lead.aiSummary = out.summary; lead.aiSummaryAt = now();
@@ -864,7 +866,7 @@ function aiHealth(brand) {
   for (const m of db.messages) if (m.dir === 'out' && m.phone && !m.internal && m.at > (lastOut[m.phone] || 0)) lastOut[m.phone] = m.at;
   for (const p of Object.values(db.pending)) {
     const lead = db.leads[p.phone];
-    if (p.status !== 'open' || !lead || (brand && lead.brand !== brand) || lead.aiPaused || !windowOpen(lead) || !lead.lastInboundAt) continue;
+    if (p.status !== 'open' || !lead || (brand && lead.brand !== brand) || aiStopped(lead) || !windowOpen(lead) || !lead.lastInboundAt) continue;
     if ((lastOut[p.phone] || 0) >= lead.lastInboundAt || p.aiRepliedFor === lead.lastInboundAt || t - lead.lastInboundAt < 10 * MIN) continue;
     stuck.push({ phone: p.phone, name: lead.name || '', waitingMin: Math.round((t - lead.lastInboundAt) / MIN), closesInMin: Math.round((lead.waWindowUntil - t) / MIN), error: p.aiError || '' });
   }
@@ -884,7 +886,7 @@ function aiSweep() {
   for (const m of db.messages) if (m.dir === 'out' && m.phone && !m.internal && m.at > (lastOut[m.phone] || 0)) lastOut[m.phone] = m.at;
   for (const p of open) {
     const lead = db.leads[p.phone];
-    if (p.status !== 'open' || !lead || lead.aiPaused || !windowOpen(lead) || !lead.lastInboundAt) continue;
+    if (p.status !== 'open' || !lead || aiStopped(lead) || !windowOpen(lead) || !lead.lastInboundAt) continue;
     if (p.aiRepliedFor === lead.lastInboundAt || (lastOut[p.phone] || 0) >= lead.lastInboundAt) continue;
     if (t - lead.lastInboundAt < 2 * MIN || aiTimers.has(p.phone) && t - lead.lastInboundAt < 5 * MIN) continue;
     const tries = p.aiTriedFor === lead.lastInboundAt ? p.aiTries || 0 : 0;
