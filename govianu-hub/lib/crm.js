@@ -81,7 +81,7 @@ function checkPw(pw, stored) {
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
 const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
-const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '', empId: u.empId || '', designation: u.designation || '', doj: u.doj || '', weekOff: Array.isArray(u.weekOff) ? u.weekOff : [], offDays: rules.offDays(u) };
+const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '', empId: u.empId || '', designation: u.designation || '', reportsTo: u.reportsTo || '', doj: u.doj || '', weekOff: Array.isArray(u.weekOff) ? u.weekOff : [], offDays: rules.offDays(u) };
 const userById = (id) => db.users.find((u) => u.id === id);
 // Tasks people wrote for themselves are now a daily POA (plan of action) with no ticking. Open ones from before move into
 // that day's POA once, so they don't stay "overdue" forever; tasks HR gives someone stay as tasks.
@@ -1673,7 +1673,8 @@ router.post('/api/leaves', h((req) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || to < from) throw err(400, 'Choose the leave dates');
   if (!LEAVE_TYPES.includes(type)) throw err(400, 'Unknown leave type');
   if (type === 'comp-off' && days(from, to).length > compoffBalance(req.u.id)) throw err(400, `Not enough comp-off: you have ${compoffBalance(req.u.id)} day(s)`);
-  const l = { id: uid(), uid: req.u.id, from, to, type, reason: String(reason), status: 'pending', at: now() };
+  const t = (v) => String(v || '').trim().slice(0, 300);
+  const l = { id: uid(), uid: req.u.id, from, to, type, reason: String(reason), handover: t(req.body.handover), pending: t(req.body.pending), reachable: t(req.body.reachable), status: 'pending', at: now() };
   db.leaves.push(l); save();
   return l;
 }));
@@ -1687,6 +1688,42 @@ router.post('/api/compoffs', h((req) => {
   return c;
 }));
 const emailTries = new Map();
+// The request email in the office's format: employee details, this month's attendance, the request, the handover
+const LEAVE_NAME = (t) => ({ casual: 'Casual Leave', sick: 'Sick Leave', earned: 'Earned Leave', ml: 'Menstrual Leave', optional: 'Optional Leave', 'comp-off': 'Comp-off Leave', unpaid: 'Unpaid Leave (LOP)' }[t] || 'Leave');
+const longDay = (d) => new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
+function monthFigures(u) {
+  const t = today(), month = t.slice(0, 7), row = attendanceRegister(month).rows.find((r) => r.id === u.id) || {};
+  const start = u.doj || new Date(u.createdAt || now()).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  let dprMissed = 0;
+  for (const d of days(month + '-01', t)) if (d < t && d >= start && rules.workingFor(u.id, d) && !onLeave(u.id, d) && !db.dprs.some((x) => x.uid === u.id && x.date === d)) dprMissed++;
+  return { late: row.late || 0, early: row.early || 0, leaves: row.leaves || 0, dprMissed };
+}
+function formalRequest(kind, x, u, depts) {
+  const na = (v) => (v || v === 0 ? (v === 0 ? 'NA' : String(v)) : 'NA'), f = monthFigures(u), desig = u.designation || 'NA';
+  const span = (a, b) => (a === b ? longDay(a) : `${longDay(a)} to ${longDay(b)}`);
+  const L = ['Dear Sir/Ma\'am,', ''];
+  if (kind === 'leave') L.push(`I would like to formally request approval for ${LEAVE_NAME(x.type).toLowerCase().replace('(lop)', '(LOP)')} on ${span(x.from, x.to)}.`, '', 'Please find my leave details below:', '');
+  else if (kind === 'permission') L.push(`I would like to formally request permission to ${x.kind === 'late' ? 'come late' : x.kind === 'early' ? 'leave early' : 'come late and leave early'} on ${longDay(x.date)}.`, '', 'Please find the details below:', '');
+  else L.push(`I would like to request comp-off for working on ${longDay(x.date)}.`, '', 'Please find the details below:', '');
+  L.push('1. Employee Details:', '', `Employee Name: ${u.name}`, '', `Department: ${depts || 'NA'}`, '', `Designation: ${desig}`, '', `Reporting Manager: ${u.reportsTo || 'NA'}`, '',
+    '2. Monthly Attendance Details:', '', `Total Monthly Late Logins: ${na(f.late)}`, '', `Total Monthly Early Log-Offs: ${na(f.early)}`, '', `Total Monthly Leaves Taken: ${na(f.leaves)}`, '', `Total DPRs Missed: ${na(f.dprMissed)}`, '');
+  if (kind === 'leave') {
+    const n = days(x.from, x.to).length;
+    L.push('3. Leave Details:', '', `Leave Date: ${span(x.from, x.to)}`, '', `Total Leave Days: ${n} Day${n === 1 ? '' : 's'}`, '', `Type of Leave: ${LEAVE_NAME(x.type)}`, '', `Reason for Leave: ${x.reason || 'NA'}`, '',
+      'Work Delegation During Absence: I will ensure that all pending tasks and responsibilities are addressed and completed without affecting the ongoing workflow.', '',
+      '4. Work Management & Coordination:', '', `Task Assigned Team Member: ${x.handover || 'NA'}`, '', `Pending Activities: ${x.pending || 'NA'}`, '', `Availability During Leave: ${x.reachable || u.phone || 'NA'}`, '',
+      'Compensation Commitment:', '',
+      x.type === 'comp-off' ? `I am using ${n} day${n === 1 ? '' : 's'} of my comp-off balance for this leave. I will ensure that my pending work and responsibilities are brought up to date upon resuming work.`
+        : 'I would like to inform you that I am requesting this leave without any compensatory off. I will ensure that my pending work and responsibilities are brought up to date upon resuming work.', '');
+  } else if (kind === 'permission') {
+    L.push('3. Permission Details:', '', `Date: ${longDay(x.date)}`, '', `Permission For: ${x.kind === 'late' ? 'Coming late' : x.kind === 'early' ? 'Leaving early' : 'Coming late and leaving early'}`, '', `Reason: ${x.reason || 'NA'}`, '',
+      'I will ensure that my work for the day is completed without affecting the ongoing workflow.', '');
+  } else {
+    L.push('3. Comp-off Details:', '', `Date Worked: ${longDay(x.date)}`, '', `Hours Worked: ${x.hours}`, '', `Comp-off Requested: ${x.days} Day${x.days === 1 ? '' : 's'}`, '', `Work Done: ${x.reason || 'NA'}`, '');
+  }
+  L.push('Thank you for your understanding and consideration.', '', 'Regards,', u.name, desig === 'NA' ? '' : desig);
+  return L.join('\n').trim();
+}
 router.post('/api/requests/:id/email', h(async (req) => {
   const id = String(req.params.id);
   let kind = 'leave', x = db.leaves.find((l) => l.id === id);
@@ -1697,14 +1734,13 @@ router.post('/api/requests/:id/email', h(async (req) => {
   emailTries.set(id, now());
   const u = req.u, dmy = (d) => String(d || '').split('-').reverse().join('-');
   const title = { leave: 'Leave request', permission: 'Permission request', compoff: 'Comp-off claim' }[kind];
-  const what = kind === 'leave' ? `${x.type === 'leave' ? 'Leave' : x.type.charAt(0).toUpperCase() + x.type.slice(1) + ' leave'}: ${dmy(x.from)}${x.to !== x.from ? ' to ' + dmy(x.to) : ''}`
+  const _what = kind === 'leave' ? `${x.type === 'leave' ? 'Leave' : x.type.charAt(0).toUpperCase() + x.type.slice(1) + ' leave'}: ${dmy(x.from)}${x.to !== x.from ? ' to ' + dmy(x.to) : ''}`
     : kind === 'permission' ? `${x.kind === 'late' ? 'Coming late' : x.kind === 'early' ? 'Leaving early' : 'Coming late and leaving early'} on ${dmy(x.date)}`
     : `Worked ${x.hours} h on ${dmy(x.date)} – ${x.days} day${x.days === 1 ? '' : 's'} of comp-off`;
   const depts = deptsOf(u).map((k) => DEPT[k].name).join(', ');
   const real = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email);
-  const text = [`${title} from ${u.name}${depts ? ' (' + depts + ')' : ''}`, '', what, `Reason: ${x.reason || '—'}`, `Status: ${x.status}${x.decidedBy ? ' (by ' + x.decidedBy + ')' : ''}`, '',
-    `Sent from the Govianu employee dashboard by ${u.name} <${u.email}>. HR approves it on the dashboard under Approvals. Reply to this email to answer ${u.name.split(' ')[0]}.`].join('\n');
-  const subject = [title, u.name, kind === 'leave' ? dmy(x.from) : dmy(x.date)].join(' – ');
+  const text = formalRequest(kind, x, u, depts);
+  const subject = [title + (kind === 'leave' ? ' – ' + LEAVE_NAME(x.type) : ''), u.name, kind === 'leave' ? dmy(x.from) : dmy(x.date)].join(' – ');
   const viaGmail = !!(u.gmail?.rt && gmail.configured());
   try { await deliver(rules.DPR_TO, subject, text, { cc: [rules.DPR_CC, real ? u.email : ''].filter(Boolean).join(', ') || undefined, replyTo: real ? u.email : undefined, fromName: u.name, asUser: u.id }); }
   catch (e) { emailTries.delete(id); throw err(400, 'Could not send the email: ' + e.message); }
@@ -1909,6 +1945,7 @@ function setDetails(u, b) {
     if (id) claimWaiting(u, id);
   }
   if (b.designation !== undefined) u.designation = String(b.designation).trim().slice(0, 60);
+  if (b.reportsTo !== undefined) u.reportsTo = String(b.reportsTo).trim().slice(0, 60);
   if (b.doj !== undefined) { const d = String(b.doj || ''); if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw err(400, 'Date of joining: pick a date'); u.doj = d; }
   if (b.weekOff !== undefined) {
     const w = [...new Set((Array.isArray(b.weekOff) ? b.weekOff : []).map(Number).filter((n) => n >= 0 && n <= 6))].sort();
