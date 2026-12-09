@@ -227,7 +227,7 @@ async function createTemplate(t, brand) {
   }
   const b = EXTRA[brand] ? brand : '';
   const cands = await wabaCandidates(b);
-  let last = new Error('no WhatsApp Business Account id found');
+  let last = new Error(`no WhatsApp Business Account id found – add ${b ? EXTRA[b] + '_WABA_ID' : 'MYOP_WABA_ID'} to the hub .env (Meta Business Suite → WhatsApp accounts → the account's ID)`);
   for (const id of cands) {
     try {
       const r = await waRequest('POST', '/chat/templates', { ...t, waba_id: id }, b);
