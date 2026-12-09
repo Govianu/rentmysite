@@ -100,9 +100,9 @@ async function handleSiteEvent(ev) {
     const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
     if (!lead.brand) lead.brand = brand;
     const funding = ev.choice === 'investor' ? 'investor' : 'self';
-    if (lead.funding !== funding) {
-      lead.funding = funding;
-      const what = funding === 'self' ? 'Report: site ready and will invest – plan 1 (50%)' : 'Report: cannot invest – plan 2 (we do readiness + setup with our investing partner, 25%, 5-year agreement)';
+    if (lead.funding !== funding || (lead.planChoice || '') !== ev.choice) {
+      lead.funding = funding; lead.planChoice = ev.choice;
+      const what = ev.choice === 'payus' ? 'Report: will pay RentMySite to get the setup done – option 2 (50%)' : funding === 'self' ? 'Report: will do the setup themselves – option 1 (50%)' : 'Report: our investing partner – option 3 (we do readiness + setup with our investing partner, 25%, 5-year agreement)';
       lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
       logActivity(null, 'note', lead, what);
       await require('./engine').markHot(lead, { quiet: true }).catch(() => {});

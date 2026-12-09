@@ -107,8 +107,8 @@ router.post('/space', async (req, res) => {
 // The owner's answer in the report: "Is your site ready, and can you invest?" yes = plan 1 (50%), no = plan 2 (25%).
 // Saved on the account and sent to the Hub, so the WhatsApp assistant and the team work from the same plan.
 router.post('/plan', async (req, res) => {
-  const choice = { self: 'self', investor: 'investor' }[str(req.body?.choice)];
-  if (!choice) throw fail('Choose yes or no');
+  const choice = { self: 'self', payus: 'payus', investor: 'investor' }[str(req.body?.choice)];
+  if (!choice) throw fail('Choose one of the three options');
   const u = req.user;
   const changed = u.plan?.choice !== choice;
   u.plan = { choice, at: new Date().toISOString() };

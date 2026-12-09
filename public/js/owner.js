@@ -117,24 +117,24 @@
   function planResult(f, choice) {
     const x = f.starters, S = window.RMS_STARTERS;
     if (x && S) {
-      const yes = choice !== 'investor';
+      const yes = choice !== 'investor', how = choice === 'payus' ? 'You pay us and we get the setup done.' : 'You get the setup done yourself, to our plan.';
       const list = `<ul class="plan-list">${x.items.map((i) => `<li><span>${esc(i.name)}<small>${esc(i.how)}</small></span><span>${S.money(yes ? i.own : i.partner)} a month<small>${yes ? 'your 50%' : 'your 25%'}</small></span></li>`).join('')}</ul>`;
       return yes
-        ? `<div class="plan-res plan-a"><b>You invest, you get about ${S.money(x.own)} a month</b><span>Starting small on your plot. You get 50% of the profit, and the assets are yours. Plain rent gives 2–3% a year. ${INVEST_NOTE}</span>${list}</div>`
+        ? `<div class="plan-res plan-a"><b>You invest, you get about ${S.money(x.own)} a month</b><span>${how} Starting small on your plot. You get 50% of the profit, and the assets are yours. Plain rent gives 2–3% a year. ${INVEST_NOTE}</span>${list}</div>`
         : `<div class="plan-res plan-b"><b>Our partner invests, you get about ${S.money(x.partner)} a month</b><span>We do the site readiness and our investing partner funds the setup. You get 25% of the profit under a 5-year agreement, until their investment is recovered. Your relationship manager explains it once you sign the CTA.</span>${list}</div>`;
     }
     const n = planNumbers(f);
     return choice === 'investor'
       ? `<div class="plan-res plan-b"><b>25% · about ${inr(n.part)} a month</b><span>We do the site readiness and our investing partner funds the setup. It is a 5-year agreement, until their investment is recovered, and in that time we keep bringing more business to the site.</span></div>`
-      : `<div class="plan-res plan-a"><b>50% · about ${inr(n.own)} a month</b><span>You get the site ready and invest in the setup. The assets are yours. Plain rent gives 2–3% a year. ${INVEST_NOTE}</span></div>`;
+      : `<div class="plan-res plan-a"><b>50% · about ${inr(n.own)} a month</b><span>You get the site ready and invest in the setup – ${choice === 'payus' ? 'you pay us and we get it done' : 'you get it done yourself, to our plan'}. The assets are yours. Plain rent gives 2–3% a year. ${INVEST_NOTE}</span></div>`;
   }
   function planSection(f) {
     const n = planNumbers(f), pick = f.plan || 'self';
     return `<h3>3. Your investment and returns</h3>
       <div class="plan-ask">
-        <p class="plan-q">Is your site ready, and can you invest in the setup?</p>
-        <p class="meta">Site readiness is your part, done your way: a washroom, power, a clean site, basic concreting and a gate.</p>
-        <div class="plan-toggle" role="group" aria-label="Your answer"><button type="button" data-plan="self" aria-pressed="${pick === 'self'}">Yes</button><button type="button" data-plan="investor" aria-pressed="${pick === 'investor'}">No</button></div>
+        <p class="plan-q">How would you like to invest in the setup?</p>
+        <p class="meta">Site readiness is your part, done your way: a washroom, power, a clean site, basic concreting and a gate. Permissions for the site are your part too – for example the local authority's permission for a hoarding – and we tell you what is needed.</p>
+        <div class="plan-toggle" role="group" aria-label="Your answer"><button type="button" data-plan="self" aria-pressed="${pick === 'self'}">I'll do it myself · 50%</button><button type="button" data-plan="payus" aria-pressed="${pick === 'payus'}">Pay you to do it · 50%</button><button type="button" data-plan="investor" aria-pressed="${pick === 'investor'}">Partner invests · 25%</button></div>
         <div class="plan-out" aria-live="polite">${planResult(f, pick)}</div>
         <p class="plan-saved meta">${f.plan ? 'Your answer is saved. Our team works from this plan.' : 'Tap your answer. We save it for our team.'}</p>
       </div>
@@ -142,7 +142,7 @@
         <div class="feas-table-wrap"><table class="feas-table"><thead><tr><th>Stream</th><th>Your 50% a month</th><th>Your 25% a month</th></tr></thead><tbody>
         ${n.rows.map((c) => `<tr><td><strong>${esc(c.name)}</strong></td><td data-label="Your 50% a month">${inr(c.options.selfFunded.profitMonthly)}</td><td data-label="Your 25% a month">${inr(c.options.partnerFunded.profitMonthly)}</td></tr>`).join('')}
         </tbody></table></div></details>` : ''}
-      <p class="meta"><a href="/investment.html" target="_blank" rel="noopener">How the investment works</a>. Questions? Talk to our team.</p>`;
+      <p class="meta">Your CTA lists the cost involved for each commercial activity on your site (car park, hoarding, courts and so on). Those costs are part of the operating costs, and the profit is shared only after all of them. <a href="/investment.html" target="_blank" rel="noopener">How the investment works</a>. Questions? Talk to our team.</p>`;
   }
   function bindPlan(el, f) {
     const box = el.querySelector('.plan-ask');

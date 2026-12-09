@@ -44,7 +44,7 @@
   .fine { font-size: .85rem; color: #4D5F57; }
   .paths-q { margin: 1.4rem 0 .9rem; padding: .9rem 1.1rem; border-radius: 14px; background: #E1F1EA; border: 1.5px solid #0E6B4A; font-weight: 700; text-align: center; }
   .paths-q small { display: block; font-weight: 500; color: #4D5F57; }
-  .paths { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; position: relative; }
+  .paths { display: grid; grid-template-columns: repeat(3, 1fr); gap: .9rem; position: relative; }
   .path { border-radius: 16px; padding: 1.1rem; border: 2px solid #D6E2DC; }
   .path.a { border-color: #F2A91D; background: #FFF7E6; }
   .path .ans { display: inline-block; font-weight: 800; font-size: .85rem; border-radius: 999px; padding: .15rem .7rem; background: #0E6B4A; color: #fff; }
@@ -60,6 +60,7 @@
   .plot-in { display: flex; flex-wrap: wrap; gap: .8rem; margin: .8rem 0 0; }
   .plot-in label { display: grid; gap: .3rem; font-weight: 600; font-size: .92rem; flex: 1 1 200px; }
   .plot-in input, .plot-in select { font: inherit; font-size: 16px; padding: .6rem .7rem; border: 1.5px solid #D6E2DC; border-radius: 10px; background: #fff; min-height: 44px; }
+  @media (max-width: 860px) { .paths { grid-template-columns: 1fr; } }
   @media (max-width: 640px) { .two, .paths { grid-template-columns: 1fr; } table.ex td:last-child { white-space: normal; text-align: right; } }
 </style>
 </head>
@@ -69,24 +70,36 @@
   <h1>How the investment works</h1>
   <p class="lead">RentMySite is not a listing site where you wait for one tenant. We turn your dormant space into several revenue streams at once, such as parking, courts, hoardings, EV charging and events. We plan, build and run it. You keep the title and earn every month.</p>
 
-  <h2>Two ways to start</h2>
-  <div class="paths-q">Is your site ready, and can you invest in the setup?<small>Site readiness is your part, done your way. Start small: car parking and one-day events need little investment, and the money comes back fast.</small></div>
+  <h2>Three ways to invest</h2>
+  <div class="paths-q">Your site ready – then how would you like to invest in the setup?<small>Site readiness and permissions are your part. How much to invest depends on your site and the revenue streams that fit it: our team tells you after looking at your site, once you sign the CTA.</small></div>
   <div class="paths">
     <div class="path a">
-      <span class="ans">Yes</span>
-      <h3>Site ready, you invest</h3>
+      <span class="ans">Option 1</span>
+      <h3>Do it yourself</h3>
       <p class="more">More returns</p>
       <ol>
-        <li>Get the site ready, your way</li>
-        <li>Invest a small amount in the setup, e.g. parking and one-day events</li>
+        <li>Get the site ready and the permissions done</li>
+        <li>Get the setup done yourself, to our plan</li>
+        <li>We bring brands and operators, and run it</li>
+        <li>You earn every month, and the assets are yours</li>
+      </ol>
+      <div class="pct">50%</div><b>of the site profit, every month</b>
+    </div>
+    <div class="path a">
+      <span class="ans">Option 2</span>
+      <h3>Pay us, we get it done</h3>
+      <p class="more">More returns</p>
+      <ol>
+        <li>Get the site ready and the permissions done</li>
+        <li>We tell you the amount required; you pay us</li>
         <li>We build it, bring brands and operators, and run it</li>
         <li>You earn every month, and the assets are yours</li>
       </ol>
       <div class="pct">50%</div><b>of the site profit, every month</b>
     </div>
     <div class="path b">
-      <span class="ans">No, I can't invest</span>
-      <h3>We arrange it with our investing partner</h3>
+      <span class="ans">Option 3</span>
+      <h3>Our investing partner funds it</h3>
       <p class="more">Less returns</p>
       <ol>
         <li>We do the site readiness</li>
@@ -97,14 +110,18 @@
       <div class="pct">25%</div><b>of the site profit, every month</b>
     </div>
   </div>
-  <p class="fine">Site profit is what the site earns after running costs: staff, power, security and maintenance. Your site and any readiness already there are your part in both plans.</p>
+  <p class="fine">Site profit is what the site earns after all costs. Your CTA lists the cost involved for each commercial activity on your site – a car park, a hoarding, a pickleball court or anything else – and those costs are part of the operating costs, with staff, power, security and maintenance. Only after deducting all of them is the profit shared, 50% or 25% by the option you choose.</p>
+
+  <h2>Permissions, your part</h2>
+  <p>Approvals for your site are your part, like site readiness. For example, for a hoarding about 20 ft high with a 10×20 ft board, you get the permission from the local authority (BBMP, panchayat or the town planning office) done. We tell you exactly what is needed for each activity.</p>
 
   <h2>Step by step</h2>
   <ol class="steps">
-    <li><b>Free feasibility report</b>Share your Google location pin on WhatsApp. You get the streams that fit your space, what each can earn a month, and the investment each one needs.</li>
+    <li><b>Free feasibility report</b>Share your Google location pin on WhatsApp. You get the streams that fit your space and what each can earn a month.</li>
     <li><b>Site readiness: your part</b>The basics every business on the site needs: a washroom, power, a clean site, basic concreting and a gate. How much you spend on it is up to you.</li>
-    <li><b>Choose your plan</b>Plan 1: you invest in the setup and get 50%. Plan 2, only if you cannot invest at all: we do it and you get 25% under a 5-year agreement (see below).</li>
-    <li><b>Sign the CTA and add KYC</b>Sign in to your free dashboard, sign the mandate (CTA, the first tab), and add Aadhaar and PAN. We ask for bank details only when a customer comes.</li>
+    <li><b>Permissions: your part</b>The approvals your site needs, for example the local authority's permission for a hoarding. We tell you what is needed.</li>
+    <li><b>Choose how to invest</b>Do it yourself (50%), pay us and we get it done (50%), or our investing partner funds it (25%, 5-year agreement). The amount required is told to you after the site is assessed and the CTA is signed.</li>
+    <li><b>Sign the CTA and add KYC</b>Sign in to your free dashboard, sign the mandate (CTA, the first tab), and add Aadhaar and PAN. The CTA lists the cost involved for each activity on your site. We ask for bank details only when a customer comes.</li>
     <li><b>WhatsApp group with your relationship manager</b>Once the agreement is signed, we create a group with you, your relationship manager and our CRM team. Your investment plan, the survey and every update go there.</li>
     <li><b>We build and run it</b>Survey, a plan you approve, build, brands and operators, staff, permits and collections.</li>
     <li><b>You earn every month</b>Your share is paid within 10 days of month end, with a statement in your dashboard.</li>
