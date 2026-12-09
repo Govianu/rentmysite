@@ -20,12 +20,19 @@ const DPR_CC = process.env.CRM_DPR_CC || 'maheshgovianu@gmail.com';
 const HUB_URL = process.env.CRM_URL || 'https://hub.govianu.com/crm';
 // A team's own week off and day-wise hours, from a date. Sales: Tuesday is the week off and Sunday is a working day,
 // 10 AM – 6 PM (same 15-minute login buffer). Someone's own week off set on Employees → Edit still wins.
+// all: the hours on every working day (a team without weekOff keeps the office's week off).
+// Architecture (architects and site engineers): 8:30 AM – 6 PM. HR: 8:30 AM – 5:30 PM.
 const TEAM_RULES = {
   sales: { from: '2026-12-07', name: 'Sales', weekOff: [2], hours: { 0: { start: '10:00', out: '18:00' } } },
+  architecture: { from: '2026-12-10', name: 'Architecture', all: { start: '08:30', out: '18:00' } },
+  hrop: { from: '2026-12-10', name: 'HR', all: { start: '08:30', out: '17:30' } },
 };
 const BUFFER = IN - START, NOLOGIN_GAP = NOLOGIN_AT - START;
 const weekday = (date) => new Date(date + 'T12:00:00+05:30').getUTCDay();
-const teamOf = (u, date) => { for (const k of u?.departments || []) { const t = TEAM_RULES[k]; if (t && date >= t.from) return t; } return null; };
+const teamOf = (u, date) => {
+  for (const k of [...(u?.departments || []), ...(u?.role === 'hr' ? ['hrop'] : [])]) { const t = TEAM_RULES[k]; if (t && date >= t.from) return t; }
+  return null;
+};
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 // minutes since midnight, India time
@@ -51,7 +58,7 @@ function createRules(ctx) {
   const workingFor = (id, date) => !isHoliday(date) && !offDays(ctx.userById?.(id), date).includes(weekday(date));
   // the hours for a person on a day (Sales on Sunday: 10–6); in = log in by, nologin = when the reminder goes
   function shift(u, date = today()) {
-    const h = teamOf(u, date)?.hours?.[weekday(date)], start = h ? hm(h.start, '09:00') : START, out = h ? hm(h.out, '18:00') : OUT;
+    const t = teamOf(u, date), h = t?.hours?.[weekday(date)] || t?.all, start = h ? hm(h.start, '09:00') : START, out = h ? hm(h.out, '18:00') : OUT;
     return { start, in: start + BUFFER, out, nologin: start + NOLOGIN_GAP };
   }
   // everyone the rules apply to: active people except admins
@@ -206,7 +213,7 @@ function createRules(ctx) {
     // the office's hours, or a person's own for today (Sales on Sunday: 10–6)
     info: (u) => {
       const sh = u ? shift(u) : { start: START, in: IN, out: OUT, nologin: NOLOGIN_AT }, d = today();
-      const teams = Object.values(TEAM_RULES).filter((t) => d >= t.from).map((t) => `${t.name}: ${t.weekOff.map((x) => DAYS[x]).join(', ')} off${Object.entries(t.hours || {}).map(([k, h]) => `, ${DAYS[k]} ${clock(hm(h.start, '09:00'))} – ${clock(hm(h.out, '18:00'))}`).join('')}`);
+      const teams = Object.values(TEAM_RULES).filter((t) => d >= t.from).map((t) => `${t.name}: ${t.weekOff ? t.weekOff.map((x) => DAYS[x]).join(', ') + ' off' : ''}${t.all ? ` ${clock(hm(t.all.start, '09:00'))} – ${clock(hm(t.all.out, '18:00'))}` : ''}${Object.entries(t.hours || {}).map(([k, h]) => `, ${DAYS[k]} ${clock(hm(h.start, '09:00'))} – ${clock(hm(h.out, '18:00'))}`).join('')}`);
       return { startTime: clock(sh.start), inMin: sh.in, outMin: sh.out, inTime: clock(sh.in), outTime: clock(sh.out), noLoginAt: clock(sh.nologin), dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF, teams: teams.join(' · '), dprTo: DPR_TO, dprCc: DPR_CC };
     },
   };
