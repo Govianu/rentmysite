@@ -8,7 +8,7 @@ const fs = require('fs');
 const { db, save, now, normPhone, logActivity } = require('./store');
 const myop = require('./myop');
 
-const TAB = 'Re-approach', SUMMARY = 'Summary', PROJECTS = 'Projects';
+const TAB = 'Re-approach', SUMMARY = 'Re-approach Summary', PROJECTS = 'Re-approach Project names'; // unique names: this may share a file with other tabs
 const TEMPLATE_NAME = 'govianu_reconnect_v1';
 const TEXT = 'Hello {{name}}, greetings from Govianu Wealth Management, Bengaluru. Some time ago you had enquired with us about {{interest}}. Are you still looking? We have new options and offers that may suit you.\n\nJust reply here and we will share the latest details, or reply STOP if you would rather not hear from us.';
 const TEMPLATE = {
