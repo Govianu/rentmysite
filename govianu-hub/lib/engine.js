@@ -422,7 +422,7 @@ async function handleCall(ev) {
   const sid = ev.session_id || p.id;
   if (!sid) return;
   const phone = normPhone(p.customer_number || ev.customer_identifier);
-  if (phone && employeePhones().has(phone)) return;
+  if (phone && employeePhones().has(phone)) { if (ev.event_type === 'call.summary') console.log(`[call] from a staff phone …${phone.slice(-4)} – not a customer, ignored`); return; }
   const c = (db.calls[sid] ||= { id: sid, phone, createdAt: now(), events: [] });
   c.phone ||= phone;
   c.events.push(ev.event_type);
@@ -442,6 +442,7 @@ async function handleCall(ev) {
   }
   if (p.comments?.length) c.comments = p.comments;
 
+  if (ev.event_type === 'call.summary' || ev.event_type === 'call.end') console.log(`[call] ${ev.event_type} ${c.direction || '?'} ${c.status || '?'} line=${c.lineBrand || 'unknown'} caller=…${String(c.phone || '').slice(-4)}`);
   if (ev.event_type === 'call.summary') {
     clearTimeout(finalizeTimers.get(sid));
     await finalizeCall(c);
