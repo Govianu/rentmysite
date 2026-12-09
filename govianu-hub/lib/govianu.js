@@ -142,6 +142,7 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   logActivity(hubId, 'assigned', lead, text);
   save();
   const engine = require('./engine');
+  await teamNotify(lead, assignedText(lead, u, to ? 'given by ' + (by || 'HR') : 'in turn'), [u]);
   await engine.alertEmployee(asEmp(u), `📞 ${to ? 'Given to you' : 'New Govianu caller for you'}: ${lead.name || '+' + lead.phone} (${why}). ${lead.aiSummary ? lead.aiSummary + '\n' : ''}Our assistant is asking them on WhatsApp what the call was about – open the chat, then call them back.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
   return u;
 }
@@ -184,6 +185,7 @@ async function callbackTick() {
       if (lead.stage === 'new' || lead.stage === 'replied') lead.stage = 'contacted';
       engine.resolvePending(lead.phone, null, 'call back');
       save();
+      await teamNotify(lead, `✅ Govianu caller ${lead.name || '+' + lead.phone} – ${text.charAt(0).toLowerCase() + text.slice(1)}, ${fmtWhen(cb.at)}${lead.govMissedAt ? ` (missed call ${fmtWhen(lead.govMissedAt)}, given to ${lead.salesName || '—'})` : ''}`);
       continue;
     }
     if (!OFFICE()) continue;
@@ -202,4 +204,24 @@ async function callbackTick() {
 }
 const needsCallback = (lead) => Boolean(everGov(lead) && lead.govMissedAt && (lead.govCalledBackAt || 0) < lead.govMissedAt);
 
-module.exports = { callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+// ── The team list (GOVIANU_TEAM_NOTIFY: the numbers of everyone in the Govianu calls WhatsApp group) ──
+// WhatsApp's official API cannot post into a group, so the same update goes to each of them from the company number:
+// who called, when, who it was given to, and later who called them back.
+const teamPhones = () => [...new Set(String(process.env.GOVIANU_TEAM_NOTIFY || '').split(/[,;\n]+/).map((p) => normPhone(p)).filter(Boolean))];
+const fmtWhen = (ms) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+async function teamNotify(lead, text, skip = []) {
+  const engine = require('./engine');
+  const not = new Set(skip.map((u) => normPhone(u?.phone)).filter(Boolean));
+  for (const p of teamPhones()) if (!not.has(p)) await engine.alertEmployee({ id: 'team:' + p, name: 'Govianu team', phone: p, email: '' }, text, lead.phone).catch((e) => console.error('[govianu] team update', e.message));
+}
+function assignedText(lead, u, how) {
+  const n = lead.govMissedCount || 0;
+  return [`📞 Govianu ${lead.govMissedAt ? 'missed call' : 'WhatsApp enquiry'} – given to ${u.name}`,
+    `Caller: ${lead.name || 'not known'} (+${lead.phone})`,
+    lead.govMissedAt ? `Called 8088 330 330: ${fmtWhen(lead.govMissedAt)}${n > 1 ? ` (${n} missed calls so far)` : ''}` : `Wrote to the Govianu WhatsApp: ${fmtWhen(lead.lastInboundAt || now())}`,
+    `Given to: ${u.name} – ${how} at ${fmtWhen(now())}`,
+    lead.aiSummary ? `About: ${lead.aiSummary}` : 'About: our assistant is asking them on WhatsApp',
+    `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
+}
+
+module.exports = { teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
