@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RentMySite.ai | Dormant space into multiple revenue streams</title>
+<title>RentMySite.ai | Turn dormant space into business streams</title>
 <meta name="description" content="List your dormant space free: a vacant site, a terrace, godown, shed or spare seats. We plan, build and run it as a multi-use site. You keep the title and earn every month.">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -315,6 +315,81 @@ footer .brand{color:#fff}
 .inv-more:hover{text-decoration:underline}
 @media (max-width:859px){.inv-ask{grid-template-columns:1fr;padding:1.2rem}}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* v2 home page: hero tags and bullets, the location report, four verticals, one site / several earners, the business
+   catalogue, the timeline and who funds the setup */
+.htags{display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
+.htags span{font-size:.8rem;font-weight:700;color:var(--green-dark);background:var(--green-soft);border:1px solid #C9E4D7;padding:.3rem .7rem;border-radius:999px}
+.hbul{list-style:none;padding:0;margin:0 0 1.6rem;display:grid;gap:.55rem;max-width:46ch}
+.hbul li{position:relative;padding-left:1.7rem;color:var(--ink)}
+.hbul li::before{content:"";position:absolute;left:0;top:.35rem;width:1rem;height:1rem;border-radius:50%;background:var(--sun-soft);border:2px solid var(--sun)}
+.hbul b{color:var(--green-dark)}
+.roles{display:flex;flex-wrap:wrap;gap:.35rem;margin:0 0 .9rem;border:0;padding:0}
+.roles legend{font-weight:700;font-size:.92rem;margin-bottom:.4rem}
+.roles label{position:relative}
+.roles input{position:absolute;opacity:0;inset:0}
+.roles span{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:.4rem .8rem;font-size:.86rem;font-weight:600;cursor:pointer;background:var(--paper)}
+.roles input:checked+span{background:var(--green);border-color:var(--green);color:#fff}
+.roles input:focus-visible+span{outline:2px solid var(--sun);outline-offset:2px}
+.f2{display:grid;gap:0 .75rem}
+@media (min-width:520px){.f2{grid-template-columns:1fr 1fr}}
+.finder .field{margin-bottom:.7rem}
+.finder input,.finder select{width:100%;font:inherit;font-size:16px;padding:.6rem .7rem;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.consent{display:flex;gap:.5rem;align-items:flex-start;font-size:.85rem;color:var(--muted);margin:.2rem 0 .8rem}
+.consent input{width:auto !important;margin-top:.2rem}
+.ferr{color:#B42318;font-size:.88rem;margin:0 0 .6rem}
+#report[hidden]{display:none}
+html{scroll-padding-top:80px}
+.rep{display:grid;gap:1.5rem}
+@media (min-width:900px){.rep{grid-template-columns:1.35fr .65fr}}
+.rep-list{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
+.rep-list li{display:grid;grid-template-columns:1fr auto;gap:.2rem 1rem;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.8rem 1rem}
+.rep-list b{font-size:1rem}
+.rep-list small{color:var(--muted);font-size:.84rem;grid-column:1}
+.rep-list .amt{grid-row:1/3;grid-column:2;text-align:right;font-weight:800;color:var(--green-dark);white-space:nowrap}
+.rep-list .amt small{display:block;font-weight:600;color:var(--muted);font-size:.75rem}
+.rep-sum{background:var(--night);color:#fff;border-radius:20px;padding:1.4rem;align-self:start;position:sticky;top:84px}
+.rep-sum h3{margin:0 0 .3rem;color:#BFE6D4;font-size:1rem;font-weight:600}
+.rep-sum .big{font-size:clamp(1.8rem,4vw,2.4rem);font-weight:800;color:var(--sun);line-height:1.1;margin:.2rem 0 .6rem}
+.rep-sum p{color:#BFE6D4;font-size:.9rem;margin:.4rem 0}
+.rep-sum .btn{width:100%;margin-top:.6rem}
+.rep-sum .btn.line{color:#fff;border-color:#BFE6D4}
+.rep-sum .btn.line:hover{background:rgba(255,255,255,.08)}
+.rep-b2c{margin-top:.8rem;font-size:.92rem;color:var(--muted)}
+.vert{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));counter-reset:v}
+.vert .card{border-top:4px solid var(--c,var(--green))}
+.vert .n{display:inline-grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--c,var(--green));color:#fff;font-weight:800;font-size:.9rem}
+.vert .who{display:block;margin-top:.7rem;font-size:.82rem;font-weight:700;color:var(--green-dark)}
+.siteplan{display:grid;gap:1.5rem;align-items:start}
+@media (min-width:960px){.siteplan{grid-template-columns:1.25fr .75fr}}
+.plan-fig{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:1rem}
+.plan-fig svg{display:block;width:100%;height:auto}
+.legend3{display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;margin:.6rem 0 0;padding:0;list-style:none;font-size:.86rem;color:var(--muted)}
+.legend3 i{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;margin-right:.35rem;vertical-align:-.05rem}
+.earn{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
+.earn li{display:flex;justify-content:space-between;gap:1rem;padding:.55rem .2rem;border-bottom:1px solid var(--line)}
+.earn li span i{display:inline-block;width:.65rem;height:.65rem;border-radius:2px;margin-right:.5rem}
+.earn li b{white-space:nowrap}
+.earn .tot{border-bottom:0;font-weight:800;color:var(--green-dark);font-size:1.05rem}
+.cat-bar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:0 0 1rem}
+.cat-bar input{flex:1 1 220px;font:inherit;font-size:16px;padding:.6rem .8rem;border:1px solid var(--line);border-radius:10px;background:#fff}
+.cat-tabs{display:flex;gap:.35rem;flex-wrap:wrap}
+.cat-tabs button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:.4rem .9rem;font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;color:var(--ink);min-height:38px}
+.cat-tabs button[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#fff}
+.sectors{display:flex;flex-wrap:wrap;gap:.35rem;margin:0 0 1rem}
+.sectors button{border:1px dashed var(--line);background:transparent;border-radius:999px;padding:.25rem .7rem;font:inherit;font-size:.8rem;cursor:pointer;color:var(--muted)}
+.sectors button[aria-pressed="true"]{border-style:solid;border-color:var(--green);color:var(--green);background:var(--green-soft)}
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.6rem}
+.cat-grid div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.85rem .95rem}
+.cat-grid b{display:block;line-height:1.3}
+.cat-grid small{display:block;color:var(--muted);font-size:.8rem;margin-top:.15rem}
+.cat-grid .amt{display:block;margin-top:.45rem;font-weight:800;color:var(--green-dark)}
+.cat-count{color:var(--muted);font-size:.9rem;margin:.8rem 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
+.days{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.day{background:var(--night);color:#fff;border-radius:18px;padding:1.4rem}
+.day .when{font-size:1.6rem;font-weight:800;color:var(--sun);line-height:1.1}
+.day h3{margin:.4rem 0 .4rem;font-size:1.1rem}
+.day p{margin:0;color:#BFE6D4;font-size:.95rem}
+.funds td:first-child{font-weight:700;white-space:nowrap}
 </style>
 <link rel="stylesheet" href="/css/howvideo.css">
 </head>
@@ -323,18 +398,16 @@ footer .brand{color:#fff}
   <div class="wrap">
     <a class="brand" href="/"><img src="/favicon.svg" alt="" width="30" height="30">RentMySite<span>.ai</span></a>
     <nav class="nav" aria-label="Main">
-      <a href="#simple">Explained simply</a>
-      <a href="#examples">Examples</a>
-      <a href="#uses">Uses</a>
-      <a href="#estimate">Estimate</a>
-      <a href="#mandate">Mandate</a>
+      <a href="#verticals">Four verticals</a>
+      <a href="#catalogue">Businesses</a>
+      <a href="#how">How it works</a>
+      <a href="#funds">Who funds</a>
       <a href="#brands">For brands</a>
-      <a href="#decks">Investors</a>
       <a href="#faq">FAQ</a>
     </nav>
     <div class="actions">
       <a class="btn line sm" href="/login#login">Log in</a>
-      <a class="btn sm" href="#list"><span class="cta-long">List your dormant space</span><span class="cta-short">List free</span></a>
+      <a class="btn sm" href="#finder"><span class="cta-long">Get my free report</span><span class="cta-short">Free report</span></a>
     </div>
   </div>
 </header>
@@ -343,40 +416,160 @@ footer .brand{color:#fff}
 <section class="hero">
   <div class="wrap">
     <div>
-      <h1>Dormant space into multiple revenue streams.</h1>
-      <p class="lead">List your dormant space for free. We plan it, build it and run it as a multi-use site. You keep the title and earn every month.</p>
-      <div class="simple" id="simple" aria-roledescription="slides" aria-label="Explained simply">
-        <span class="kicker">Explained simply</span>
-        <p class="simple-head">Like Airbnb, but for any dormant space. If it sits idle, it can probably earn.</p>
-        <div class="simple-stage" id="simpleStage" aria-live="polite"></div>
-        <div class="simple-nav"><button type="button" class="arr" data-s="-1" aria-label="Previous">‹</button><div class="dots" id="simpleDots"></div><button type="button" class="arr" data-s="1" aria-label="Next">›</button></div>
-      </div>
+      <div class="htags" aria-label="How it works in three words"><span>Start as is</span><span>No fixed rent</span><span>Revenue share</span></div>
+      <h1>Turn your empty or dormant space into business streams.</h1>
+      <p class="lead">Enter your location and see which businesses could come to your area, and what each could earn every month. You invest nothing, and everything installed is movable.</p>
+      <ul class="hbul">
+        <li><b>50+ B2B businesses</b> across 20 sectors, each projected at ₹10,000+ a month</li>
+        <li><b>20 B2C revenue models</b> for the customer-facing part of the site</li>
+        <li><b>Not a rental listing portal:</b> several businesses share one space, on revenue share</li>
+      </ul>
       <div class="hero-cta">
-        <a class="btn sun" href="#estimate">Get my 60-second estimate</a>
-        <a class="btn line" href="#list">List your dormant space free</a>
+        <a class="btn sun" href="#finder">See businesses for my location</a>
+        <a class="btn line" href="#list">List your space free</a>
       </div>
     </div>
-    
-    <div class="finder" id="finder" aria-label="See what your dormant space can earn">
-      <h2>See what your dormant space can earn</h2>
-      <div class="pick-fields">
-        <div class="field"><label for="exName">Your name</label><input id="exName" autocomplete="name" maxlength="80" placeholder="Your name"></div>
-        <div class="field"><label for="exSel">Your space</label><input id="exSel" maxlength="160" autocomplete="off" placeholder="e.g. 60×40 empty plot on a main road"></div>
-        <div class="field pick-loc"><label for="exLoc">Location</label>
-          <input id="exLoc" autocomplete="off" maxlength="200" placeholder="Start typing an area or city" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="exLocList">
-          <ul class="loc-list" id="exLocList" role="listbox" hidden></ul></div>
+
+    <form class="finder" id="finder" aria-label="See businesses for my location" novalidate>
+      <h2>See businesses for my location</h2>
+      <fieldset class="roles"><legend>I am</legend>
+        <label><input type="radio" name="frole" value="owner" checked><span>Space owner</span></label>
+        <label><input type="radio" name="frole" value="business"><span>Business</span></label>
+        <label><input type="radio" name="frole" value="infra"><span>Infrastructure partner</span></label>
+        <label><input type="radio" name="frole" value="investor"><span>Investor or lender</span></label>
+      </fieldset>
+      <div class="field pick-loc"><label for="exLoc">Locality and city</label>
+        <input id="exLoc" autocomplete="off" maxlength="200" placeholder="e.g. Hennur Road, Bengaluru" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="exLocList">
+        <ul class="loc-list" id="exLocList" role="listbox" hidden></ul></div>
+      <div class="field"><label for="fMap">Google Maps link <span style="font-weight:400;color:var(--muted)">(optional)</span></label><input id="fMap" inputmode="url" maxlength="300" placeholder="Paste the pin link"></div>
+      <div class="f2">
+        <div class="field"><label for="fAround">What is around it</label><select id="fAround"><option value="street">Busy commercial street</option><option value="resi">Residential neighbourhood</option><option value="it">IT park or office area</option><option value="hwy">Highway or ring road</option><option value="ind">Industrial area</option></select></div>
+        <div class="field"><label for="fSpace">Type of space</label><select id="fSpace"><option value="plot">Small vacant plot</option><option value="prime">Prime commercial land</option><option value="hwy">Highway land</option><option value="apt">Apartment terrace</option><option value="corp">Corporate terrace</option><option value="school">School terrace or playground</option><option value="office">Unused office</option><option value="godown">Godown or industrial land</option><option value="front">Commercial frontage</option><option value="farm">Farmhouse or resort land</option></select></div>
+        <div class="field"><label for="fArea">Available area (sq ft)</label><input id="fArea" type="number" min="100" step="100" value="10000" inputmode="numeric"></div>
+        <div class="field"><label for="fCond">Condition</label><select id="fCond"><option>Ready</option><option>Needs cleaning</option><option>Needs repairs</option><option>Major works</option></select></div>
+        <div class="field"><label for="fPower">Electricity</label><select id="fPower"><option>Available</option><option>Nearby</option><option>Unknown</option></select></div>
+        <div class="field"><label for="fLease">Lease preference</label><select id="fLease"><option>8 years</option><option>5 years</option><option>Open to discussion</option></select></div>
+        <div class="field"><label for="exName">Name or organisation</label><input id="exName" autocomplete="name" maxlength="80"></div>
+        <div class="field"><label for="fReach">Email or phone</label><input id="fReach" autocomplete="tel" maxlength="120"></div>
       </div>
-      <div class="loc-tools"><a href="https://www.google.com/maps" target="_blank" rel="noopener">Find my pin on Google Maps</a><span>or type the area and city</span></div>
-      <a class="btn sun finder-go" href="#examples" id="finderGo">Show my revenue ideas</a>
-      <div class="ex-chips" aria-label="Try an example"><button type="button" data-ex="Empty plot">Empty plot</button><button type="button" data-ex="Terrace">Terrace</button><button type="button" data-ex="Godown">Godown</button><button type="button" data-ex="Petrol bunk">Petrol bunk</button><button type="button" data-ex="Farm land">Farm land</button><button type="button" data-ex="Wedding hall">Wedding hall</button></div>
-      <p class="fine">Free. Describe your space in your own words: what it is, the size and the road.</p>
-    </div>
+      <input type="hidden" id="exSel">
+      <label class="consent"><input type="checkbox" id="fOk"> <span>I agree to prepare a non-binding expression of interest using these details.</span></label>
+      <p class="ferr" id="fErr" role="alert" hidden></p>
+      <button class="btn sun finder-go" type="button" id="finderGo">Show businesses and projected revenue</button>
+      <p class="fine">Free. A preliminary report opens below; nothing is sent until you accept it.</p>
+    </form>
     <div class="trust">
-      <div><b>1,000+</b><span>sites assessed</span></div>
-      <div><b>500+</b><span>owner enquiries in two months</span></div>
-      <div><b>100+</b><span>owners ready to sign</span></div>
+      <div><b>~3,000</b><span>sites across India</span></div>
+      <div><b>500</b><span>businesses onboarded</span></div>
+      <div><b>20</b><span>B2B sectors</span></div>
       <div><b>7</b><span>cities: India, Orlando, Dubai</span></div>
     </div>
+  </div>
+</section>
+
+<section id="report" hidden aria-labelledby="report-h">
+  <div class="wrap">
+    <div class="sec-head" style="max-width:none">
+      <span class="kicker">Preliminary report</span>
+      <h2 id="report-h">Businesses for your space</h2>
+      <p id="repIntro"></p>
+    </div>
+    <div class="rep">
+      <div>
+        <ul class="rep-list" id="repList"></ul>
+        <p class="rep-b2c" id="repB2c"></p>
+      </div>
+      <aside class="rep-sum" aria-live="polite">
+        <h3>Projected site revenue a month</h3>
+        <div class="big" id="repTotal">–</div>
+        <p id="repShare">On revenue share: no fixed rent, the ratio is agreed for your site.</p>
+        <button class="btn sun" type="button" id="repAccept">Accept preliminary agreement</button>
+        <button class="btn line" type="button" id="repCopy">Copy report</button>
+        <p id="repMsg" role="status"></p>
+      </aside>
+    </div>
+    <p class="fine">Indicative monthly revenue per business on revenue share, matched from the details you entered. Not a survey, a forecast or a binding agreement: a site visit confirms what fits.</p>
+  </div>
+</section>
+
+<section id="verticals" class="band">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Four verticals, one site</span>
+      <h2>Four parties make one site earn.</h2>
+      <p>Every site brings together the space, the businesses on it, whoever prepares it and, where needed, the capital. We line all four up, so the owner does not have to.</p>
+    </div>
+    <div class="vert">
+      <div class="card" style="--c:#0E6B4A"><span class="n">1</span><h3>Space</h3><p>The owner brings the location: a plot, a terrace, a godown or an unused office, as it is.</p><span class="who">Space owners</span></div>
+      <div class="card" style="--c:#F2A91D"><span class="n">2</span><h3>Business</h3><p>Businesses bring the revenue: towers, chargers, kiosks, courts and markets that pay from what they earn.</p><span class="who">B2B and B2C operators</span></div>
+      <div class="card" style="--c:#3D7EA6"><span class="n">3</span><h3>Infrastructure</h3><p>Someone prepares the site: cleaning, levelling, fencing, power and the movable structures each business needs.</p><span class="who">Infrastructure partners</span></div>
+      <div class="card" style="--c:#7A5AA8"><span class="n">4</span><h3>Investment</h3><p>Capital joins where needed. When neither the owner nor the business funds the setup, PartnerMyBusiness.ai finds an investing partner.</p><span class="who">Investors and lenders</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="site">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">One site, several earners</span>
+      <h2>The frontage, the back, the corners and the edges all earn.</h2>
+      <p>Instead of one tenant for the whole site, each part goes to the business that pays most for it. If one leaves, the rest keep earning.</p>
+    </div>
+    <div class="siteplan">
+      <figure class="plan-fig" style="margin:0">
+        <svg viewBox="0 0 640 420" role="img" aria-labelledby="planT">
+          <title id="planT">A 30,000 sq ft roadside plot shared by eight earners</title>
+          <defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#D6E2DC" stroke-width="3"/></pattern></defs>
+          <rect x="20" y="20" width="600" height="330" rx="14" fill="#F5F8F6" stroke="#0A4F37" stroke-width="2" stroke-dasharray="6 5"/>
+          <rect x="0" y="365" width="640" height="55" fill="#2B3A33"/>
+          <line x1="0" y1="392" x2="640" y2="392" stroke="#F2A91D" stroke-width="3" stroke-dasharray="22 16"/>
+          <text x="320" y="412" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" letter-spacing="3">ROAD FRONTAGE</text>
+          <g font-size="12.5" font-weight="700" text-anchor="middle">
+            <rect x="34" y="34" width="250" height="150" rx="10" fill="#FFF4DC" stroke="#F2A91D"/><text x="159" y="104">Sports courts and</text><text x="159" y="121">weekend market</text><text x="159" y="142" font-weight="800" fill="#0A4F37">₹90,000</text>
+            <rect x="296" y="34" width="210" height="150" rx="10" fill="#E3EEF6" stroke="#3D7EA6"/><text x="401" y="104">Dealer vehicle</text><text x="401" y="121">stockyard</text><text x="401" y="142" font-weight="800" fill="#0A4F37">₹60,000</text>
+            <rect x="518" y="34" width="88" height="150" rx="10" fill="#E1F1EA" stroke="#0E6B4A"/><text x="562" y="96">Telecom</text><text x="562" y="113">tower</text><text x="562" y="134" font-weight="800" fill="#0A4F37">₹25,000</text>
+            <rect x="34" y="196" width="170" height="80" rx="10" fill="#E1F1EA" stroke="#0E6B4A"/><text x="119" y="230">EV fleet charging</text><text x="119" y="250" font-weight="800" fill="#0A4F37">₹30,000</text>
+            <rect x="216" y="196" width="200" height="80" rx="10" fill="#FFF4DC" stroke="#F2A91D"/><text x="316" y="230">Paid parking</text><text x="316" y="250" font-weight="800" fill="#0A4F37">₹25,000</text>
+            <rect x="428" y="196" width="178" height="80" rx="10" fill="#E3EEF6" stroke="#3D7EA6"/><text x="517" y="230">Car wash</text><text x="517" y="250" font-weight="800" fill="#0A4F37">₹20,000</text>
+            <rect x="34" y="288" width="300" height="50" rx="10" fill="#E3EEF6" stroke="#3D7EA6"/><text x="184" y="318">Food and tea kiosks · ₹35,000</text>
+            <rect x="346" y="288" width="70" height="50" rx="10" fill="url(#hatch)" stroke="#9AAEA5"/><text x="381" y="318" fill="#4D5F57">Entry</text>
+            <rect x="428" y="288" width="178" height="50" rx="10" fill="#E3EEF6" stroke="#3D7EA6"/><text x="517" y="318">Hoarding · ₹60,000</text>
+          </g>
+        </svg>
+        <ul class="legend3"><li><i style="background:#E1F1EA;border:1px solid #0E6B4A"></i>B2B infrastructure</li><li><i style="background:#E3EEF6;border:1px solid #3D7EA6"></i>B2B brands</li><li><i style="background:#FFF4DC;border:1px solid #F2A91D"></i>B2C</li></ul>
+      </figure>
+      <div>
+        <ul class="earn">
+          <li><span><i style="background:#F2A91D"></i>Sports courts and weekend market</span><b>₹90,000</b></li>
+          <li><span><i style="background:#3D7EA6"></i>Dealer vehicle stockyard</span><b>₹60,000</b></li>
+          <li><span><i style="background:#3D7EA6"></i>Hoarding</span><b>₹60,000</b></li>
+          <li><span><i style="background:#3D7EA6"></i>Food and tea kiosks</span><b>₹35,000</b></li>
+          <li><span><i style="background:#0E6B4A"></i>EV fleet charging</span><b>₹30,000</b></li>
+          <li><span><i style="background:#F2A91D"></i>Paid parking</span><b>₹25,000</b></li>
+          <li><span><i style="background:#0E6B4A"></i>Telecom tower</span><b>₹25,000</b></li>
+          <li><span><i style="background:#3D7EA6"></i>Car wash</span><b>₹20,000</b></li>
+          <li class="tot"><span>One site, eight earners</span><b>₹3.45 lakh a month</b></li>
+        </ul>
+        <p class="fine">Illustration: a 30,000 sq ft roadside plot. Figures are indicative site revenue a month and depend on the inspection and permits.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="catalogue" class="band">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Businesses we bring to a space</span>
+      <h2>50+ B2B businesses in 20 sectors, and 20 B2C models.</h2>
+      <p>Business types, not a list of confirmed partners. The monthly figures are indicative revenue to the site; your report shows the ones that fit your space.</p>
+    </div>
+    <div class="cat-bar">
+      <div class="cat-tabs" id="catTabs"></div>
+      <input id="catQ" type="search" placeholder="Search, e.g. parking, solar, café" aria-label="Search businesses">
+    </div>
+    <div class="sectors" id="catSectors"></div>
+    <div class="cat-grid" id="catGrid"></div>
+    <p class="cat-count" id="catCount"></p>
   </div>
 </section>
 
@@ -449,7 +642,7 @@ footer .brand{color:#fff}
   </div>
 </section>
 
-<section id="estimate">
+<section id="estimate" hidden>
   <div class="wrap">
     <div class="sec-head">
       <span class="kicker">60-second estimate</span>
@@ -479,7 +672,7 @@ footer .brand{color:#fff}
   </div>
 </section>
 
-<section id="invest" aria-labelledby="invest-h">
+<section id="invest" aria-labelledby="invest-h" hidden>
   <div class="wrap">
     <div class="inv-ask">
       <div>
@@ -521,7 +714,7 @@ footer .brand{color:#fff}
   </script>
 </section>
 
-<section id="money" class="band">
+<section id="money" class="band" hidden>
   <div class="wrap">
     <div class="sec-head">
       <span class="kicker">Where the money goes</span>
@@ -546,21 +739,37 @@ footer .brand{color:#fff}
   </div>
 </section>
 
-<section class="band">
+<section class="band" id="how">
   <div class="wrap">
     <div class="sec-head">
-      <span class="kicker">From first call to first payout</span>
-      <h2>Six steps. You approve each one.</h2>
+      <span class="kicker">From location to first rupee</span>
+      <h2>Fast where the site allows it, and clear about what takes longer.</h2>
       <p><a href="#how-video">Prefer to watch? See the 3-minute video</a></p>
     </div>
-    <div class="steps">
-      <div class="step"><h3>Talk to us</h3><p>Call, WhatsApp or list online. We call back within one working day.</p></div>
-      <div class="step"><h3>Survey and estimate</h3><p>Frontage, access, power and drainage checked. A written estimate follows.</p></div>
-      <div class="step"><h3>Sign the mandate</h3><p>Terms, revenue model and who funds the build agreed. A mandate, not a lease.</p></div>
-      <div class="step"><h3>Approve the plan</h3><p>You approve the site plan and operator mix before anything is built.</p></div>
-      <div class="step"><h3>Build and activate</h3><p>Weeks for parking or a market; a few months for courts or pads.</p></div>
-      <div class="step"><h3>Earn monthly</h3><p>Profit share and a statement every month, with a yearly audit.</p></div>
+    <div class="days">
+      <div class="day"><div class="when">Day 1–2</div><h3>Report and agreement</h3><p>Your report and projected revenue, then an e-signed preliminary agreement, subject to a title check.</p></div>
+      <div class="day"><div class="when">Day 3–7</div><h3>First stream</h3><p>Inspection and agreement, then the quick uses start: parking, vehicle storage, pop-up markets, food trucks.</p></div>
+      <div class="day"><div class="when">Day 8–90</div><h3>Full stack</h3><p>Towers, hoardings, charging hubs and courts follow as permits, power and installation complete.</p></div>
     </div>
+  </div>
+</section>
+
+<section id="funds">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="kicker">Who funds the setup</span>
+      <h2>No fixed rent, whoever pays for the setup.</h2>
+      <p>Revenue is shared at a ratio agreed for each site. Who provides the infrastructure decides how the share is set.</p>
+    </div>
+    <div class="table-wrap"><table class="uses stack funds">
+      <thead><tr><th scope="col">Infrastructure provided by</th><th scope="col">How it works</th></tr></thead>
+      <tbody>
+        <tr><td>The business itself</td><td>Most B2B businesses bring their own equipment: towers, chargers, containers and kiosks. The owner invests nothing.</td></tr>
+        <tr><td>The owner</td><td>The owner funds fencing, power or courts, and takes a larger share of the revenue.</td></tr>
+        <tr><td>An investing partner</td><td>A partner funds the setup and earns a share until it is recovered, and beyond, as agreed.</td></tr>
+        <tr><td>A financial institution</td><td>Banks and lenders, case by case, usually against the equipment or the signed business contracts.</td></tr>
+      </tbody>
+    </table></div>
   </div>
 </section>
 
@@ -1038,12 +1247,13 @@ footer .brand{color:#fff}
   ];
   var sAt = 0, sTimer, calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   function simple(n){
+    if (!$e("simpleStage")) return;
     sAt = (n + SIMPLE.length) % SIMPLE.length; var c = SIMPLE[sAt];
     $e("simpleStage").innerHTML = '<div class="simple-card"><span class="tag">' + c[0] + '</span><h3>' + c[1] + '</h3><p>' + c[2] + '</p></div>';
     $e("simpleDots").innerHTML = SIMPLE.map(function(_, k){ return '<button type="button" data-sd="' + k + '" aria-label="Example ' + (k + 1) + '" aria-current="' + (k === sAt) + '"></button>'; }).join("");
   }
-  function auto(){ clearInterval(sTimer); if (!calm) sTimer = setInterval(function(){ simple(sAt + 1); }, 5000); }
-  $e("simple").addEventListener("click", function(ev){
+  function auto(){ clearInterval(sTimer); if (!$e("simple")) return; if (!calm) sTimer = setInterval(function(){ simple(sAt + 1); }, 5000); }
+  if ($e("simple")) $e("simple").addEventListener("click", function(ev){
     var b = ev.target.closest("[data-s]"), d = ev.target.closest("[data-sd]");
     if (b) simple(sAt + Number(b.dataset.s)); else if (d) simple(Number(d.dataset.sd)); else return;
     auto();
@@ -1083,6 +1293,166 @@ footer .brand{color:#fff}
   loc.addEventListener("blur", function(){ setTimeout(close, 150); });
 
   render();
+})();
+</script>
+<script>
+/* v2: the business catalogue (indicative monthly revenue to the site, in ₹ thousands), the location report from the
+   hero form, and the catalogue browser. Space codes: plot prime hwy apt corp school office godown front farm.
+   Around codes: street resi it hwy ind. [name, sector, low, high, min sq ft, spaces, needs power] */
+(function(){
+  var B2B = [
+    ["Telecom tower","Telecom",25,40,400,"plot prime hwy apt corp front farm",1],
+    ["Rooftop small-cell antenna","Telecom",10,20,100,"apt corp office front",1],
+    ["Hoarding or billboard","Advertising",30,80,300,"prime hwy front plot",0],
+    ["Digital signage screen","Advertising",15,35,100,"front prime corp",1],
+    ["Wall branding","Advertising",10,20,200,"front godown plot school",0],
+    ["EV fleet charging hub","EV charging",25,50,3000,"plot prime hwy farm",1],
+    ["Battery swap station","EV charging",12,25,150,"front prime plot",1],
+    ["Rooftop solar lease","Solar energy",10,30,2000,"apt corp school godown office",0],
+    ["Ground-mount solar","Solar energy",15,40,10000,"farm hwy plot",0],
+    ["Paid parking","Parking",20,60,5000,"plot prime front corp",0],
+    ["Cab and delivery fleet parking","Parking",20,45,8000,"plot hwy farm godown",0],
+    ["Dealer vehicle stockyard","Parking",40,80,15000,"hwy plot prime farm",0],
+    ["Car wash and detailing","Automotive",15,30,1500,"plot prime front hwy",1],
+    ["Tyre and quick-service bay","Automotive",10,25,800,"hwy front prime",1],
+    ["Used-car display yard","Automotive",25,50,6000,"prime hwy plot front",0],
+    ["Food and tea kiosks","Food and beverage",25,45,600,"front prime plot hwy corp",1],
+    ["Cloud kitchen","Food and beverage",20,40,1200,"godown office plot",1],
+    ["Food court","Food and beverage",50,120,8000,"prime hwy plot",1],
+    ["Café counter","Food and beverage",15,30,400,"office corp front",1],
+    ["Dark store","Quick commerce",35,70,3000,"godown office plot front",1],
+    ["Last-mile delivery hub","Quick commerce",30,60,4000,"godown plot prime",1],
+    ["Warehousing","Logistics and storage",40,100,10000,"godown farm hwy",0],
+    ["Modular self-storage","Logistics and storage",20,45,2000,"godown plot office",0],
+    ["Container depot","Logistics and storage",30,60,15000,"hwy farm plot",0],
+    ["Cold-storage unit","Logistics and storage",25,50,1500,"godown hwy plot",1],
+    ["Brand experience kiosk","Retail brands",15,35,300,"front prime corp",1],
+    ["Factory outlet or pop-up store","Retail brands",30,70,2500,"prime front godown",1],
+    ["Furniture and appliance display","Retail brands",30,60,5000,"prime hwy godown front",1],
+    ["ATM","Vending and ATMs",12,25,80,"front prime office",1],
+    ["Vending machines","Vending and ATMs",10,20,50,"corp office school front",1],
+    ["Water ATM","Vending and ATMs",10,18,100,"front plot apt school",1],
+    ["Diagnostic collection centre","Healthcare",15,30,400,"front office prime",1],
+    ["Pharmacy","Healthcare",20,40,400,"front prime office",1],
+    ["Gym operator","Fitness and wellness",30,60,3000,"office corp godown",1],
+    ["Yoga and dance studio","Fitness and wellness",15,30,1000,"apt corp school office",1],
+    ["Pickleball and padel courts","Sports operators",40,90,4000,"plot prime corp school",1],
+    ["Box cricket","Sports operators",35,70,6000,"plot prime school farm",1],
+    ["Badminton and futsal","Sports operators",30,60,5000,"godown plot school",1],
+    ["Coaching and tuition centre","Education",20,40,1200,"office school corp",1],
+    ["Skills and robotics lab","Education",15,35,800,"office school",1],
+    ["Driving-school practice track","Education",20,40,10000,"plot farm hwy",0],
+    ["Co-working seats","Co-working",25,60,1500,"office corp",1],
+    ["Training and meeting rooms","Co-working",15,35,600,"office corp",1],
+    ["Event and wedding lawn","Events",50,150,10000,"farm prime plot hwy",1],
+    ["Rooftop event venue","Events",25,60,3000,"corp apt",1],
+    ["Glamping and cottages","Stays",40,100,10000,"farm",1],
+    ["Container café and stay","Stays",25,50,2000,"hwy farm",1],
+    ["Nursery and garden centre","Agriculture and green",20,40,5000,"plot hwy farm",0],
+    ["Hydroponic rooftop farm","Agriculture and green",10,25,2000,"apt corp school godown",1],
+    ["Scrap and recycling collection","Recycling and rental",15,35,3000,"godown plot hwy",0],
+    ["Equipment rental yard","Recycling and rental",20,45,4000,"plot hwy godown",0],
+    ["Telecom equipment shelter","Telecom",10,20,200,"godown plot hwy",1]
+  ];
+  var B2C = [
+    ["Weekend market",30,80,"plot prime school farm"],["Food festival",25,60,"plot prime farm"],["Fashion and jewellery exhibition",25,70,"prime corp office godown"],
+    ["Factory outlet sale",20,50,"prime godown front"],["Product launches",15,40,"prime corp front"],["Outdoor cinema",15,35,"plot apt corp school farm"],
+    ["Private celebrations",20,60,"apt corp farm plot"],["Corporate events",20,60,"corp office farm prime"],["Kids' activity and robotics classes",10,25,"school office apt"],
+    ["Dance and karate classes",10,25,"school office apt corp"],["Yoga mornings",10,20,"apt corp school plot"],["Pickleball hourly bookings",20,50,"plot prime corp school"],
+    ["Box cricket bookings",20,45,"plot prime school farm"],["Fitness bootcamps",10,25,"plot school apt corp"],["Photography and shoot location",10,30,"apt corp farm prime"],
+    ["Pet park and activities",10,25,"plot farm school"],["Flea and car-boot sale",10,30,"plot prime godown"],["Café experiences",15,40,"apt corp farm"],
+    ["Private dining",15,40,"apt corp farm"],["Glamping nights",20,60,"farm"]
+  ];
+  var SECTORS = []; B2B.forEach(function(b){ if (SECTORS.indexOf(b[1]) < 0) SECTORS.push(b[1]); });
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(t){ return String(t).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); };
+  var k = function(n){ return n >= 100 ? "₹" + (n / 100).toFixed(n % 100 ? 1 : 0) + " lakh" : "₹" + n + ",000"; };
+  var range = function(a, b){ return a >= 100 && b >= 100 ? k(a).replace(" lakh", "") + "–" + k(b).replace("₹", "") : k(a) + "–" + k(b).replace("₹", ""); };
+  var fits = function(row, sp){ return (" " + row + " ").indexOf(" " + sp + " ") >= 0; };
+  var AROUND = { street:"Food and beverage Retail brands Advertising Healthcare Vending and ATMs Quick commerce", resi:"Quick commerce Fitness and wellness Education Sports operators Healthcare Vending and ATMs",
+    it:"Food and beverage Co-working Fitness and wellness EV charging Parking", hwy:"Advertising Automotive Parking EV charging Logistics and storage Food and beverage",
+    ind:"Logistics and storage Parking Recycling and rental Solar energy Quick commerce" };
+  var NAMES = { plot:"small vacant plot", prime:"prime commercial land", hwy:"highway land", apt:"apartment terrace", corp:"corporate terrace", school:"school terrace or playground", office:"unused office", godown:"godown or industrial land", front:"commercial frontage", farm:"farmhouse or resort land" };
+  var report = null;
+
+  /* the report: the businesses that fit this kind of space and size, the ones the surroundings favour first; as many
+     as the area holds (each keeps its own footprint) */
+  function build(){
+    var sp = $("fSpace").value, area = Math.max(0, +$("fArea").value || 0), ar = $("fAround").value, power = $("fPower").value;
+    var list = B2B.filter(function(b){ return fits(b[5], sp) && b[4] <= area && !(b[6] && power === "Unknown" && b[4] > 3000); })
+      .map(function(b){ return { b: b, score: (AROUND[ar].indexOf(b[1]) >= 0 ? 1000 : 0) + (b[2] + b[3]) / 2 }; })
+      .sort(function(x, y){ return y.score - x.score; });
+    var used = 0, pick = [];
+    list.forEach(function(x){ if (pick.length < 8 && used + x.b[4] <= area) { pick.push(x.b); used += x.b[4]; } });
+    var b2c = B2C.filter(function(c){ return fits(c[3], sp); }).slice(0, 4);
+    var lo = pick.reduce(function(s, b){ return s + b[2]; }, 0), hi = pick.reduce(function(s, b){ return s + b[3]; }, 0);
+    return { sp: sp, area: area, pick: pick, b2c: b2c, lo: lo, hi: hi, used: used, cond: $("fCond").value, power: power, lease: $("fLease").value,
+      where: $("exLoc").value.trim(), map: $("fMap").value.trim(), around: $("fAround").options[$("fAround").selectedIndex].text,
+      role: (document.querySelector('input[name="frole"]:checked') || {}).value || "owner", name: $("exName").value.trim(), reach: $("fReach").value.trim() };
+  }
+  function text(r){
+    return ["RentMySite.ai preliminary report", (r.name ? r.name + " · " : "") + (r.reach || ""), "Location: " + (r.where || "not given") + (r.map ? " (" + r.map + ")" : "") + " · " + r.around,
+      "Space: " + NAMES[r.sp] + ", " + r.area.toLocaleString("en-IN") + " sq ft · " + r.cond + " · electricity " + r.power.toLowerCase() + " · lease " + r.lease.toLowerCase(), "",
+      "Businesses that fit (indicative revenue to the site a month):"].concat(r.pick.map(function(b){ return "- " + b[0] + " (" + b[1] + "): " + range(b[2], b[3]); }),
+      ["", "Total: " + range(r.lo, r.hi) + " a month, on revenue share (no fixed rent; ratio agreed for the site).",
+       r.b2c.length ? "B2C for the customer-facing part: " + r.b2c.map(function(c){ return c[0]; }).join(", ") + "." : "",
+       "Preliminary and non-binding: a site visit confirms what fits."]).filter(function(x, i, a){ return x !== "" || a[i - 1] !== ""; }).join("\n");
+  }
+  function show(r){
+    var sec = $("report"); sec.hidden = false;
+    $("repIntro").textContent = "For your " + NAMES[r.sp] + " of " + r.area.toLocaleString("en-IN") + " sq ft" + (r.where ? " in " + r.where : "") + ", " + r.around.toLowerCase() + ". " +
+      (r.pick.length ? r.pick.length + " businesses fit, using about " + r.used.toLocaleString("en-IN") + " sq ft." : "");
+    $("repList").innerHTML = r.pick.length ? r.pick.map(function(b){
+      return '<li><b>' + esc(b[0]) + '</b><small>' + esc(b[1]) + " · about " + b[4].toLocaleString("en-IN") + " sq ft" + (b[6] ? " · needs power" : "") + '</small><span class="amt">' + range(b[2], b[3]) + "<small>a month</small></span></li>";
+    }).join("") : '<li><b>We need a closer look</b><small>Nothing in the catalogue fits this size and kind of space on paper. Send it anyway: our team checks every site.</small></li>';
+    $("repB2c").textContent = r.b2c.length ? "For the customer-facing part: " + r.b2c.map(function(c){ return c[0] + " (" + range(c[1], c[2]) + ")"; }).join(", ") + "." : "";
+    $("repTotal").textContent = r.pick.length ? range(r.lo, r.hi) : "On survey";
+    $("repShare").textContent = "On revenue share: no fixed rent, and the ratio is agreed for your site. " + (r.cond === "Ready" ? "Ready sites can start the quick uses in the first week." : "The setup for a site that " + r.cond.toLowerCase().replace("needs", "needs") + " is agreed before any work.");
+    $("repMsg").textContent = "";
+    sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  // runs before the older handler on the same button, so the revenue-ideas carousel also gets the kind of space
+  $("finderGo").addEventListener("click", function(){
+    var err = $("fErr");
+    $("exSel").value = NAMES[$("fSpace").value] + " near a " + $("fAround").options[$("fAround").selectedIndex].text.toLowerCase();
+    if (!$("fOk").checked) { err.textContent = "Please tick the box to prepare the report."; err.hidden = false; return; }
+    if (!(+$("fArea").value > 0)) { err.textContent = "Enter the available area in sq ft."; err.hidden = false; return; }
+    err.hidden = true; report = build(); show(report);
+  }, true);
+  $("repCopy").addEventListener("click", function(){
+    if (!report) return; var t = text(report), m = $("repMsg");
+    var fb = function(){ try { var x = document.createElement("textarea"); x.value = t; document.body.appendChild(x); x.select(); document.execCommand("copy"); x.remove(); m.textContent = "Copied."; } catch (e) { m.textContent = "Copy is not available here."; } };
+    try { navigator.clipboard.writeText(t).then(function(){ m.textContent = "Copied."; }, fb); } catch (e) { fb(); }
+  });
+  // accepting fills the enquiry form with the report, so the team gets it with the person's details
+  $("repAccept").addEventListener("click", function(){
+    if (!report) return; var r = report;
+    var role = { owner: "owner", business: "brand", infra: "partner", investor: "partner" }[r.role] || "owner";
+    var radio = document.querySelector('#enqForm input[name="role"][value="' + role + '"]'); if (radio) { radio.checked = true; radio.dispatchEvent(new Event("change", { bubbles: true })); }
+    var set = function(id, v){ var el = $(id); if (el && v) el.value = v; };
+    set("fName", r.name); set("fType", NAMES[r.sp]); set("fSize", String(r.area)); set("fLoc", r.map || r.where); set("fMsg", text(r));
+    if (/@/.test(r.reach)) set("fEmail", r.reach); else set("fPhone", r.reach);
+    $("repMsg").textContent = "Your report is in the form below. Add what is missing and send it.";
+    $("list").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  /* the catalogue: B2B by sector, or B2C; search */
+  var tab = "B2B", sector = "", q = "", all = false;
+  function cat(){
+    $("catTabs").innerHTML = [["B2B", "B2B businesses (" + B2B.length + ")"], ["B2C", "B2C models (" + B2C.length + ")"]].map(function(t){ return '<button type="button" data-tab="' + t[0] + '" aria-pressed="' + (t[0] === tab) + '">' + t[1] + "</button>"; }).join("");
+    $("catSectors").innerHTML = tab === "B2B" ? ['<button type="button" data-sec="" aria-pressed="' + !sector + '">All 20 sectors</button>'].concat(SECTORS.map(function(s){ return '<button type="button" data-sec="' + esc(s) + '" aria-pressed="' + (s === sector) + '">' + esc(s) + "</button>"; })).join("") : "";
+    var qq = q.toLowerCase(), rows = tab === "B2B"
+      ? B2B.filter(function(b){ return (!sector || b[1] === sector) && (b[0] + " " + b[1]).toLowerCase().indexOf(qq) >= 0; }).map(function(b){ return '<div><b>' + esc(b[0]) + "</b><small>" + esc(b[1]) + " · from " + b[4].toLocaleString("en-IN") + " sq ft</small><span class=\"amt\">" + range(b[2], b[3]) + " a month</span></div>"; })
+      : B2C.filter(function(c){ return c[0].toLowerCase().indexOf(qq) >= 0; }).map(function(c){ return '<div><b>' + esc(c[0]) + "</b><small>Customer-facing, on the site's open hours</small><span class=\"amt\">" + range(c[1], c[2]) + " a month</span></div>"; });
+    var cut = !all && !q && !sector && rows.length > 12;
+    $("catGrid").innerHTML = (cut ? rows.slice(0, 12) : rows).join("") || '<div><b>Nothing matches</b><small>Try another word, or ask us: new businesses join every month.</small></div>';
+    $("catCount").innerHTML = (cut ? "12 of " + rows.length + ' shown · <button type="button" class="btn line sm" id="catAll">Show all ' + rows.length + "</button> · " : rows.length + " shown · ") + "indicative revenue to the site, before the revenue share";
+  }
+  $("catTabs").addEventListener("click", function(e){ var b = e.target.closest("[data-tab]"); if (b) { tab = b.dataset.tab; sector = ""; cat(); } });
+  $("catSectors").addEventListener("click", function(e){ var b = e.target.closest("[data-sec]"); if (b) { sector = b.dataset.sec; cat(); } });
+  $("catQ").addEventListener("input", function(e){ q = e.target.value; cat(); });
+  $("catCount").addEventListener("click", function(e){ if (e.target.id === "catAll") { all = true; cat(); } });
+  cat();
 })();
 </script>
 <script src="/js/howvideo.js" defer></script>
