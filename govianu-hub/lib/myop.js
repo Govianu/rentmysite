@@ -160,6 +160,13 @@ function lineOf(ev) {
     const hit = ls.find((l) => l.id === c || (d.length === 10 && l.digits === d));
     if (hit) return hit;
   }
+  // the Govianu MyOperator account (GOVIANU_MYOP_COMPANY_ID): every call on it is a Govianu call, whatever line number
+  // MyOperator puts on it (8088 330 330 arrives as its internal number). It uses the Govianu line's token for recordings.
+  const govCo = envOf('govianu', 'MYOP_COMPANY_ID');
+  if (govCo && cands.includes(govCo)) {
+    const gl = ls.find((l) => l.brand === 'govianu' && l.digits === '8088330330') || ls.find((l) => l.brand === 'govianu' && l.token) || null;
+    return gl || { id: cands[0], digits: cands[0].replace(/\D/g, '').slice(-10), brand: 'govianu', token: '' };
+  }
   const key = cands.join(' | ');
   if (key && ls.length && !unknownLines.has(key)) { unknownLines.add(key); console.log('[call] MyOperator line not in MYOP_LINES:', key); }
   return null;
