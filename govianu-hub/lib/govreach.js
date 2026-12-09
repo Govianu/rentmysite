@@ -47,6 +47,8 @@ async function sheets(id) {
     get: async (range) => (await c.request({ url: `${base}/values/${encodeURIComponent(range)}` })).data.values || [],
     clear: (range) => c.request({ url: `${base}/values/${encodeURIComponent(range)}:clear`, method: 'POST', data: {} }),
     update: (range, values) => c.request({ url: `${base}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, method: 'PUT', data: { values } }),
+    batch: (requests) => c.request({ url: base + ':batchUpdate', method: 'POST', data: { requests } }),
+    meta: async (fields, ranges = []) => (await c.request({ url: `${base}?fields=${encodeURIComponent(fields)}${ranges.map((r) => '&ranges=' + encodeURIComponent(r)).join('')}` })).data,
   };
 }
 const sourceId = () => String(process.env.GOV_REACH_SOURCE_ID || '').trim();
@@ -219,13 +221,88 @@ function statusOf(r) {
   void gov;
   return { text, lastIn, lead };
 }
-const HEAD = ['Phone', 'Name', 'Enquired on', 'Project(s)', 'Source', 'Lead owner', 'Earlier status', 'Earlier notes', 'Asked about', 'Re-approach status', 'Sent on', 'Last reply', 'Last reply on', 'What they want (assistant)', 'Rating', 'Given to', 'Given on', 'Updated'];
+// The Re-approach tab looks like the Enquiry tab (same first 10 columns, formats, drop-downs and colours, copied from
+// it), one row per person messaged, newest first; then the earlier context.
+const BASE_COLS = 10;
+const HEAD = () => ['DATE', 'Lead Owner Name', 'Client Name', 'NUMBER', 'Source', 'Projects', 'PRESENT STATUS', 'Feedback', `Present Status(${ddmmyyyy(now())})`, 'Assigned To',
+  'Enquired on', 'Earlier status', 'Earlier feedback', 'Last reply', 'Rating', 'Updated'];
+const ddmmyyyy = (ms) => (ms ? new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '.') : '');
+const tenDigits = (p) => String(p || '').replace(/^91(?=\d{10}$)/, '');
+let lists = { owner: [], source: [], project: [], status: [], assigned: [] }; // the Enquiry tab's drop-down options
+function inList(list, v) {
+  v = clean(v); if (!v || !list.length) return v;
+  const lc = v.toLowerCase(), first = lc.split(/\s+/)[0];
+  return list.find((x) => x.trim().toLowerCase() === lc) || list.find((x) => x.trim().toLowerCase().startsWith(lc) || lc.startsWith(x.trim().toLowerCase())) || list.find((x) => { const w = x.trim().toLowerCase().split(/\s+/); return w[0] === first && (w.length === 1 || !lc.includes(' ')); }) || v;
+}
+// PRESENT STATUS (the Enquiry drop-down) and the words for Feedback / Present Status
+function sheetStatus(r, text, lead) {
+  const jv = /joint venture/.test(r.interest || '');
+  if (/^Opted out|^Not interested/.test(text)) return 'NOT INTERESTED';
+  if (/^Potential|^Called back/.test(text)) return jv && lists.status.includes('JV') ? 'JV' : 'INTERESTED';
+  if (/^Replied/.test(text)) return lead?.rating >= 4 ? 'INTERESTED' : 'FOLLOW UP';
+  return 'RNR';
+}
+function feedback(r, text, lastIn, lead) {
+  const parts = [`WhatsApp re-approach from 806 on ${ddmmyyyy(r.sentAt)} about ${r.interest || 'our projects'}.`];
+  if (/^Failed/.test(text)) parts.push(`Not delivered – ${text.replace(/^Failed\s*[–:-]\s*/, '')}.`);
+  else if (text === 'Sent') parts.push('Sent, not delivered yet.');
+  else if (text === 'Delivered') parts.push('Delivered, no reply yet.');
+  else if (text === 'Read') parts.push('Read, no reply yet.');
+  if (/^Opted out/.test(text)) parts.push('They replied STOP – no more messages.');
+  else if (lastIn) parts.push(`They replied: "${String(lastIn.text || '').slice(0, 160)}".`);
+  if (lead?.aiSummary) parts.push(`Assistant: ${lead.aiSummary}`);
+  if (lead?.salesId) parts.push(`Interested – given to ${lead.salesName || 'Sales'} on ${ddmmyyyy(lead.salesAssignedAt)}.`);
+  if (lead?.govCalledBackAt && lead.govCalledBackAt >= (r.sentAt || 0)) parts.push(`Called back${lead.govCalledBackBy ? ' by ' + lead.govCalledBackBy : ''} on ${ddmmyyyy(lead.govCalledBackAt)}.`);
+  return parts.join(' ');
+}
 function tableRows() {
-  return Object.values(st().rows).sort((a, b) => b.enquiryAt - a.enquiryAt).map((r) => {
+  return Object.values(st().rows).filter((r) => r.sentAt || r.status === 'failed').sort((a, b) => (b.sentAt || 0) - (a.sentAt || 0)).map((r) => {
     const { text, lastIn, lead } = statusOf(r);
-    return ['+' + r.phone, lead?.name || r.name || '', fmt(r.enquiryAt).slice(0, 11), r.projects.join(', '), r.source, r.owner, r.earlierStatus, r.context.split('\n')[0].replace(/^[^:]*:\s*/, '').slice(0, 300),
-      r.interest, text, fmt(r.sentAt), lastIn ? String(lastIn.text || '').slice(0, 200) : '', fmt(lastIn?.at), lead?.aiSummary || '', lead?.rating || '', lead?.salesName || '', fmt(lead?.salesAssignedAt), fmt(now())];
+    const given = lead?.salesName ? inList(lists.assigned.length ? lists.assigned : lists.owner, lead.salesName) : '';
+    return [ddmmyyyy(r.sentAt || r.addedAt), inList(lists.owner, r.owner) || given, lead?.name || r.name || 'NA', tenDigits(r.phone), inList(lists.source, 'Whatsapp approach'),
+      inList(lists.project, r.projects[0] || ''), sheetStatus(r, text, lead), feedback(r, text, lastIn, lead), text, given,
+      ddmmyyyy(r.enquiryAt), r.earlierStatus || '', r.context.split('\n')[0].replace(/^[^:]*:\s*/, '').slice(0, 300), lastIn ? String(lastIn.text || '').slice(0, 200) : '', lead?.rating || '', fmt(now())];
   });
+}
+// copy the Enquiry tab's look (header, cell formats, drop-downs, colour rules, column widths) to the Re-approach tab
+async function enquiryLook() {
+  const src = await sheets(sourceId());
+  if (!src.meta) return null; // (tests)
+  const tabName = process.env.GOV_REACH_SOURCE_TAB || 'Enquiry';
+  const m = await src.meta('sheets(properties(sheetId,title),conditionalFormats,data(rowData(values(userEnteredFormat,dataValidation)),columnMetadata(pixelSize)))', [`'${tabName}'!A1:J2`]);
+  const s0 = (m.sheets || [])[0]; if (!s0) return null;
+  const d = (s0.data || [])[0] || {}, rd = d.rowData || [], head = (rd[0]?.values) || [], body = (rd[1]?.values) || [];
+  const opts = (i) => (body[i]?.dataValidation?.condition?.values || []).map((v) => v.userEnteredValue).filter(Boolean);
+  lists = { owner: opts(1), source: opts(4), project: opts(5), status: opts(6), assigned: opts(9) };
+  return { s0, d, head, body };
+}
+async function styleTab(sh, rowsNeeded, look) {
+  if (!sh.batch || !sh.meta || !look) return; // (tests)
+  const { s0, d, head, body } = look;
+  const dm = await sh.meta('sheets(properties(sheetId,title),conditionalFormats)');
+  const dt = (dm.sheets || []).find((x) => x.properties.title === TAB); if (!dt) return;
+  const id = dt.properties.sheetId, n = Math.max(rowsNeeded + 300, 1000), cols = HEAD().length;
+  const req = [];
+  for (let k = (dt.conditionalFormats || []).length - 1; k >= 0; k--) req.push({ deleteConditionalFormatRule: { sheetId: id, index: k } });
+  req.push({ updateSheetProperties: { properties: { sheetId: id, gridProperties: { frozenRowCount: 1, rowCount: Math.max(n, rowsNeeded + 2), columnCount: Math.max(cols, 26) } }, fields: 'gridProperties(frozenRowCount,rowCount,columnCount)' } });
+  for (let i = 0; i < cols; i++) {
+    const hi = i < BASE_COLS ? i : 2, bi = i < BASE_COLS ? i : 7; // extra columns look like Client Name / Feedback
+    req.push({ repeatCell: { range: { sheetId: id, startRowIndex: 0, endRowIndex: 1, startColumnIndex: i, endColumnIndex: i + 1 }, cell: { userEnteredFormat: head[hi]?.userEnteredFormat || {} }, fields: 'userEnteredFormat' } });
+    const cell = { userEnteredFormat: body[bi]?.userEnteredFormat || {} };
+    if (i < BASE_COLS && body[i]?.dataValidation) cell.dataValidation = { ...body[i].dataValidation, strict: false };
+    req.push({ repeatCell: { range: { sheetId: id, startRowIndex: 1, endRowIndex: n, startColumnIndex: i, endColumnIndex: i + 1 }, cell, fields: 'userEnteredFormat,dataValidation' } });
+    const w = (d.columnMetadata || [])[i < BASE_COLS ? i : 7]?.pixelSize;
+    req.push({ updateDimensionProperties: { range: { sheetId: id, dimension: 'COLUMNS', startIndex: i, endIndex: i + 1 }, properties: { pixelSize: i < BASE_COLS ? w || 140 : i === 12 ? 320 : 150 }, fields: 'pixelSize' } });
+  }
+  // the colour rules of the first 10 columns (drop-down chip colours are colour rules), on the same columns here
+  let at = 0;
+  for (const rule of s0.conditionalFormats || []) {
+    const ranges = (rule.ranges || []).filter((r) => (r.startColumnIndex || 0) < BASE_COLS).map((r) => ({ sheetId: id, startRowIndex: Math.max(1, r.startRowIndex || 0), endRowIndex: n, startColumnIndex: r.startColumnIndex || 0, endColumnIndex: Math.min(BASE_COLS, r.endColumnIndex || BASE_COLS) }));
+    if (!ranges.length) continue;
+    req.push({ addConditionalFormatRule: { rule: { ...rule, ranges }, index: at++ } });
+  }
+  await sh.batch(req);
+  st().styled = { v: 1, rows: n, at: now() };
 }
 function counts() {
   const c = {};
@@ -240,13 +317,16 @@ async function syncSheet() {
   const tabs = await sh.titles();
   for (const t of [TAB, SUMMARY, PROJECTS]) if (!tabs.includes(t)) await sh.addTab(t);
   if (!tabs.includes(PROJECTS)) await sh.update(`${PROJECTS}!A1`, [['Code', 'Name we use in the message (edit or add codes)'], ...Object.entries(PROJECT_NAMES)]);
+  const look = await enquiryLook().catch((e) => { console.error('[re-approach sheet] Enquiry look', e.message); return null; });
   const rows = tableRows();
+  const sty = st().styled;
+  if (look && (!sty || sty.v !== 1 || rows.length + 2 > sty.rows)) await styleTab(sh, rows.length, look).catch((e) => console.error('[re-approach sheet] style', e.message));
   await sh.clear(`${TAB}!A:Z`);
-  await sh.update(`${TAB}!A1`, [HEAD, ...rows]);
+  await sh.update(`${TAB}!A1`, [HEAD(), ...rows]);
   const c = counts(), s = st(), set = settings();
   await sh.clear(`${SUMMARY}!A:C`);
   await sh.update(`${SUMMARY}!A1`, [['Govianu re-approach (enquiries of the last ' + set.months + ' months)', ''], ['Updated', fmt(now())], ['Sending', set.on ? `ON – up to ${set.perDay} a day, 10 am – 7 pm` : 'OFF' + (set.pausedReason ? ' – ' + set.pausedReason : '')],
-    ['Sent today', String(s.day.date === today() ? s.day.n : 0)], ['Total in the list', String(rows.length)], ['', ''], ['Status', 'People'], ...Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, String(v)])]);
+    ['Sent today', String(s.day.date === today() ? s.day.n : 0)], ['Total in the list', String(Object.keys(s.rows).length)], ['Messaged so far', String(rows.length)], ['', ''], ['Status', 'People'], ...Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, String(v)])]);
   s.sync = { at: now(), ok: true, error: '' };
   save();
   return { rows: rows.length };

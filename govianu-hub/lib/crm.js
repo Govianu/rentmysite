@@ -1398,7 +1398,7 @@ router.post('/api/govcalls/:phone/assign', mgr, h(async (req) => {
 }));
 // ── Re-approach (enquiries of the last months, lib/govreach.js): HR / admin start, pause and watch it ──
 const reachOf = () => require('./govreach');
-router.get('/api/govreach', mgr, h(async () => ({ ...reachOf().stats(), templateStatus: await reachOf().templateStatus().catch(() => '') })));
+router.get('/api/govreach', mgr, h(async () => ({ ...reachOf().stats(), templateStatus: await reachOf().templateStatus().catch(() => ''), team: govOf().salesTeam().map((u) => ({ id: u.id, name: u.name })) })));
 router.post('/api/govreach/import', mgr, h(async () => { try { const r = await reachOf().importLeads(); reachOf().syncSheet().catch(() => {}); return { ...r, ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/template', mgr, h(async () => { try { return await reachOf().createTemplate(); } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/run', mgr, h((req) => reachOf().setOn(Boolean(req.body.on), Number(req.body.perDay) || 0)));
