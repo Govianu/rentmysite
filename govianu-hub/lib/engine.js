@@ -498,6 +498,7 @@ async function finalizeCall(c) {
     openPending(lead, 'missed_call', `Missed call (${c.status})`, c.startedAt || now());
     if (gov.isGov(lead)) {
       lead.govMissedAt = c.startedAt || now(); lead.govMissedCount = (lead.govMissedCount || 0) + 1;
+      Object.assign(lead, { govReminders: 0, govRemindAt: now() }); // the assignment alert is the first; reminders follow
       const had = gov.salesOf(lead);
       await gov.assign(lead, { why: 'missed call on 8088 330 330' });
       await gov.missedCallReply(lead).catch((e) => console.error('[govianu missed-call reply]', lead.phone, e.message));
@@ -898,7 +899,7 @@ function aiSweep() {
 async function reminderTick() {
   const r = db.settings.reminders;
   if (!r.enabled) return;
-  const open = Object.values(db.pending).filter((p) => p.status === 'open' && shouldAlert(db.leads[p.phone]));
+  const open = Object.values(db.pending).filter((p) => p.status === 'open' && shouldAlert(db.leads[p.phone]) && !gov.needsCallback(db.leads[p.phone]));
   const overdue = open.filter((p) => now() - p.firstAt >= r.firstAfterMin * MIN);
   if (!overdue.length) return;
 
@@ -1104,6 +1105,7 @@ function startEngine() {
   setInterval(() => campaignTick().catch((e) => console.error('[campaign]', e.message)), 1000);
   setInterval(aiSweep, 60_000);
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
+  setInterval(() => gov.callbackTick().catch((e) => console.error('[govianu call-backs]', e.message)), 60_000);
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
   setInterval(() => require('./outreach').autopilotTick(require('./leads').skipReason).catch((e) => console.error('[outreach]', e.message)), 5 * 60_000);
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);

@@ -1350,7 +1350,7 @@ router.get('/api/govcalls', h(async (req) => {
   const out = { rows, mgr: req.mgr };
   if (req.mgr) {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
-    out.template = { name: govOf().TEMPLATE_NAME, status: await govOf().templateStatus().catch(() => '') };
+    out.template = await govOf().templateInfo().catch(() => ({ name: govOf().TEMPLATE_NAME, status: '' }));
   }
   return out;
 }));

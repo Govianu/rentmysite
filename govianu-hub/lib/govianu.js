@@ -30,23 +30,30 @@ const CRM_URL = () => (process.env.CRM_URL || 'https://hub.govianu.com/crm').rep
 const leadLink = (phone) => `${CRM_URL()}?gl=${encodeURIComponent(phone)}`;
 
 // ── the first WhatsApp after a missed call ──
-const TEMPLATE_NAME = 'govianu_call_reason';
-const TEXT = 'Hi {{name}}, thank you for calling Govianu. Sorry we missed your call – our team was with other clients.\n\nSo we can help you straight away, what was your call about?\n1. Buying a home in one of our projects\n2. A joint venture for your land\n3. An investment partnership\n4. Something else\n\nJust reply here with the number or a few words, and your Govianu sales contact will call you back.';
+// The new message names the number they called. Meta must approve it first; until then the earlier template is used.
+const TEMPLATE_NAME = 'govianu_missed_call_8088';
+const TEXT = 'Hi {{name}}, thank you for calling Govianu on 8088 330 330. Sorry we missed your call – our team was with other clients.\n\nSo we can help you straight away, what was your call about?\n1. Buying a home in one of our projects\n2. A joint venture for your land\n3. An investment partnership\n4. Something else\n\nJust reply here with the number or a few words, and your Govianu sales contact will call you back.';
+const OLD_NAME = 'govianu_call_reason';
+const OLD_TEXT = 'Hi {{name}}, thank you for calling Govianu. Sorry we missed your call – our team was with other clients.\n\nSo we can help you straight away, what was your call about?\n1. Buying a home in one of our projects\n2. A joint venture for your land\n3. An investment partnership\n4. Something else\n\nJust reply here with the number or a few words, and your Govianu sales contact will call you back.';
 const TEMPLATE = {
   name: TEMPLATE_NAME, language: 'en', category: 'utility', type: 'template',
   components: [{ type: 'BODY', format: 'TEXT', text: TEXT, example: { name: 'Ravi' } }],
 };
 const firstName = (n) => { const f = String(n || '').trim().split(/\s+/)[0]; return f && /^[A-Za-z][A-Za-z.]{1,20}$/.test(f) ? f[0].toUpperCase() + f.slice(1).toLowerCase() : 'there'; };
 
-let tplCache = { at: 0, status: '' };
-async function templateStatus(fresh = false) {
-  if (myop.DRY_RUN) return 'approved';
-  if (!fresh && now() - tplCache.at < 10 * 60_000) return tplCache.status;
+let tplCache = { at: 0, map: {} };
+async function statuses(fresh = false) {
+  if (myop.DRY_RUN) return { [TEMPLATE_NAME]: 'approved', [OLD_NAME]: 'approved' };
+  if (!fresh && now() - tplCache.at < 10 * 60_000) return tplCache.map;
   const list = await myop.listTemplates(myop.sendKey(BRAND)).catch(() => null);
-  if (!list) return tplCache.status;
-  tplCache = { at: now(), status: String(list.find((t) => t.name === TEMPLATE_NAME)?.status || 'not created').toLowerCase() };
-  return tplCache.status;
+  if (!list) return tplCache.map;
+  const st = (n) => String(list.find((t) => t.name === n)?.status || 'not created').toLowerCase();
+  tplCache = { at: now(), map: { [TEMPLATE_NAME]: st(TEMPLATE_NAME), [OLD_NAME]: st(OLD_NAME) } };
+  return tplCache.map;
 }
+// the new template's status (the dashboard shows it, and that the earlier one is used meanwhile)
+async function templateStatus(fresh = false) { return (await statuses(fresh))[TEMPLATE_NAME] || ''; }
+async function templateInfo() { const s = await statuses(); return { name: TEMPLATE_NAME, status: s[TEMPLATE_NAME] || '', fallback: s[OLD_NAME] === 'approved' && s[TEMPLATE_NAME] !== 'approved' ? OLD_NAME : '' }; }
 async function createTemplate() {
   if (!myop.waIdOf(BRAND) && !myop.DRY_RUN) throw new Error('Set GOVIANU_WA_PHONE_NUMBER_ID in the hub .env first, so the template is made for the Govianu number');
   try { await myop.createTemplate(TEMPLATE, BRAND); } catch (e) { if (!/exist/i.test(e.message)) throw e; }
@@ -54,16 +61,18 @@ async function createTemplate() {
   return { name: TEMPLATE_NAME, status: await templateStatus(true) };
 }
 
-// WhatsApp the caller from the Govianu number: free text inside the 24-hour window, otherwise the approved template.
-// At most once per repeatAfterHours (the same setting as the other missed-call replies).
+// WhatsApp the caller from the Govianu number: free text inside the 24-hour window, otherwise the approved template
+// (the 8088 one, or the earlier one until it is approved). At most once per repeatAfterHours.
 async function missedCallReply(lead) {
   const engine = require('./engine');
   const m = db.settings.missedCall || {};
   if (m.enabled === false || !myop.configured()) return 'off';
   if (lead.missedReplyAt && now() - lead.missedReplyAt < (m.repeatAfterHours || 6) * 3_600_000) return 'already sent';
   const name = firstName(lead.name), text = TEXT.replace('{{name}}', name);
+  const st = engine.windowOpen(lead) ? {} : await statuses();
   if (engine.windowOpen(lead)) await engine.hubSend(null, lead.phone, { text, by: 'ai' });
-  else if ((await templateStatus()) === 'approved') await engine.hubSend(null, lead.phone, { template: TEMPLATE_NAME, templateBody: { name }, shownText: text, by: 'ai' });
+  else if (st[TEMPLATE_NAME] === 'approved') await engine.hubSend(null, lead.phone, { template: TEMPLATE_NAME, templateBody: { name }, shownText: text, by: 'ai' });
+  else if (st[OLD_NAME] === 'approved') await engine.hubSend(null, lead.phone, { template: OLD_NAME, templateBody: { name }, shownText: OLD_TEXT.replace('{{name}}', name), by: 'ai' });
   else { console.warn(`[govianu] template ${TEMPLATE_NAME} not approved yet – no WhatsApp to ${lead.phone}`); return 'template not approved'; }
   lead.missedReplyAt = now();
   logActivity(null, 'ai_reply', lead, 'Missed call on the Govianu number – asked on WhatsApp what the call was about');
@@ -144,4 +153,53 @@ async function alertSales(lead, text) {
   for (const e of alertees(lead)) await engine.alertEmployee(e, text, lead.phone).catch((x) => console.error('[govianu] alert', x.message));
 }
 
-module.exports = { salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+// ── Call-backs: WhatsApp reminders to Sales until someone calls the caller ──
+// A call-back = any call we make to them (MyOperator, or a Sales mobile through Callyzer), or a call of theirs that
+// someone answers, after their last missed call. Then the reminders stop and the call-back shows everywhere.
+const istMin = () => { const p = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false, hour: '2-digit', minute: '2-digit' }).split(':'); return (+p[0] % 24) * 60 + +p[1]; };
+function callsWith(lead) {
+  let cz = []; try { cz = require('./callyzer').list(); } catch { /* no Callyzer */ }
+  return [...Object.values(db.calls || {}), ...cz].filter((c) => c.phone === lead.phone)
+    .map((c) => ({ at: c.startedAt || c.createdAt || 0, out: c.direction === 'outgoing', connected: c.status === 'bridged', via: c.source === 'callyzer' ? 'mobile' : 'MyOperator',
+      by: c.agentName || require('./store').employee(c.employeeId)?.name || c.empName || '' }))
+    .sort((a, b) => a.at - b.at);
+}
+function calledBack(lead) {
+  const since = lead.govMissedAt || 0;
+  return callsWith(lead).find((c) => c.at >= since && (c.out || c.connected)) || null;
+}
+const REMIND_MIN = () => Math.max(10, Number(process.env.GOV_REMIND_MIN) || 30);
+const OFFICE = () => { const m = istMin(); return m >= 9 * 60 + 30 && m < 19 * 60; };
+async function callbackTick() {
+  const engine = require('./engine');
+  for (const lead of Object.values(db.leads)) {
+    if (!everGov(lead) || !lead.govMissedAt || (lead.govCalledBackAt || 0) >= lead.govMissedAt) continue;
+    if (now() - lead.govMissedAt > 7 * 86_400_000) continue; // a week old: left to the list
+    const cb = calledBack(lead);
+    if (cb) {
+      Object.assign(lead, { govCalledBackAt: cb.at, govCalledBackBy: cb.by, govCalledBackVia: cb.via });
+      const text = `${cb.out ? 'Called back' : 'Their call answered'}${cb.by ? ' by ' + cb.by : ''} (${cb.via}${cb.out && !cb.connected ? ', not answered' : ''})`;
+      lead.notes = [...(lead.notes || []), { at: now(), by: 'system', text }];
+      logActivity(null, cb.out ? 'call_out' : 'call_in', lead, text);
+      if (lead.stage === 'new' || lead.stage === 'replied') lead.stage = 'contacted';
+      engine.resolvePending(lead.phone, null, 'call back');
+      save();
+      continue;
+    }
+    if (!OFFICE()) continue;
+    if (now() - (lead.govRemindAt || lead.salesAssignedAt || lead.govMissedAt) < REMIND_MIN() * 60_000) continue;
+    const d = today(), own = salesOf(lead), n = (lead.govReminders || 0) + 1;
+    // their Sales person; if they are off today, or from the 3rd reminder, everyone in Sales who is working today
+    let to = own && working(own, d) ? [own] : [];
+    if (!to.length || n >= 3) to = [...new Map([...to, ...salesTeam().filter((u) => working(u, d))].map((u) => [u.id, u])).values()];
+    if (!to.length) continue; // nobody working today: from the next working morning
+    Object.assign(lead, { govRemindAt: now(), govReminders: n });
+    save();
+    const when = new Date(lead.govMissedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const text = `⏰ Reminder ${n}: ${lead.name || '+' + lead.phone} called 8088 330 330 (${when}) and has not been called back yet.${own ? ' Given to ' + own.name + '.' : ''}${lead.aiSummary ? '\n' + lead.aiSummary : ''}\nPlease call them now – reminders stop once someone calls.`;
+    for (const u of to) await engine.alertEmployee(asEmp(u), text, lead.phone).catch((e) => console.error('[govianu] reminder', e.message));
+  }
+}
+const needsCallback = (lead) => Boolean(everGov(lead) && lead.govMissedAt && (lead.govCalledBackAt || 0) < lead.govMissedAt);
+
+module.exports = { callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
