@@ -210,7 +210,7 @@ function statusOf(r) {
   const first = msgs.find((m) => m.dir === 'out');
   const ins = msgs.filter((m) => m.dir === 'in'), lastIn = ins[ins.length - 1];
   const gov = require('./govianu'), cb = lead.govCalledBackAt && lead.govCalledBackAt >= r.sentAt ? lead : null;
-  let text = first?.status === 'failed' ? 'Failed (WhatsApp did not deliver)' : first?.status === 'read' ? 'Read' : first?.status === 'delivered' ? 'Delivered' : 'Sent';
+  let text = first?.status === 'failed' ? 'Failed – ' + require('./govianu').waError(first.error) : first?.status === 'read' ? 'Read' : first?.status === 'delivered' ? 'Delivered' : 'Sent';
   if (ins.length) text = 'Replied';
   if (lead.salesId) text = 'Potential – given to ' + (lead.salesName || 'Sales');
   if (cb) text = 'Called back' + (lead.govCalledBackBy ? ' by ' + lead.govCalledBackBy : '');
@@ -252,10 +252,22 @@ async function syncSheet() {
   return { rows: rows.length };
 }
 
+// everyone messaged so far, latest first (the dashboard lists them with their chat)
+function sentList(n = 200) {
+  return Object.values(st().rows).filter((r) => r.sentAt || r.status === 'failed').sort((a, b) => (b.sentAt || 0) - (a.sentAt || 0)).slice(0, n).map((r) => {
+    const { text, lastIn, lead } = statusOf(r);
+    return { phone: r.phone, name: lead?.name || r.name || '', interest: r.interest, sentAt: r.sentAt || null, status: text, lastIn: lastIn ? { text: String(lastIn.text || '').slice(0, 140), at: lastIn.at } : null, salesName: lead?.salesName || '', rating: lead?.rating || '' };
+  });
+}
+function failReasons() {
+  const c = {};
+  for (const x of sentList(100000)) if (/^Failed/.test(x.status)) { const k = x.status.replace(/^Failed\s*[–:-]\s*/, ''); c[k] = (c[k] || 0) + 1; }
+  return c;
+}
 function stats() {
   const s = st();
   return { settings: settings(), counts: counts(), total: Object.keys(s.rows).length, sentToday: s.day.date === today() ? s.day.n : 0, importedAt: s.importedAt || null, lastImport: s.lastImport || null,
-    sync: s.sync, sheet: sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '', source: Boolean(sourceId()), serviceEmail: serviceEmail(), template: TEMPLATE_NAME };
+    sync: s.sync, sheet: sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '', source: Boolean(sourceId()), serviceEmail: serviceEmail(), template: TEMPLATE_NAME, sent: sentList(), failReasons: failReasons() };
 }
 function setOn(on, perDay) {
   const set = settings();

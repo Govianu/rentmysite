@@ -42,6 +42,55 @@ const TEMPLATE = {
 const firstName = (n) => { const f = String(n || '').trim().split(/\s+/)[0]; return f && /^[A-Za-z][A-Za-z.]{1,20}$/.test(f) ? f[0].toUpperCase() + f.slice(1).toLowerCase() : 'there'; };
 
 let tplCache = { at: 0, map: {} };
+
+// ── WhatsApp alerts to the team about Govianu callers, from the Govianu number ──
+// Plain WhatsApp text only reaches a phone that wrote to the sending number in the last 24 hours, so these alerts go
+// as an approved utility template (one variable, on one line: WhatsApp refuses line breaks in a variable).
+const ALERT_NAME = 'govianu_team_alert';
+const ALERT_TEXT = 'Govianu Hub update for the team: {{details}}\n\nPlease open the employee dashboard to read the chat and call them back.';
+const ALERT_TEMPLATE = {
+  name: ALERT_NAME, language: 'en', category: 'utility', type: 'template',
+  components: [{ type: 'BODY', format: 'TEXT', text: ALERT_TEXT, example: { details: 'Missed call on 8088 330 330 from Ravi (+91 90000 00001) at 10:30 am, given to Asha' } }],
+};
+const flat = (t) => String(t || '').replace(/\s*\n+\s*/g, ' · ').replace(/\s{2,}/g, ' ').trim().slice(0, 900);
+let alertCache = { at: 0, status: '' };
+async function alertTemplateStatus(fresh = false) {
+  if (myop.DRY_RUN) return 'approved';
+  if (!fresh && alertCache.at && now() - alertCache.at < 10 * 60_000) return alertCache.status;
+  const list = await myop.listTemplates(myop.sendKey(BRAND)).catch(() => null);
+  if (list) alertCache = { at: now(), status: String(list.find((t) => t.name === ALERT_NAME)?.status || 'not created').toLowerCase() };
+  return alertCache.status;
+}
+async function createAlertTemplate() {
+  if (!myop.waIdOf(BRAND) && !myop.DRY_RUN) throw new Error('Set GOVIANU_WA_PHONE_NUMBER_ID in the hub .env first');
+  try { await myop.createTemplate(ALERT_TEMPLATE, BRAND); } catch (e) { if (!/exist/i.test(e.message)) throw e; }
+  return { name: ALERT_NAME, status: await alertTemplateStatus(true) };
+}
+// the alerts sent to the team lately and whether WhatsApp delivered them (the dashboard shows these)
+function recentAlerts(n = 12) {
+  const names = new Map();
+  for (const u of salesTeam()) if (normPhone(u.phone)) names.set(normPhone(u.phone), u.name);
+  return db.messages.filter((m) => m.internal && m.by === 'system' && m.dir === 'out' && (m.gov || names.has(m.phone))).slice(-n).reverse()
+    .map((m) => ({ to: names.get(m.phone) || '…' + String(m.phone).slice(-4), at: m.at, status: m.status || '', via: m.via || '', error: m.error ? waError(m.error) : '' }));
+}
+// WhatsApp's reason for a failed message, in words
+function waError(raw) {
+  const s = String(raw || ''), code = (s.match(/\b(13\d{4}|470|368|1013)\b/) || [])[1] || '';
+  const known = {
+    131049: 'WhatsApp held it back: Meta limits marketing messages to each person (they got many from businesses lately). Try again in a few days',
+    131026: 'Not on WhatsApp, or cannot receive this message',
+    131047: 'More than 24 hours since they last wrote – only an approved template can be sent',
+    131050: 'They have turned off marketing messages from businesses',
+    131048: 'Sent too fast for this number (spam limit) – it slows down by itself',
+    131056: 'Too many messages to this person in a short time',
+    131042: 'Payment problem on the WhatsApp account',
+    132001: 'Template not found / not approved',
+    132018: 'Template variable has line breaks',
+    131021: 'Cannot send to our own number',
+  };
+  const msg = (s.match(/"(?:title|message|error_data|details)"\s*:\s*"([^"]{3,160})"/) || [])[1] || '';
+  return (known[code] || msg || (s && s !== '{}' ? s.slice(0, 120) : 'no reason given')) + (code ? ` (code ${code})` : '');
+}
 async function statuses(fresh = false) {
   if (myop.DRY_RUN) return { [TEMPLATE_NAME]: 'approved', [OLD_NAME]: 'approved' };
   if (!fresh && now() - tplCache.at < 10 * 60_000) return tplCache.map;
@@ -158,11 +207,22 @@ async function alertSales(lead, text) {
 // A call-back = any call we make to them (MyOperator, or a Sales mobile through Callyzer), or a call of theirs that
 // someone answers, after their last missed call. Then the reminders stop and the call-back shows everywhere.
 const istMin = () => { const p = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false, hour: '2-digit', minute: '2-digit' }).split(':'); return (+p[0] % 24) * 60 + +p[1]; };
+// our employee on that call: a Sales person whose phone matches the MyOperator agent's phone, else the hub team
+// member, else the name MyOperator has for the login
+function whoTook(c) {
+  if (c.source === 'callyzer') return c.empName || require('./store').employee(c.employeeId)?.name || c.agentName || '';
+  const legs = (c.legs || []).filter((l) => l.type === 'agent');
+  const leg = legs.find((l) => l.result === 'answered') || (c.direction === 'outgoing' ? legs[0] : null);
+  const p = normPhone(leg?.agent?.contact || leg?.agent?.phone || leg?.agent?.number || '');
+  let u = null; try { u = p ? crm().db.users.find((x) => x.active !== false && normPhone(x.phone) === p) : null; } catch { /* no CRM */ }
+  const emp = require('./store').employee(c.employeeId);
+  return u?.name || (emp && !/super\s*admin|^admin$/i.test(emp.name) ? emp.name : '') || c.agentName || emp?.name || c.empName || '';
+}
 function callsWith(lead) {
   let cz = []; try { cz = require('./callyzer').list(); } catch { /* no Callyzer */ }
   return [...Object.values(db.calls || {}), ...cz].filter((c) => c.phone === lead.phone)
     .map((c) => ({ at: c.startedAt || c.createdAt || 0, out: c.direction === 'outgoing', connected: c.status === 'bridged', via: c.source === 'callyzer' ? 'mobile' : 'MyOperator',
-      by: c.agentName || require('./store').employee(c.employeeId)?.name || c.empName || '' }))
+      by: whoTook(c) }))
     .sort((a, b) => a.at - b.at);
 }
 function calledBack(lead) {
@@ -224,4 +284,4 @@ function assignedText(lead, u, how) {
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
 }
 
-module.exports = { teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

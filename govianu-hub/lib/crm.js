@@ -1351,6 +1351,8 @@ router.get('/api/govcalls', h(async (req) => {
   if (req.mgr) {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
     out.template = await govOf().templateInfo().catch(() => ({ name: govOf().TEMPLATE_NAME, status: '' }));
+    out.alertTemplate = { name: govOf().ALERT_NAME, status: await govOf().alertTemplateStatus().catch(() => '') };
+    out.alerts = govOf().recentAlerts();
   }
   return out;
 }));
@@ -1402,6 +1404,7 @@ router.post('/api/govreach/template', mgr, h(async () => { try { return await re
 router.post('/api/govreach/run', mgr, h((req) => reachOf().setOn(Boolean(req.body.on), Number(req.body.perDay) || 0)));
 router.post('/api/govreach/sync', mgr, h(async () => { try { await reachOf().syncSheet(); return reachOf().stats(); } catch (e) { throw err(400, e.message); } }));
 // HR / admin: make the WhatsApp template the first message uses (Meta approves it, usually within minutes)
+router.post('/api/govcalls/alert-template', mgr, h(async () => { try { return await govOf().createAlertTemplate(); } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govcalls/template', mgr, h(async () => {
   try { return await govOf().createTemplate(); } catch (e) { throw err(400, e.message); }
 }));

@@ -138,12 +138,17 @@ async function alertEmployee(emp, text, phone, { email = false } = {}) {
   const p = normPhone(emp.phone);
   if (p && myop.configured()) {
     const { templateName, variable } = db.settings.staffAlert;
+    const govLead = phone && gov.everGov(db.leads[phone]);
     try {
-      const r = templateName
+      const govTpl = govLead && (await gov.alertTemplateStatus().catch(() => '')) === 'approved';
+      const r = govTpl
+        ? await myop.sendTemplate(p, gov.ALERT_NAME, { body: { details: gov.flat(text) }, brand: gov.BRAND })
+        : templateName
         ? await myop.sendTemplate(p, templateName, { body: { [variable || 'details']: text.slice(0, 900) } })
         : await myop.sendText(p, text);
-      db.messages.push({ id: uid(), myopId: r.messageId, refId: r.refId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued' });
+      db.messages.push({ id: uid(), myopId: r.messageId, refId: r.refId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: Boolean(govLead), via: govTpl ? 'Govianu number (template)' : templateName ? 'RMS number (template)' : 'RMS number (plain text)' });
     } catch (e) {
+      if (govLead) db.messages.push({ id: uid(), phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'failed', gov: true, error: e.message });
       console.error(`[alert] WhatsApp to ${emp.name} failed: ${e.message}`);
     }
   }
