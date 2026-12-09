@@ -16,14 +16,18 @@ function identity(u) {
   const email = String(u.email || '').toLowerCase();
   const ids = new Set(db.employees.filter((e) => (email && String(e.email || '').toLowerCase() === email) || (phones.size && phones.has(normPhone(e.phone)))).map((e) => e.id));
   for (const e of db.employees) if (ids.has(e.id) && normPhone(e.phone)) phones.add(normPhone(e.phone));
-  return { phones, ids };
+  return { phones, ids, uid: u.id };
 }
 const linked = (u) => { const x = identity(u); return x.phones.size > 0 || x.ids.size > 0; };
 
 // How this person was part of a call: 'talked' (they spoke to the customer), 'missed' (it rang on their phone and
 // they did not pick up) or null (not theirs)
 function partIn(c, me) {
-  const { normPhone } = hub();
+  const { normPhone, db } = hub();
+  // A missed call on the Govianu number (8088) belongs to the Sales person it was given to, not to everyone whose
+  // phone it rang on. Whoever answers a Govianu call still gets it as theirs (below).
+  const govMiss = c.lineBrand === 'govianu' && c.direction !== 'outgoing' && c.status !== 'bridged';
+  if (govMiss) return db.leads[c.phone]?.salesId === me.uid ? 'missed' : null;
   const legs = (c.legs || []).filter((l) => l.type === 'agent');
   const mine = (l) => (l.agent?.contact && me.phones.has(normPhone(l.agent.contact))) || (l.phone && me.phones.has(normPhone(l.phone)));
   if (me.ids.has(c.employeeId) || legs.some((l) => mine(l) && l.result === 'answered')) return 'talked';
@@ -39,7 +43,7 @@ function callOut(c, part) {
   return {
     id: c.id, at: c.startedAt || c.createdAt, direction: out ? 'out' : 'in', part, connected,
     // in plain words, for the list
-    what: out ? (connected ? 'You called – they picked up' : 'You called – no answer') : part === 'missed' ? 'Rang on your phone – missed' : 'They called – you answered',
+    what: out ? (connected ? 'You called – they picked up' : 'You called – no answer') : part === 'missed' ? (c.lineBrand === 'govianu' ? 'Missed call on 8088 – given to you' : 'Rang on your phone – missed') : 'They called – you answered',
     talkSec: part === 'talked' ? Number(c.talk) || 0 : 0,
     phone: c.phone, name: lead?.name || c.clientName || '', brand: c.source === 'callyzer' ? '' : c.brand || lead?.brand || '', stage: lead?.stage || '',
     via: c.source === 'callyzer' ? 'phone' : 'myoperator', note: c.note || '', crmStatus: c.crmStatus || '',
@@ -60,9 +64,15 @@ function summary(u, from, to = from) {
   const { db } = hub();
   const me = identity(u), a = startOf(from), b = startOf(to) + 86_400_000;
   const calls = [];
+  // A company line forwarded to a Sales mobile shows on the phone (Callyzer) as a call from the line's own number
+  // ("MO Call +91 80454 13765"). MyOperator already has that call, with the real customer: skip the copy.
+  const ourLines = new Set();
+  for (const c of Object.values(db.calls)) if (c.did) ourLines.add(String(c.did).replace(/\D/g, '').slice(-10));
+  for (const l of require('./myop').lines()) if (l.digits) ourLines.add(l.digits);
   for (const c of allCalls()) {
     const at = c.startedAt || c.createdAt;
     if (!(at >= a && at < b)) continue;
+    if (c.source === 'callyzer' && ourLines.has(String(c.phone || '').replace(/\D/g, '').slice(-10))) continue;
     const part = partIn(c, me);
     if (part) calls.push(callOut(c, part));
   }
