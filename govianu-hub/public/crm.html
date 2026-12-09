@@ -194,6 +194,12 @@ th{font-size:.8rem;font-weight:600;color:var(--muted)}
 .board aside .links .btn{font-size:.8rem;padding:.32rem .6rem}
 .board aside ul.files{columns:1}
 dialog.pd{width:min(720px,calc(100vw - 32px));max-height:88vh;border:1px solid var(--line);border-radius:12px;padding:1.3rem 1.4rem;background:var(--card);color:var(--ink)}
+.chat{max-height:52vh;overflow:auto;background:#f4f1ea;border:1px solid var(--line);border-radius:10px;padding:.7rem;display:flex;flex-direction:column;gap:.45rem}
+.bub{max-width:80%;padding:.45rem .65rem;border-radius:10px;font-size:.9rem;background:#fff;border:1px solid var(--line)}
+.bub.out{align-self:flex-end;background:#dcf3e4}
+.bub .pre{white-space:pre-wrap;margin:0}
+.bub .bt{font-size:.72rem;color:var(--muted);margin-top:.2rem}
+.bsys{align-self:center;font-size:.78rem;color:var(--muted)}
 dialog.pd::backdrop{background:rgba(12,18,18,.42)}
 .pd-head{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start}
 .pd-head h2{margin:.35rem 0 0;font-size:1.55rem;line-height:1.15}
@@ -547,7 +553,13 @@ function login(mode){
     };
   });
 }
-function start(){ gmailReturn(); api("/me").then(function(m){ S.adding = null; S.me = m; S.tab = m.manager ? "hr" : "today"; render(); }).catch(function(){ S.adding = null; S.me = null; login(); }); }
+function start(){ gmailReturn(); api("/me").then(function(m){ S.adding = null; S.me = m; S.tab = m.manager ? "hr" : "today"; govLink(m); render(); }).catch(function(){ S.adding = null; S.me = null; login(); }); }
+function govLink(m){
+  var q = new URLSearchParams(location.search), p = q.get("gl"); if (!p) return;
+  q.delete("gl"); try { history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); } catch (e) {}
+  S.openGov = p.replace(/\D/g, "");
+  if (m.manager) S.tab = "calls"; else { S.tab = "dept"; S.deptKey = "sales"; S.deptView = "calls"; }
+}
 // two accounts on one device: switch without typing the password again (each stays signed in for its 12 hours)
 function accountsMenu(){
   var m = S.me, list = m.accounts || [], dlg = document.getElementById("accd");
@@ -768,6 +780,7 @@ function salesCalls(){
       (rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + (r.samePhone && r.samePhone.length ? " · " + esc(r.email) + '<br><span style="color:var(--warn)">Same number as ' + esc(r.samePhone.join(", ")) + " – both accounts show these calls" + (r.counted ? "" : ", counted once in the team total") + ". Remove the extra account under Employees.</span>" : "") + "</div></td><td>" + r.calls + (r.calls ? ' <span class="meta">(' + r.callsOut + " out, " + r.callsIn + " in)</span>" : "") + "</td><td>" + r.connected + "</td><td>" + (r.missed ? r.missed + " missed" + (r.missedNotCalledBack ? '<div><span class="pill bad">' + r.missedNotCalledBack + " not called back yet</span></div>" : '<div class="meta">all called back</div>') : '<span class="meta">none</span>') + "</td><td>" + r.leadsApproached + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
+    var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     document.getElementById("cwho").onchange = function(e){ S.callWho = e.target.value; salesCalls(); };
     V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });
@@ -792,6 +805,62 @@ function personCalls(uid, date){
     dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
     wirePlay(dlg);
     if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
+  }).catch(fail);
+}
+/* ───────── Govianu missed calls (8088 330 330): callers given to Sales, with their WhatsApp chat ───────── */
+var GOV_ST = {called: ["ok", "Called back"], replied: ["ok", "You replied on WhatsApp"], waiting: ["bad", "They replied – waiting for you"], asked: ["warn", "Asked on WhatsApp what it was about"], "new": ["warn", "New – call them back"]};
+function govQueue(el, mgr){
+  if (!el) return;
+  el.innerHTML = '<section class="card"><h2>Missed calls on 8088 330 330 (Govianu)</h2><p class="meta">Loading…</p></section>';
+  api("/govcalls").then(function(d){
+    var rows = d.rows, open = rows.filter(function(r){ return !r.calledBack; }).length;
+    var tpl = d.template ? '<p class="meta" style="margin:.2rem 0 .6rem">First WhatsApp to a caller (template <b>' + esc(d.template.name) + "</b>): " + (d.template.status === "approved" ? '<span class="pill ok">approved</span>' : '<span class="pill warn">' + esc(d.template.status || "unknown") + '</span> <button class="linkbtn" id="govtpl">Create / check template</button> – until it is approved, only callers who wrote to us in the last 24 hours get the WhatsApp.') + "</p>" : "";
+    el.innerHTML = '<section class="card"><div class="sechead"><h2>Missed calls on 8088 330 330 (Govianu)</h2><button class="linkbtn" id="govrf">Refresh</button></div>' +
+      '<p class="meta" style="margin:0 0 .4rem">' + (mgr ? "Every missed caller is given to someone in Sales in turn (fewest Govianu callers first, ties at random). Our assistant asks them on WhatsApp what the call was about and answers from govianu.com." : "Callers given to you. Our assistant has asked them on WhatsApp what the call was about – read the chat, then call them back.") + "</p>" + tpl +
+      (rows.length ? '<p class="lead" style="margin:.3rem 0 .6rem">' + plural(rows.length, "caller") + (open ? " · " + open + " not called back yet" : " · all called back") + "</p>" : "") +
+      '<div class="tw"><table class="ptable"><thead><tr><th>Caller</th><th>Missed call</th><th>Status</th>' + (mgr ? "<th>With</th>" : "") + "<th></th></tr></thead><tbody>" +
+      (rows.map(function(r){
+        var st = GOV_ST[r.status] || ["", r.status];
+        return '<tr data-gov="' + esc(r.phone) + '"><td><b>' + esc(r.name || showPhone(r.phone)) + '</b><div class="meta">' + (r.name ? esc(showPhone(r.phone)) : "") + (r.summary ? (r.name ? " · " : "") + esc(r.summary) : "") + "</div>" +
+          (r.last ? '<div class="meta" style="margin-top:.2rem">' + (r.last.dir === "in" ? "They: " : "We: ") + esc(r.last.text.slice(0, 90)) + "</div>" : "") + "</td>" +
+          "<td>" + (r.missedAt ? when(r.missedAt) : "—") + (r.missedCount > 1 ? '<div class="meta">' + r.missedCount + " times</div>" : "") + "</td>" +
+          '<td><span class="pill ' + st[0] + '">' + esc(st[1]) + "</span>" + (!r.calledBack && r.calledBackAt ? '<div class="meta">Tried ' + when(r.calledBackAt) + ", not answered</div>" : "") + (r.aiPaused ? '<div class="meta">Assistant off</div>' : "") + "</td>" +
+          (mgr ? "<td>" + esc(r.salesName || "—") + "</td>" : "") +
+          '<td style="white-space:nowrap"><button class="btn sm" data-govchat="' + esc(r.phone) + '">Chat</button> <a class="btn ghost sm" href="tel:+' + esc(r.phone) + '">Call</a></td></tr>';
+      }).join("") || '<tr><td colspan=' + (mgr ? 5 : 4) + ' class="empty">' + (mgr ? "No missed calls on the Govianu number yet." : "No Govianu callers given to you yet.") + "</td></tr>") +
+      "</tbody></table></div></section>";
+    document.getElementById("govrf").onclick = function(){ govQueue(el, mgr); };
+    var tb = document.getElementById("govtpl"); if (tb) tb.onclick = function(){ tb.disabled = true; api("/govcalls/template", {method: "POST"}).then(function(r){ toast("Template " + r.name + ": " + r.status); govQueue(el, mgr); }).catch(fail); };
+    el.querySelectorAll("[data-govchat]").forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); govChat(b.dataset.govchat, d.team, function(){ govQueue(el, mgr); }); }; });
+    if (S.openGov) { var p = S.openGov; S.openGov = null; govChat(p, d.team, function(){ govQueue(el, mgr); }); }
+  }).catch(function(e){ el.innerHTML = '<section class="card"><h2>Missed calls on 8088 330 330 (Govianu)</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
+}
+function govChat(phone, team, done){
+  var dlg = document.getElementById("govd");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "govd"; dlg.className = "pd"; dlg.setAttribute("aria-label", "WhatsApp chat"); document.body.appendChild(dlg); }
+  dlg.onclose = function(){ if (done) done(); };
+  api("/govcalls/" + encodeURIComponent(phone)).then(function(c){
+    var items = c.msgs.map(function(m){ return {at: m.at, html: '<div class="bub ' + (m.dir === "in" ? "in" : "out") + '"><div class="pre">' + esc(m.text) + '</div><div class="bt">' + (m.dir === "in" ? "" : esc(m.by) + " · ") + when(m.at) + "</div></div>"}; })
+      .concat(c.calls.map(function(k){ return {at: k.at, html: '<div class="bsys">📞 ' + (k.direction === "outgoing" ? "Called" + (k.who ? " by " + esc(k.who) : "") : "Incoming call") + " – " + (k.status === "bridged" ? Math.round(k.talk || 0) + "s talk" : esc(k.status || "missed")) + " · " + when(k.at) + "</div>"}; }))
+      .sort(function(a, b){ return a.at - b.at; });
+    var st = GOV_ST[c.status] || ["", c.status];
+    dlg.innerHTML = '<div class="pd-head"><div><span class="pill ' + st[0] + '">' + esc(st[1]) + "</span><h2>" + esc(c.name || showPhone(c.phone)) + '</h2><p class="meta" style="margin:.2rem 0 0">' + esc(showPhone(c.phone)) + (c.salesName ? " · with " + esc(c.salesName) : "") + (c.missedAt ? " · missed call " + when(c.missedAt) + (c.missedCount > 1 ? " (" + c.missedCount + " times)" : "") : "") + '</p></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
+      (c.summary ? '<p class="lead" style="margin:.6rem 0">' + esc(c.summary) + "</p>" : "") +
+      '<div class="chat">' + (items.map(function(i){ return i.html; }).join("") || '<p class="empty">No WhatsApp messages yet.</p>') + "</div>" +
+      (c.windowOpen ? '<div class="row" style="gap:.5rem;align-items:flex-end;margin-top:.7rem"><textarea id="govtx" rows="2" style="flex:1" placeholder="Reply on WhatsApp from the Govianu number"></textarea><button class="btn" id="govsend">Send</button></div>'
+        : '<p class="meta" style="margin-top:.7rem">They have not written in the last 24 hours, so WhatsApp only allows approved templates – please call them.</p>') +
+      '<div class="row" style="gap:.6rem;align-items:center;margin-top:.7rem;flex-wrap:wrap"><a class="btn ghost sm" href="tel:+' + esc(c.phone) + '">📞 Call back</a><a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/' + esc(c.phone) + '">Open in WhatsApp</a>' +
+        '<label style="margin:0;display:flex;gap:.35rem;align-items:center;font-weight:400"><input type="checkbox" id="govai"' + (c.aiPaused ? "" : " checked") + "> Assistant replies for us</label>" +
+        (team ? '<label for="govto" style="margin:0 0 0 auto">Give to</label><select id="govto" style="width:auto">' + opt("", "—", c.salesId) + team.map(function(u){ return opt(u.id, u.name, c.salesId); }).join("") + "</select>" : "") + "</div>" +
+      '<p class="meta" style="margin-top:.5rem">When you send a message the assistant stops for this chat; tick the box to let it carry on.</p>';
+    dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+    dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
+    var again = function(){ govChat(phone, team, null); };
+    var sb = document.getElementById("govsend"); if (sb) sb.onclick = function(){ var t = document.getElementById("govtx").value.trim(); if (!t) return; sb.disabled = true; api("/govcalls/" + encodeURIComponent(phone) + "/reply", {method: "POST", body: {text: t}}).then(function(){ toast("Sent on WhatsApp"); again(); }).catch(function(e){ sb.disabled = false; fail(e); }); };
+    document.getElementById("govai").onchange = function(e){ api("/govcalls/" + encodeURIComponent(phone) + "/ai", {method: "POST", body: {on: e.target.checked}}).then(function(){ toast(e.target.checked ? "The assistant will reply" : "Assistant stopped for this chat"); }).catch(fail); };
+    var gt = document.getElementById("govto"); if (gt) gt.onchange = function(){ if (!gt.value) return; api("/govcalls/" + encodeURIComponent(phone) + "/assign", {method: "POST", body: {uid: gt.value}}).then(function(){ toast("Given – they have been alerted on WhatsApp"); again(); }).catch(fail); };
+    if (!dlg.open) dlg.showModal();
+    var ch = dlg.querySelector(".chat"); ch.scrollTop = ch.scrollHeight;
   }).catch(fail);
 }
 function agoShort(ms){ var m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "just now" : (m < 60 ? m + " min" : ago(ms)) + " ago"; }
@@ -1148,7 +1217,8 @@ function dept(){
 function deptCalls(box){
   var m = S.me;
   // always the calls card: with a number it lists the day's calls (or says none yet); without one it asks for the number
-  box.innerHTML = '<div id="mycalls"></div>';
+  box.innerHTML = '<div id="govq" style="margin-bottom:1rem"></div><div id="mycalls"></div>';
+  govQueue(document.getElementById("govq"), false);
   var mc = document.getElementById("mycalls"); if (mc) myCalls(mc);
 }
 // tasks and DPRs of this department: the person's own, or the whole team's for HR / admin

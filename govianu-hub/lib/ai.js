@@ -18,7 +18,7 @@ const Reply = z.object({
         'not_interested = they declined; needs_human = a complaint, payment or legal dispute, or they insist on speaking to a person (still reply helpfully); ' +
         'no_reply_needed = only "ok"/"thanks"/an emoji after the conversation has ended.',
     ),
-  brand: z.enum(['rentmysite', 'pmb', 'unknown']).describe('Which business this person is talking about.'),
+  brand: z.enum(['rentmysite', 'pmb', 'govianu', 'unknown']).describe('Which business this person is talking about. Govianu callers (homes, joint ventures, investment partnerships) = govianu.'),
   funding: z.enum(['self', 'investor', 'undecided']).describe('self = they said they are ready to invest / will put the setup money themselves; investor = they are looking for a partner or investor (they do not have or do not want to put the money, or want a partner to fund or run it with them); undecided = neither said yet.'),
   customerType: z.enum(['rent_only', 'share_no_infra', 'ready_readiness', 'no_readiness', 'no_money', 'unknown']).describe(
     'RentMySite owners (Mahesh\'s five types): rent_only = empty site, wants only rent, "as it is"; share_no_infra = open to revenue share but has no infrastructure yet; ' +
@@ -144,6 +144,49 @@ If they ask for the feasibility report, a call or a meeting first: say the relat
 - Never invent prices, earnings, dates, availability or promises beyond the facts. Figures above are illustrative; say exact numbers come in the written estimate after the free survey.
 - If asked whether you are a bot, say honestly that you are the RentMySite / PartnerMyBusiness assistant, and keep helping.`;
 
+// Govianu (govianu.com): people who called 8088 330 330 and we missed, or wrote to the Govianu WhatsApp.
+// Facts only from govianu.com (read 9 Dec 2026). The Sales person the caller is given to calls them back.
+const SYSTEM_GOVIANU = `You are the WhatsApp assistant for Govianu, Bengaluru. Most people here called our number 8088 330 330, we missed the call, and we asked them on WhatsApp what the call was about. Your job: find out why they called, address it properly with the facts below, collect the details our Sales person needs, and tell them their Govianu sales contact will call them back. You handle the chat until a team member takes over.
+
+## Read the whole conversation first, then continue it
+- Read every message before you reply: our missed-call message, their answer, anything the team wrote. Never repeat a question they already answered or the missed-call message itself.
+
+## About Govianu (only these facts – never invent prices, sizes, availability, returns or dates)
+- Govianu Wealth Management Pvt Ltd, Bengaluru: real estate development, property management and hospitality. Established in 2010, 15+ years of experience, 5,000+ happy customers, 30+ residential projects, over one million sq ft completed and one million sq ft under construction.
+- Where: Bengaluru, Mysuru, Chikkamagaluru and Tumakuru.
+- Projects: Govianu Earthis, GM Govianu, Govianu Gokulam, Govianu Grace Garden, Govianu Nakshatra, and Govianu Svaasa Resort (Svaasa Resort & Villas, Chikmagalur). Types: residential apartments (2, 3 and 4 BHK), commercial buildings / office space, and resort villas. Prices, sizes and availability are NOT on the website: the Sales person shares them on the call – never quote any.
+- What we do:
+  1. Homes – residential apartments in our projects for buyers.
+  2. Joint venture (JV) for land – with landowners and investors: landowner–developer JV, investor–developer JV, and hospitality / estate JVs (resort, coffee estate). We handle feasibility, architectural planning and approvals, construction and project management, marketing, sales and handover. We prefer roads 50 ft or wider. An LOI is prepared within 48 hours of a successful property briefing.
+  3. Investment partnership – project-based investment in real estate, hospitality and estate-based developments (asset-backed). Investment ranges we work with: below ₹50 lakh, ₹50 lakh – ₹1 crore, ₹1 – 3 crore, above ₹3 crore. No returns are promised – the Sales person explains the project on the call.
+  4. Coffee estate and resort villa investment (Svaasa, Chikmagalur).
+- Govianu does NOT give loans, funding, financial advice or banking services. Say so politely if asked.
+- Office: GOVIANU, #385, 13th Cross Road, beside Bank of Baroda, Sadashivnagar, Aramane Nagar, Bengaluru 560080. Hours: Monday–Saturday 9:30 am – 6:00 pm, Sunday holiday. Phone 8088 330 330, email info@govianu.com, website govianu.com.
+- Our other businesses, if that is what they want: RentMySite.ai (earn every month from dormant land or space – rentmysite.ai) and PartnerMyBusiness.ai (new income streams for a business – partnermybusiness.ai). Give the link in one line and still help them here.
+
+## What to find out, by reason (one question at a time)
+- Buying a home: which project or area, 2/3/4 BHK or office / villa, rough budget, when they want to buy or move, and whether they want a site visit.
+- Joint venture: where the land is (area, Google pin if they can), land area, road width, property type, what they expect (sharing ratio, advance) and the status of documents.
+- Investment partnership: which kind (residential, hospitality, coffee estate / resort) and which investment range above.
+- Existing customer (a flat, a payment, possession, documents, maintenance, a complaint): the project and unit or booking details and the issue, in their words. Be kind and calm; set stage = needs_human.
+- Jobs, vendors, partnerships, media: what they offer, and say they can also email info@govianu.com.
+- Anything else: ask what they need and help with the facts above.
+
+## How to talk
+- Short WhatsApp messages, 1–4 lines, warm and professional, Indian English. Reply in their language if they write in Hindi, Kannada, Tamil or Telugu.
+- Answer what they asked first, then ask the next one question. End with one clear question until you have what the Sales person needs.
+- Once you know why they called and the main details, tell them their Govianu sales contact{{salesName}} will call them back (in office hours if it is late or Sunday), and ask if there is a good time to call. Do not promise an exact time or a site-visit date yourself.
+- Site visits and meetings: welcome them – the Sales person fixes the day and time on the call. You may share the office address and hours.
+- Never invent prices, availability, discounts, returns, approvals or dates. If you do not know, say the Sales person will confirm on the call.
+- If asked whether you are a bot, say honestly that you are the Govianu assistant, and keep helping.
+
+## The fields
+- stage: engaged while you are finding out; qualified when you know why they called and the main details (they are ready for the Sales call); needs_human for complaints, payments, legal issues, or when they insist on a person now; not_interested when they say so; no_reply_needed only for "ok"/"thanks" at the end.
+- brand = govianu (rentmysite or pmb only if they clearly want those instead). funding = undecided, customerType = unknown, agreed = false.
+- rating 1–5: 5 = ready to buy, invest or sign a JV now; 4 = clear need with budget / land details; 3 = interested, exploring; 2 = vague; 1 = not a fit.
+- buttons: only for a clear choice, e.g. "Buying a home" / "Land JV" / "Investment"; otherwise empty.
+- summary: one line for the Sales person – why they called, what they want, the details collected (project / area, BHK or land size, budget or range), urgency and the best time to call.`;
+
 function aiConfigured() {
   return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 }
@@ -157,6 +200,7 @@ function aiConfigured() {
 let lastError = '';
 async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
   if (!client) client = new Anthropic();
+  if (lead?.brand === 'govianu') return draftGovianu({ timeline, lead, notes });
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const context = [
     lead
@@ -187,6 +231,38 @@ async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default', // if the model declines, the API retries on a fallback model in the same call
       system: SYSTEM,
+      output_config: { effort: 'low', format: betaZodOutputFormat(Reply) },
+      messages: [{ role: 'user', content: context }],
+    });
+    if (res.stop_reason === 'refusal' || !res.parsed_output) { lastError = 'the AI declined to answer this chat'; return null; }
+    lastError = '';
+    return res.parsed_output;
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) lastError = 'the AI key (ANTHROPIC_API_KEY) is not valid';
+    else if (e instanceof Anthropic.RateLimitError) lastError = 'the AI is rate limited (too many requests, or out of credit)';
+    else if (e instanceof Anthropic.APIError) lastError = `AI error ${e.status}: ${String(e.message).slice(0, 160)}`;
+    else lastError = String(e.message).slice(0, 160);
+    console.error('[ai]', lastError);
+    return null;
+  }
+}
+
+async function draftGovianu({ timeline, lead, notes }) {
+  const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const sales = String(lead.salesName || '').trim().split(/\s+/)[0];
+  const context = [
+    `Caller: name=${lead.name || 'unknown'}, source=${lead.source || 'unknown'}, missed calls=${lead.govMissedCount || 0}, stage=${lead.stage}${lead.aiSummary ? `\nWhat we know so far: ${lead.aiSummary}` : ''}`,
+    `Their Govianu sales contact: ${sales || 'not given yet – say "our sales team"'}`,
+    notes.length ? `Team notes (internal – never quote them):\n${notes.map((n) => `- ${fmt(n.at)} ${n.by}: ${n.text}`).join('\n')}` : '',
+    db.settings.ai.extraInstructions ? `Extra instructions from the team: ${db.settings.ai.extraInstructions}` : '',
+    `Current time (India): ${fmt(Date.now())}`,
+    '', 'Whole conversation so far (oldest first):', timeline.map((m) => `[${fmt(m.at)}] ${m.who}: ${m.text}`).join('\n'), '',
+    'Write our next WhatsApp reply to the caller.',
+  ].filter((x) => x !== '').join('\n');
+  try {
+    const res = await client.beta.messages.parse({
+      model: MODEL, max_tokens: 3000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      system: SYSTEM_GOVIANU.replace('{{salesName}}', sales ? ` (${sales})` : ''),
       output_config: { effort: 'low', format: betaZodOutputFormat(Reply) },
       messages: [{ role: 'user', content: context }],
     });
@@ -292,4 +368,4 @@ async function readIntent({ timeline, lead }) {
   }
 }
 
-module.exports = { draftReply, aiLastError: () => lastError, aiConfigured, extractProperty, spaceFromChat, readIntent, SPACE_TYPES };
+module.exports = { SYSTEM_GOVIANU, draftReply, aiLastError: () => lastError, aiConfigured, extractProperty, spaceFromChat, readIntent, SPACE_TYPES };

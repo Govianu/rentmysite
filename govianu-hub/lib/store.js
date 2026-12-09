@@ -11,6 +11,8 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const BRANDS = {
   rentmysite: { key: 'rentmysite', name: 'RentMySite', site: process.env.RMS_DASHBOARD_URL || 'https://rentmysite.ai/admin.html', color: '#0f766e' },
   pmb: { key: 'pmb', name: 'PartnerMyBusiness', site: process.env.PMB_DASHBOARD_URL || 'https://partnermybusiness.ai/admin.html', color: '#4338ca' },
+  // govianu.com callers (8088 330 330) – handled by the Sales team in the employee dashboard (lib/govianu.js)
+  govianu: { key: 'govianu', name: 'Govianu', site: process.env.CRM_URL || 'https://hub.govianu.com/crm', color: '#b45309' },
 };
 
 const STAGES = ['new', 'contacted', 'replied', 'qualified', 'meeting', 'cta_sent', 'signed', 'lost'];

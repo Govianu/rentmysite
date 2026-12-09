@@ -13,12 +13,21 @@ function configured() {
 
 // PartnerMyBusiness can have its own WhatsApp number (PMB_WA_PHONE_NUMBER_ID). If that number is in a different
 // MyOperator account, PMB_MYOP_COMPANY_ID and PMB_MYOP_API_KEY are that account's; otherwise the main ones are used.
-const pmbWaId = () => String(process.env.PMB_WA_PHONE_NUMBER_ID || '').trim();
-const pmbOwnAccount = () => Boolean(process.env.PMB_MYOP_COMPANY_ID && process.env.PMB_MYOP_API_KEY);
-// which site a WhatsApp number (phone_number_id) belongs to: 'pmb' for the PMB number, '' for the main one
-const brandOfWaId = (id) => (id && pmbWaId() && String(id) === pmbWaId() ? 'pmb' : '');
+// Govianu (govianu.com) the same way: GOVIANU_WA_PHONE_NUMBER_ID, and GOVIANU_MYOP_COMPANY_ID / GOVIANU_MYOP_API_KEY /
+// GOVIANU_WABA_ID if that number is in its own MyOperator account.
+const EXTRA = { pmb: 'PMB', govianu: 'GOVIANU' };
+const envOf = (brand, k) => (EXTRA[brand] ? String(process.env[`${EXTRA[brand]}_${k}`] || '').trim() : '');
+const waIdOf = (brand) => envOf(brand, 'WA_PHONE_NUMBER_ID');
+const ownAccount = (brand) => Boolean(envOf(brand, 'MYOP_COMPANY_ID') && envOf(brand, 'MYOP_API_KEY'));
+const pmbWaId = () => waIdOf('pmb');
+const pmbOwnAccount = () => ownAccount('pmb');
+const extraWaIds = () => Object.keys(EXTRA).some((b) => waIdOf(b));
+// the brand key for sending: 'pmb' / 'govianu' when that site has its own number, '' for the main one
+const sendKey = (brand) => (EXTRA[brand] && waIdOf(brand) ? brand : '');
+// which site a WhatsApp number (phone_number_id) belongs to: 'pmb', 'govianu', or '' for the main one
+const brandOfWaId = (id) => (id ? Object.keys(EXTRA).find((b) => waIdOf(b) && String(id) === waIdOf(b)) || '' : '');
 function account(brand) {
-  if (brand === 'pmb' && pmbOwnAccount()) return { company: process.env.PMB_MYOP_COMPANY_ID, key: process.env.PMB_MYOP_API_KEY };
+  if (ownAccount(brand)) return { company: envOf(brand, 'MYOP_COMPANY_ID'), key: envOf(brand, 'MYOP_API_KEY') };
   return { company: process.env.MYOP_COMPANY_ID, key: process.env.MYOP_API_KEY };
 }
 
@@ -54,7 +63,7 @@ function splitPhone(phone) {
 }
 
 function phoneNumberId(brand) {
-  if (brand === 'pmb' && pmbWaId()) return pmbWaId();
+  if (waIdOf(brand)) return waIdOf(brand);
   const id = db.settings.waPhoneNumberId || process.env.MYOP_WA_PHONE_NUMBER_ID;
   if (!id) throw new Error('WhatsApp phone_number_id not known yet – it is learned from the first incoming WhatsApp webhook, or set it in Settings');
   return id;
@@ -64,7 +73,7 @@ function phoneNumberId(brand) {
 async function send(phone, data, brand) {
   const refId = randomUUID();
   if (DRY_RUN) {
-    console.log(`[MYOP DRY RUN] → ${phone}${brand === 'pmb' && pmbWaId() ? ' (from PMB number)' : ''}: ${JSON.stringify(data).slice(0, 160)}`);
+    console.log(`[MYOP DRY RUN] → ${phone}${waIdOf(brand) ? ` (from the ${brand} number)` : ''}: ${JSON.stringify(data).slice(0, 160)}`);
     return { messageId: `dry-${refId}`, refId, from: phoneNumberIdSafe(brand) };
   }
   const r = await waRequest('POST', '/chat/messages', {
@@ -196,10 +205,10 @@ function collectWaba(obj, out, depth = 0) {
   }
 }
 async function wabaCandidates(brand) {
-  const b = brand === 'pmb' ? 'pmb' : '';
+  const b = EXTRA[brand] ? brand : '';
   const out = new Set();
   if (goodWaba[b]) out.add(goodWaba[b]);
-  const env = b === 'pmb' ? process.env.PMB_WABA_ID : process.env.MYOP_WABA_ID;
+  const env = b ? envOf(b, 'WABA_ID') : process.env.MYOP_WABA_ID;
   if (env) out.add(env);
   const p = await waRequest('GET', '/chat/phonenumbers?limit=10&offset=0&expand=waba_account', undefined, b).catch(() => null);
   for (const row of p?.data?.results || []) collectWaba(row, out);
@@ -216,7 +225,7 @@ async function createTemplate(t, brand) {
     console.log('[MYOP DRY RUN] create template', t.name);
     return { data: { id: 'dry' } };
   }
-  const b = brand === 'pmb' ? 'pmb' : '';
+  const b = EXTRA[brand] ? brand : '';
   const cands = await wabaCandidates(b);
   let last = new Error('no WhatsApp Business Account id found');
   for (const id of cands) {
@@ -253,7 +262,7 @@ async function clickToCall({ customer, userId, agentPhone, reference, brand }) {
   };
   if (userId) body.user_id = userId;
   else body.number_2 = '+' + agentPhone;
-  const callerId = brand === 'pmb' && process.env.PMB_CALLER_ID ? process.env.PMB_CALLER_ID : process.env.MYOP_CALLER_ID;
+  const callerId = envOf(brand, 'CALLER_ID') || process.env.MYOP_CALLER_ID;
   if (callerId) body.caller_id = callerId;
   if (DRY_RUN) {
     console.log('[MYOP DRY RUN] click-to-call', JSON.stringify({ ...body, secret_token: '***' }));
@@ -269,4 +278,4 @@ async function clickToCall({ customer, userId, agentPhone, reference, brand }) {
   return json;
 }
 
-module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN , brandOfWaId, pmbWaId, pmbOwnAccount };
+module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN , brandOfWaId, pmbWaId, pmbOwnAccount, waIdOf, sendKey, extraWaIds };

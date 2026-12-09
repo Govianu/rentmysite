@@ -3,6 +3,7 @@ const myop = require('./myop');
 const { draftReply, aiConfigured } = require('./ai');
 const { sendMail, mailConfigured } = require('./mail');
 const { upsertLead, autoAssign, skipReason } = require('./leads');
+const gov = require('./govianu');
 
 const MIN = 60_000;
 const HUMAN = (by) => by && !['ai', 'campaign', 'api', 'myop-campaign', 'unknown', 'system'].includes(by);
@@ -42,7 +43,7 @@ function markContact(lead, empId, how, at = now()) {
     logActivity(empId, 'contacted', lead, `Contacted ${lead.name || fmtPhone(lead.phone)} first (${how})`);
   }
   const emp = employee(empId);
-  if (!isShared(emp) && lead.assignedBy !== 'manual' && lead.assignedBy !== 'first-contact') {
+  if (!isShared(emp) && !['manual', 'first-contact', 'sales-turn'].includes(lead.assignedBy)) {
     lead.assignedTo = empId;
     lead.assignedBy = 'first-contact';
     logActivity(empId, 'assigned', lead, `Assigned to ${emp.name} (replied first)`);
@@ -63,6 +64,7 @@ const advance = (lead, to) => {
 const HUB_URL = () => (process.env.APP_URL || 'https://hub.govianu.com').replace(/\/$/, '');
 // The team dashboard of the lead's business, where WhatsApp & Calls lives
 const teamDash = (phone) => {
+  if (gov.isGov(db.leads[phone])) return gov.leadLink(phone);
   const site = BRANDS[db.leads[phone]?.brand]?.site || BRANDS.rentmysite.site;
   try { return new URL(site).origin + '/team?next=comms'; } catch { return site; }
 };
@@ -79,6 +81,7 @@ const nurture = () => setTimeout(() => require('./site').askReadiness({ send: tr
 const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !lead.aiPaused);
 const shouldAlert = (lead) => isHot(lead) || !aiHandles(lead);
 async function alertLeadTeam(lead, text) {
+  if (gov.isGov(lead)) return gov.alertSales(lead, text);
   const owner = employee(lead.assignedTo);
   for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, text, lead.phone, { email: true });
 }
@@ -224,7 +227,7 @@ async function handleWhatsApp(ev) {
   // which of our WhatsApp numbers this is about: the PMB number (PMB_WA_PHONE_NUMBER_ID) or the main one
   const lineBrand = myop.brandOfWaId(p.phone_number_id || ev.system_identifier);
   { const wid = String(p.phone_number_id || ev.system_identifier || ''); // each WhatsApp number id is logged once, to help set PMB_WA_PHONE_NUMBER_ID
-    const seen = wid + (lineBrand ? ':' + lineBrand : ''); if (wid && !(db.settings.waSeenIds ||= []).includes(seen)) { db.settings.waSeenIds.push(seen); console.log(`[myop] WhatsApp message on number id ${wid}${lineBrand ? ' (PartnerMyBusiness)' : db.settings.waPhoneNumberId && db.settings.waPhoneNumberId !== wid ? ' (not the main number – is this the PMB number?)' : ' (main number)'}`); } }
+    const seen = wid + (lineBrand ? ':' + lineBrand : ''); if (wid && !(db.settings.waSeenIds ||= []).includes(seen)) { db.settings.waSeenIds.push(seen); console.log(`[myop] WhatsApp message on number id ${wid}${lineBrand ? ' (' + lineBrand + ' number)' : db.settings.waPhoneNumberId && db.settings.waPhoneNumberId !== wid ? ' (not the main number – is this the PMB number?)' : ' (main number)'}`); } }
   if (!lineBrand && !db.settings.waPhoneNumberId && (p.phone_number_id || ev.system_identifier)) {
     db.settings.waPhoneNumberId = String(p.phone_number_id || ev.system_identifier);
     console.log(`[myop] learned WhatsApp phone_number_id ${db.settings.waPhoneNumberId}`);
@@ -235,7 +238,7 @@ async function handleWhatsApp(ev) {
 
   switch (ev.event_type) {
     case 'message.received': {
-      if (lineBrand) console.log(`[pmb] WhatsApp received on the PMB number from …${String(phone).slice(-4)}${isStaff ? ' – a staff phone, so not added as a lead' : ''}`);
+      if (lineBrand) console.log(`[${lineBrand}] WhatsApp received on the ${lineBrand} number from …${String(phone).slice(-4)}${isStaff ? ' – a staff phone, so not added as a lead' : ''}`);
       if (isStaff) return; // staff replying to an alert
       const text = textOf(p.data);
       // someone we approached first answers STOP / not interested: no more messages, no AI reply
@@ -253,8 +256,9 @@ async function handleWhatsApp(ev) {
       // someone who writes to the PMB number is a PMB lead (unless the team fixed the site by hand)
       if (lineBrand && lead.brand !== lineBrand && !lead.brandLocked) lead.brand = lineBrand;
       // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
-      if (myop.pmbWaId()) lead.waVia = lineBrand || 'main';
+      if (myop.extraWaIds()) lead.waVia = lineBrand || 'main';
       autoAssign(lead);
+      if (gov.isGov(lead) && !gov.salesOf(lead)) await gov.assign(lead, { why: 'WhatsApp message' });
       lead.lastInboundAt = at;
       const pin = String(text).match(/https?:\/\/(?:maps\.google\.[a-z.]+\/\S*|(?:www\.)?google\.[a-z.]+\/maps\S*|maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+)/i);
       if (pin) { lead.mapPin = pin[0]; lead.mapPinAt = at; }
@@ -266,7 +270,8 @@ async function handleWhatsApp(ev) {
       const pend = openPending(lead, 'message', text, at);
       const emp = employee(lead.assignedTo);
       if (pin) await markHot(lead);
-      if (pend.count === 1 && shouldAlert(lead)) {
+      if (pend.count === 1 && shouldAlert(lead) && gov.isGov(lead)) await gov.alertSales(lead, `💬 ${lead.name || fmtPhone(phone)} messaged the Govianu WhatsApp: "${text.slice(0, 120)}"`);
+      else if (pend.count === 1 && shouldAlert(lead)) {
         const who = emp && !isShared(emp) ? [emp] : alertTeam(lead.brand);
         const head = emp && !isShared(emp) ? '💬' : '💬 NEW – first to reply gets this lead:';
         for (const e of who) await alertEmployee(e, `${head} ${lead.name || fmtPhone(phone)} messaged on WhatsApp (${lead.brand}): "${text.slice(0, 120)}"`, phone);
@@ -483,6 +488,14 @@ async function finalizeCall(c) {
     resolvePending(lead.phone, emp?.id, out ? 'call' : 'answered call');
   } else if (!out) {
     openPending(lead, 'missed_call', `Missed call (${c.status})`, c.startedAt || now());
+    if (gov.isGov(lead)) {
+      lead.govMissedAt = c.startedAt || now(); lead.govMissedCount = (lead.govMissedCount || 0) + 1;
+      const had = gov.salesOf(lead);
+      await gov.assign(lead, { why: 'missed call on 8088 330 330' });
+      await gov.missedCallReply(lead).catch((e) => console.error('[govianu missed-call reply]', lead.phone, e.message));
+      if (had) await gov.alertSales(lead, `📞 ${lead.name || fmtPhone(lead.phone)} called the Govianu number again and we missed it. Please call back.`);
+      return;
+    }
     await missedCallReply(lead).catch((e) => console.error('[missed-call reply]', lead.phone, e.message));
     const owner = employee(lead.assignedTo);
     if (shouldAlert(lead)) for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, `📞 Missed call from ${lead.name || fmtPhone(lead.phone)} (${lead.brand}). Please call back${owner && !isShared(owner) ? '' : ' – first to call gets this lead'}.`, lead.phone);
@@ -559,7 +572,7 @@ function windowOpen(lead) {
 }
 
 // the number a lead is written to from: the one they last messaged, else their site's (PMB leads -> PMB number)
-const waBrandOf = (lead) => (lead.waVia ? (lead.waVia === 'pmb' ? 'pmb' : '') : lead.brand === 'pmb' ? 'pmb' : '');
+const waBrandOf = (lead) => (lead.waVia ? (lead.waVia === 'main' ? '' : myop.sendKey(lead.waVia)) : myop.sendKey(lead.brand));
 async function hubSend(user, phone, { text, template, templateBody, headerMediaUrl, by, shownText, buttons }) {
   const lead = db.leads[phone];
   if (!lead) throw new Error('Unknown lead');
@@ -736,7 +749,7 @@ async function aiNudge(phone, { send = false, instruction = '', text = '' } = {}
   }
   const notes = [...(lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text })),
     { at: now(), by: 'team (instruction for this message)', text: instruction || 'Move this conversation forward now, following the site readiness flow, towards choosing a plan and signing the agreement. Write as a natural follow-up to the last messages.' }];
-  const feasibility = lead.brand === 'pmb' ? '' : await feasibilityText(lead, timeline).catch(() => '');
+  const feasibility = ['pmb', 'govianu'].includes(lead.brand) ? '' : await feasibilityText(lead, timeline).catch(() => '');
   const out = await draftReply({ timeline, lead, notes, feasibility });
   if (!out) throw new Error('the AI did not answer – check ANTHROPIC_API_KEY');
   const open = Boolean(windowOpen(lead));
@@ -759,7 +772,7 @@ async function aiReply(phone) {
   pend.aiTriedAt = now(); pend.aiTries = (pend.aiTriedFor === lead.lastInboundAt ? pend.aiTries || 0 : 0) + 1; pend.aiTriedFor = lead.lastInboundAt;
   const timeline = await aiTimeline(phone);
   const notes = (lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text }));
-  const feasibility = lead.brand === 'pmb' ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
+  const feasibility = ['pmb', 'govianu'].includes(lead.brand) ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
   const out = await draftReply({ timeline, lead, notes, feasibility });
   const hl = (db.aiHealth ||= { fails: 0 });
   if (!out) { hl.fails++; hl.lastFailAt = now(); hl.lastError = require('./ai').aiLastError() || 'the AI did not answer'; pend.aiError = hl.lastError; save(); return; }
@@ -767,8 +780,18 @@ async function aiReply(phone) {
   delete pend.aiError;
   pend.aiRepliedFor = lead.lastInboundAt; // handled (a reply, or the AI decided none is needed)
   if ( db.pending[phone]?.status !== 'open' || lead.aiPaused) return;
-  if (out.brand !== 'unknown' && !lead.brandLocked && lead.stage === 'replied' && !lead.campaign?.sentAt) lead.brand = out.brand;
+  const isGov = gov.isGov(lead);
+  if (!isGov && !['unknown', 'govianu'].includes(out.brand) && !lead.brandLocked && lead.stage === 'replied' && !lead.campaign?.sentAt) lead.brand = out.brand;
   lead.aiSummary = out.summary;
+  if (isGov) {
+    if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
+    if (out.reply.trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; }
+    if (out.stage === 'qualified' && !lead.aiQualifiedAlerted) { advance(lead, 'qualified'); lead.aiQualifiedAlerted = true; await gov.alertSales(lead, `🔥 Govianu caller ready for you: ${lead.name || fmtPhone(phone)}\n${out.summary}\nCall them now.`); }
+    if (out.stage === 'needs_human') await gov.alertSales(lead, `🙋 Wants a person: ${lead.name || fmtPhone(phone)} (Govianu)\n${out.summary}\nThe assistant is chatting with them – reply or call to take over.`);
+    if (out.stage === 'not_interested') { lead.aiFlag = 'not_interested'; resolvePending(phone, null, 'AI: not interested'); }
+    if (out.stage === 'no_reply_needed') resolvePending(phone, null, 'AI: no reply needed');
+    return save();
+  }
   if (out.customerType && out.customerType !== 'unknown') lead.customerType = out.customerType;
   if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
   // Agreed: ask them to sign. The CRM WhatsApp group is created only after the agreement is signed.
@@ -867,7 +890,7 @@ async function reminderTick() {
     const lead = db.leads[p.phone];
     p.assignedTo = lead?.assignedTo || p.assignedTo;
     const owner = employee(p.assignedTo);
-    const targets = owner && !isShared(owner) ? [owner.id] : alertTeam(p.brand).map((a) => a.id);
+    const targets = gov.isGov(lead) ? gov.alertees(lead).map((a) => a.id) : owner && !isShared(owner) ? [owner.id] : alertTeam(p.brand).map((a) => a.id);
     for (const t of targets) {
       if (!byEmp.has(t)) byEmp.set(t, []);
       byEmp.get(t).push(p);
@@ -882,7 +905,7 @@ async function reminderTick() {
         const l = db.leads[p.phone] || {};
         return `${i + 1}. ${l.name || fmtPhone(p.phone)} – ${p.kind === 'missed_call' ? 'missed call' : `"${(p.lastText || '').slice(0, 50)}"`} – ${Math.round((now() - p.firstAt) / MIN)} min`;
       });
-    await alertEmployee(employee(empId), `⏰ ${items.length} customer(s) waiting for you:\n${lines.join('\n')}\nReply/call from the Hub or MyOperator.`, items.length === 1 ? items[0].phone : null);
+    await alertEmployee(employee(empId) || (String(empId).startsWith('crm:') && gov.salesById(String(empId).slice(4)) ? gov.asEmp(gov.salesById(String(empId).slice(4))) : null), `⏰ ${items.length} customer(s) waiting for you:\n${lines.join('\n')}\nReply/call from the Hub or MyOperator.`, items.length === 1 ? items[0].phone : null);
   }
   for (const p of dueNow) {
     p.lastReminderAt = now();
@@ -892,7 +915,7 @@ async function reminderTick() {
     p.escalated = true;
     const l = db.leads[p.phone] || {};
     const who = employee(p.assignedTo)?.name || 'nobody';
-    for (const a of alertTeam(p.brand)) if (a.id !== p.assignedTo) await alertEmployee(a, `🚨 Not attended for ${r.escalateAfterMin}+ min: ${l.name || fmtPhone(p.phone)} (${p.brand}) – assigned to ${who}. Anyone can reply.`, p.phone);
+    for (const a of gov.isGov(l) ? gov.salesTeam().map(gov.asEmp).filter((x) => x.id !== 'crm:' + l.salesId) : alertTeam(p.brand)) if (a.id !== p.assignedTo) await alertEmployee(a, `🚨 Not attended for ${r.escalateAfterMin}+ min: ${l.name || fmtPhone(p.phone)} (${p.brand}) – assigned to ${who}. Anyone can reply.`, p.phone);
   }
   save();
 }
@@ -1109,4 +1132,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
