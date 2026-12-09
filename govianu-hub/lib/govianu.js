@@ -199,6 +199,7 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
 // who hears about this lead: its Sales person, or the whole Sales team if nobody has it yet
 const alertees = (lead) => { const u = salesOf(lead); return u ? [asEmp(u)] : salesTeam().map(asEmp); };
 async function alertSales(lead, text) {
+  if (lead?.spam) return; // marked as spam: nobody is alerted
   const engine = require('./engine');
   for (const e of alertees(lead)) await engine.alertEmployee(e, text, lead.phone).catch((x) => console.error('[govianu] alert', x.message));
 }
@@ -234,7 +235,7 @@ const OFFICE = () => { const m = istMin(); return m >= 9 * 60 + 30 && m < 19 * 6
 async function callbackTick() {
   const engine = require('./engine');
   for (const lead of Object.values(db.leads)) {
-    if (!everGov(lead) || !lead.govMissedAt || (lead.govCalledBackAt || 0) >= lead.govMissedAt) continue;
+    if (!everGov(lead) || lead.spam || !lead.govMissedAt || (lead.govCalledBackAt || 0) >= lead.govMissedAt) continue;
     if (now() - lead.govMissedAt > 7 * 86_400_000) continue; // a week old: left to the list
     const cb = calledBack(lead);
     if (cb) {
@@ -262,7 +263,7 @@ async function callbackTick() {
     for (const u of to) await engine.alertEmployee(asEmp(u), text, lead.phone).catch((e) => console.error('[govianu] reminder', e.message));
   }
 }
-const needsCallback = (lead) => Boolean(everGov(lead) && lead.govMissedAt && (lead.govCalledBackAt || 0) < lead.govMissedAt);
+const needsCallback = (lead) => Boolean(everGov(lead) && !lead.spam && lead.govMissedAt &&(lead.govCalledBackAt || 0) < lead.govMissedAt);
 
 // ── The team list (GOVIANU_TEAM_NOTIFY: the numbers of everyone in the Govianu calls WhatsApp group) ──
 // WhatsApp's official API cannot post into a group, so the same update goes to each of them from the company number:

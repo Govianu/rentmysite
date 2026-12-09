@@ -503,6 +503,7 @@ async function finalizeCall(c) {
     if (emp) humanTookOver(lead, emp.id);
     resolvePending(lead.phone, emp?.id, out ? 'call' : 'answered call');
   } else if (!out) {
+    if (lead.spam) return; // marked as spam on the dashboard: kept in the call log, no WhatsApp, no alerts
     openPending(lead, 'missed_call', `Missed call (${c.status})`, c.startedAt || now());
     if (gov.isGov(lead)) {
       lead.govMissedAt = c.startedAt || now(); lead.govMissedCount = (lead.govMissedCount || 0) + 1;
@@ -913,7 +914,7 @@ function aiSweep() {
 async function reminderTick() {
   const r = db.settings.reminders;
   if (!r.enabled) return;
-  const open = Object.values(db.pending).filter((p) => p.status === 'open' && shouldAlert(db.leads[p.phone]) && !gov.needsCallback(db.leads[p.phone]));
+  const open = Object.values(db.pending).filter((p) => p.status === 'open' && shouldAlert(db.leads[p.phone]) && !db.leads[p.phone]?.spam && !gov.needsCallback(db.leads[p.phone]));
   const overdue = open.filter((p) => now() - p.firstAt >= r.firstAfterMin * MIN);
   if (!overdue.length) return;
 

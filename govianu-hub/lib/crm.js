@@ -1322,7 +1322,7 @@ function calledBackAt(lead, list = govCalls(lead)) {
   const outs = after.filter((c) => c.direction === 'outgoing');
   const ok = after.filter((c) => c.status === 'bridged');
   const pick = ok[ok.length - 1] || null;
-  return { at: outs.length ? outs[outs.length - 1].at : null, connected: Boolean(pick), by: pick?.who || '', pickedAt: pick?.at || null, how: pick ? (pick.direction === 'outgoing' ? 'called back' : 'answered') : '' };
+  return { at: outs.length ? outs[outs.length - 1].at : null, triedBy: outs.length ? outs[outs.length - 1].who : '', connected: Boolean(pick), by: pick?.who || '', pickedAt: pick?.at || null, how: pick ? (pick.direction === 'outgoing' ? 'called back' : 'answered') : '' };
 }
 function govRow(lead) {
   const msgs = govOf().govMessages(lead, hubDb().messages.filter((m) => m.phone === lead.phone && !m.internal));
@@ -1332,10 +1332,10 @@ function govRow(lead) {
   const calls = govCalls(lead), cb = calledBackAt(lead, calls);
   const ins = calls.filter((c) => c.direction !== 'outgoing');
   const pend = hubDb().pending[lead.phone];
-  const status = cb.connected ? 'called' : lastHuman && (!lastIn || lastHuman.at > lastIn.at) ? 'replied' : lastIn ? 'waiting' : lead.missedReplyAt ? 'asked' : 'new';
+  const status = lead.spam ? 'spam' : cb.connected ? 'called' : cb.at ? 'tried' : lastHuman && (!lastIn || lastHuman.at > lastIn.at) ? 'replied' : lastIn ? 'waiting' : lead.missedReplyAt ? 'asked' : 'new';
   return {
     phone: lead.phone, name: lead.name || '', salesId: lead.salesId || '', salesName: lead.salesName || '', assignedAt: lead.salesAssignedAt || null,
-    missedAt: lead.govMissedAt || null, missedCount: lead.govMissedCount || 0, calledBackAt: cb.at, calledBack: cb.connected,
+    missedAt: lead.govMissedAt || null, missedCount: lead.govMissedCount || 0, calledBackAt: cb.at, calledBack: cb.connected, triedBy: cb.triedBy, spam: Boolean(lead.spam), spamBy: lead.spamBy || '',
     assignedBy: lead.salesAssignedBy === 'turn' ? 'in turn' : lead.salesAssignedBy ? 'by ' + lead.salesAssignedBy : '',
     pickedBy: cb.by, pickedAt: cb.pickedAt, pickedHow: cb.how, calledAt: ins.length ? ins[ins.length - 1].at : lead.govMissedAt || null, callsIn: ins.length, callsMissed: ins.filter((c) => c.status !== 'bridged').length,
     last: last ? { dir: last.dir, text: String(last.text || '').slice(0, 160), at: last.at } : null, lastInAt: lastIn?.at || null,
@@ -1386,6 +1386,19 @@ router.post('/api/govcalls/:phone/ai', h((req) => {
   lead.aiPausedAt = Date.now(); lead.aiPausedBy = lead.aiPaused ? 'crm:' + req.u.id : null;
   require('./store').logActivity(null, lead.aiPaused ? 'ai_paused' : 'ai_resumed', lead, `${req.u.name} ${lead.aiPaused ? 'stopped' : 'turned on'} the assistant for this chat`);
   require('./store').save();
+  return govRow(lead);
+}));
+// spam / wrong number: no more WhatsApp, reminders or alerts for this caller (their Sales person or HR / admin; can be undone)
+router.post('/api/govcalls/:phone/spam', h((req) => {
+  const lead = govLead(req), on = req.body.on !== false, st = require('./store');
+  Object.assign(lead, { spam: on, spamBy: on ? req.u.name : '', spamAt: on ? Date.now() : null });
+  if (on) {
+    Object.assign(lead, { aiPaused: true, aiPausedManual: true, aiPausedAt: Date.now(), aiPausedBy: 'crm:' + req.u.id });
+    require('./engine').resolvePending(lead.phone, null, 'marked as spam');
+  }
+  lead.notes = [...(lead.notes || []), { at: Date.now(), by: req.u.name, text: on ? 'Marked as spam – no more WhatsApp or reminders' : 'Spam mark removed' }];
+  st.logActivity(null, on ? 'gov_spam' : 'gov_unspam', lead, `${req.u.name} ${on ? 'marked this caller as spam' : 'removed the spam mark'}`);
+  st.save();
   return govRow(lead);
 }));
 // HR / admin: give the caller to someone else in Sales
