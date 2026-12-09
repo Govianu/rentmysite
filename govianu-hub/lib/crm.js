@@ -1303,28 +1303,41 @@ const hubDb = () => require('./store').db;
 const govOf = () => require('./govianu');
 function govLead(req) {
   const lead = hubDb().leads[require('./store').normPhone(req.params.phone) || String(req.params.phone)];
-  if (!lead || !govOf().isGov(lead)) throw err(404, 'Caller not found');
+  if (!lead || !govOf().everGov(lead)) throw err(404, 'Caller not found');
   if (!req.mgr && lead.salesId !== req.u.id) throw err(403, 'This caller is with someone else in Sales');
   return lead;
 }
-// called back: an outgoing call (MyOperator or a Sales phone through Callyzer) after their last missed call
-function calledBackAt(lead) {
+// every call with this caller (MyOperator lines and Sales phones through Callyzer), oldest first
+function govCalls(lead) {
+  const st = require('./store');
+  return [...Object.values(hubDb().calls || {}), ...callyzer.list()].filter((c) => c.phone === lead.phone)
+    .map((c) => ({ at: c.startedAt || c.createdAt || 0, direction: c.direction, status: c.status, talk: c.talk || 0, line: c.lineBrand || c.brand || '',
+      who: c.agentName || st.employee(c.employeeId)?.name || c.empName || (c.missedBy || []).join(', ') || '' }))
+    .sort((a, b) => a.at - b.at);
+}
+// called back / picked up: a connected call (they rang and someone answered, or we rang them) after their last missed call
+function calledBackAt(lead, list = govCalls(lead)) {
   const since = lead.govMissedAt || 0;
-  const outs = [...Object.values(hubDb().calls || {}), ...callyzer.list()].filter((c) => c.phone === lead.phone && c.direction === 'outgoing' && (c.startedAt || c.createdAt || 0) >= since);
-  const ok = outs.filter((c) => c.status === 'bridged');
-  return { at: Math.max(0, ...outs.map((c) => c.startedAt || c.createdAt || 0)) || null, connected: ok.length > 0 };
+  const after = list.filter((c) => c.at >= since);
+  const outs = after.filter((c) => c.direction === 'outgoing');
+  const ok = after.filter((c) => c.status === 'bridged');
+  const pick = ok[ok.length - 1] || null;
+  return { at: outs.length ? outs[outs.length - 1].at : null, connected: Boolean(pick), by: pick?.who || '', pickedAt: pick?.at || null, how: pick ? (pick.direction === 'outgoing' ? 'called back' : 'answered') : '' };
 }
 function govRow(lead) {
   const msgs = hubDb().messages.filter((m) => m.phone === lead.phone);
   const last = msgs[msgs.length - 1] || null;
   const lastIn = [...msgs].reverse().find((m) => m.dir === 'in') || null;
   const lastHuman = [...msgs].reverse().find((m) => m.dir === 'out' && !['ai', 'campaign', 'api', 'myop-campaign', 'unknown', 'system'].includes(m.by)) || null;
-  const cb = calledBackAt(lead);
+  const calls = govCalls(lead), cb = calledBackAt(lead, calls);
+  const ins = calls.filter((c) => c.direction !== 'outgoing');
   const pend = hubDb().pending[lead.phone];
   const status = cb.connected ? 'called' : lastHuman && (!lastIn || lastHuman.at > lastIn.at) ? 'replied' : lastIn ? 'waiting' : lead.missedReplyAt ? 'asked' : 'new';
   return {
     phone: lead.phone, name: lead.name || '', salesId: lead.salesId || '', salesName: lead.salesName || '', assignedAt: lead.salesAssignedAt || null,
     missedAt: lead.govMissedAt || null, missedCount: lead.govMissedCount || 0, calledBackAt: cb.at, calledBack: cb.connected,
+    assignedBy: lead.salesAssignedBy === 'turn' ? 'in turn' : lead.salesAssignedBy ? 'by ' + lead.salesAssignedBy : '',
+    pickedBy: cb.by, pickedAt: cb.pickedAt, pickedHow: cb.how, calledAt: ins.length ? ins[ins.length - 1].at : lead.govMissedAt || null, callsIn: ins.length, callsMissed: ins.filter((c) => c.status !== 'bridged').length,
     last: last ? { dir: last.dir, text: String(last.text || '').slice(0, 160), at: last.at } : null, lastInAt: lastIn?.at || null,
     waiting: pend?.status === 'open', status, summary: lead.aiSummary || '', aiPaused: Boolean(lead.aiPaused),
     windowOpen: Boolean(require('./engine').windowOpen(lead)), stage: lead.stage || '', createdAt: lead.createdAt || null,
@@ -1332,8 +1345,8 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().isGov(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
-    .sort((a, b) => (b.lastInAt || b.missedAt || b.createdAt || 0) - (a.lastInAt || a.missedAt || a.createdAt || 0)).slice(0, 300);
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
+    .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr };
   if (req.mgr) {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
@@ -1344,9 +1357,7 @@ router.get('/api/govcalls', h(async (req) => {
 router.get('/api/govcalls/:phone', h((req) => {
   const lead = govLead(req);
   const msgs = hubDb().messages.filter((m) => m.phone === lead.phone).slice(-200).map((m) => ({ dir: m.dir, text: m.text || '', at: m.at, by: m.dir === 'out' ? (m.by === 'ai' ? 'Assistant' : HUMANS(m.by)) : '', status: m.status || '' }));
-  const callsOf = [...Object.values(hubDb().calls || {}), ...callyzer.list()].filter((c) => c.phone === lead.phone)
-    .map((c) => ({ at: c.startedAt || c.createdAt, direction: c.direction, status: c.status, talk: c.talk || 0, who: c.agentName || c.empName || '' }))
-    .sort((a, b) => a.at - b.at).slice(-50);
+  const callsOf = govCalls(lead).slice(-50);
   return { ...govRow(lead), msgs, calls: callsOf, notes: (lead.notes || []).slice(-20) };
 }));
 function HUMANS(by) {
@@ -1361,6 +1372,7 @@ router.post('/api/govcalls/:phone/reply', h(async (req) => {
   if (!text) throw err(400, 'Type a message');
   if (text.length > 3000) throw err(400, 'Message is too long');
   const engine = require('./engine');
+  if (!govOf().isGov(lead)) throw err(400, 'They are now talking to our ' + (lead.brand === 'pmb' ? 'PartnerMyBusiness' : 'RentMySite') + ' number, so WhatsApp from there. Please call them instead.');
   if (!engine.windowOpen(lead)) throw err(400, 'They have not written in the last 24 hours, so WhatsApp only allows approved templates. Please call them instead.');
   await engine.hubSend(null, lead.phone, { text, by: 'crm:' + req.u.id });
   return govRow(lead);

@@ -9,7 +9,13 @@ const { db, save, now, logActivity, normPhone } = require('./store');
 const myop = require('./myop');
 
 const BRAND = 'govianu';
-const isGov = (lead) => Boolean(lead && lead.brand === BRAND);
+// a Govianu lead, or an RMS / PMB contact who is talking to Govianu right now (called 8088 / wrote to 8069156374 last)
+const isGov = (lead) => Boolean(lead && (lead.brand === BRAND || lead.govActive));
+// everyone the Sales team sees under Calls: Govianu leads and anyone who ever called / wrote to Govianu
+const everGov = (lead) => Boolean(lead && (lead.brand === BRAND || lead.govEver));
+function setActive(lead, on) {
+  if (on) { lead.govActive = true; lead.govEver = true; } else if (lead.govActive) lead.govActive = false;
+}
 const CRM_URL = () => (process.env.CRM_URL || 'https://hub.govianu.com/crm').replace(/\/$/, '');
 const leadLink = (phone) => `${CRM_URL()}?gl=${encodeURIComponent(phone)}`;
 
@@ -79,7 +85,7 @@ function pickSales() {
   try { const c = crm(); working = team.filter((u) => c.rules.workingFor(u.id, d) && !c.onLeave(u.id, d)); } catch { /* everyone */ }
   const pool = working.length ? working : team;
   const since = now() - 30 * 86_400_000, load = new Map(pool.map((u) => [u.id, 0]));
-  for (const l of Object.values(db.leads)) if (isGov(l) && load.has(l.salesId) && (l.salesAssignedAt || 0) >= since) load.set(l.salesId, load.get(l.salesId) + 1);
+  for (const l of Object.values(db.leads)) if (everGov(l) && load.has(l.salesId) && (l.salesAssignedAt || 0) >= since) load.set(l.salesId, load.get(l.salesId) + 1);
   const min = Math.min(...load.values()), tied = pool.filter((u) => load.get(u.id) === min);
   return tied[Math.floor(Math.random() * tied.length)];
 }
@@ -90,7 +96,7 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   const u = to ? salesById(to) : pickSales();
   if (!u) { console.warn('[govianu] no one in the Sales team to give', lead.phone, 'to'); return null; }
   const before = lead.salesId;
-  Object.assign(lead, { salesId: u.id, salesName: u.name, salesAssignedAt: now() });
+  Object.assign(lead, { salesId: u.id, salesName: u.name, salesAssignedAt: now(), salesAssignedBy: to ? by || 'HR' : 'turn' });
   const hubId = hubIdOf(u);
   if (hubId) { lead.assignedTo = hubId; lead.assignedBy = 'sales-turn'; }
   const text = `${to ? 'Given' : 'Assigned in turn'} to ${u.name} (Sales)${before && before !== u.id ? ' – was ' + (salesById(before)?.name || 'someone else') : ''}`;
@@ -109,4 +115,4 @@ async function alertSales(lead, text) {
   for (const e of alertees(lead)) await engine.alertEmployee(e, text, lead.phone).catch((x) => console.error('[govianu] alert', x.message));
 }
 
-module.exports = { BRAND, isGov, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { BRAND, isGov, everGov, setActive, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

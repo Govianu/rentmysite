@@ -254,7 +254,8 @@ async function handleWhatsApp(ev) {
       const at = Date.parse(p.created || ev.timestamp) || now();
       const { lead } = upsertLead(phone, { name: conv.customer_name, source: db.leads[phone] ? undefined : 'WhatsApp' }, { brand: lineBrand || undefined });
       // someone who writes to the PMB number is a PMB lead (unless the team fixed the site by hand)
-      if (lineBrand && lead.brand !== lineBrand && !lead.brandLocked) lead.brand = lineBrand;
+      if (lineBrand && lineBrand !== gov.BRAND && lead.brand !== lineBrand && !lead.brandLocked) lead.brand = lineBrand;
+      if (lead.brand !== gov.BRAND) gov.setActive(lead, lineBrand === gov.BRAND);
       // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
       if (myop.extraWaIds()) lead.waVia = lineBrand || 'main';
       autoAssign(lead);
@@ -263,6 +264,7 @@ async function handleWhatsApp(ev) {
       const pin = String(text).match(/https?:\/\/(?:maps\.google\.[a-z.]+\/\S*|(?:www\.)?google\.[a-z.]+\/maps\S*|maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+)/i);
       if (pin) { lead.mapPin = pin[0]; lead.mapPinAt = at; }
       lead.waWindowUntil = Date.parse(conv.expire_at) || at + 24 * 60 * MIN;
+      if (lineBrand === gov.BRAND) lead.govWindowUntil = lead.waWindowUntil;
       lead.myopConversationId = conv.id || lead.myopConversationId;
       advance(lead, 'replied');
       if (lead.campaign?.state === 'sent') lead.campaign.state = 'replied';
@@ -466,6 +468,9 @@ async function finalizeCall(c) {
 
   // a new caller on a PMB / RMS / Govianu line becomes a lead of that business
   const { lead } = upsertLead(c.phone, { source: db.leads[c.phone] ? undefined : 'Call' }, { brand: c.lineBrand || undefined });
+  // An RMS / PMB contact who calls the Govianu number (8088) stays that business's lead; while they talk to Govianu
+  // (until they next call or write to an RMS / PMB number) the Govianu flow handles them, from the Govianu number.
+  if (lead.brand !== gov.BRAND && c.lineBrand) gov.setActive(lead, c.lineBrand === gov.BRAND);
   autoAssign(lead);
   c.brand = c.lineBrand || lead.brand;
   const connected = c.status === 'bridged';
@@ -568,11 +573,21 @@ Our team will review it and take it forward with you once it is approved.`;
 
 // ───────────────────────── sending from the Hub ─────────────────────────
 function windowOpen(lead) {
+  // an RMS / PMB contact talking to Govianu: WhatsApp's 24 hours count on the Govianu number only
+  if (lead?.govActive && lead.brand !== gov.BRAND) return Boolean(lead.govWindowUntil && lead.govWindowUntil > now());
   return lead?.waWindowUntil && lead.waWindowUntil > now();
 }
 
 // the number a lead is written to from: the one they last messaged, else their site's (PMB leads -> PMB number)
-const waBrandOf = (lead) => (lead.waVia ? (lead.waVia === 'main' ? '' : myop.sendKey(lead.waVia)) : myop.sendKey(lead.brand));
+function waBrandOf(lead) {
+  // Govianu callers are written to from the Govianu number (8069156374) only – never from the RMS number
+  if (lead.govActive || (lead.brand === gov.BRAND && lead.waVia !== 'main')) {
+    const k = myop.sendKey(gov.BRAND);
+    if (!k) throw new Error('The Govianu WhatsApp number is not set up yet – add GOVIANU_WA_PHONE_NUMBER_ID to the hub .env');
+    return k;
+  }
+  return lead.waVia ? (lead.waVia === 'main' ? '' : myop.sendKey(lead.waVia)) : myop.sendKey(lead.brand);
+}
 async function hubSend(user, phone, { text, template, templateBody, headerMediaUrl, by, shownText, buttons }) {
   const lead = db.leads[phone];
   if (!lead) throw new Error('Unknown lead');
