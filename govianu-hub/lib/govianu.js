@@ -13,9 +13,17 @@ const BRAND = 'govianu';
 const isGov = (lead) => Boolean(lead && (lead.brand === BRAND || lead.govActive));
 // everyone the Sales team sees under Calls: Govianu leads and anyone who ever called / wrote to Govianu
 const everGov = (lead) => Boolean(lead && (lead.brand === BRAND || lead.govEver));
+// An RMS / PMB contact starts talking to Govianu: the Govianu chat starts from here, with the assistant on (their
+// RMS / PMB "assistant off" is kept and comes back when they go back to that number).
 function setActive(lead, on) {
-  if (on) { lead.govActive = true; lead.govEver = true; } else if (lead.govActive) lead.govActive = false;
+  if (on && (!lead.govActive || !lead.govSince)) { // (!govSince: became a Govianu caller before this was added)
+    Object.assign(lead, { govActive: true, govEver: true, govSince: now(), aiPausedOther: Boolean(lead.aiPaused), aiPaused: false });
+  } else if (!on && lead.govActive) {
+    Object.assign(lead, { govActive: false, aiPaused: Boolean(lead.aiPausedOther) });
+  }
 }
+// the messages of the Govianu chat (an RMS / PMB contact: only since they started talking to Govianu)
+const govMessages = (lead, all) => (lead.brand === BRAND ? all : all.filter((m) => (m.at || 0) >= (lead.govSince || 0)));
 const CRM_URL = () => (process.env.CRM_URL || 'https://hub.govianu.com/crm').replace(/\/$/, '');
 const leadLink = (phone) => `${CRM_URL()}?gl=${encodeURIComponent(phone)}`;
 
@@ -115,4 +123,4 @@ async function alertSales(lead, text) {
   for (const e of alertees(lead)) await engine.alertEmployee(e, text, lead.phone).catch((x) => console.error('[govianu] alert', x.message));
 }
 
-module.exports = { BRAND, isGov, everGov, setActive, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { BRAND, isGov, everGov, setActive, govMessages, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

@@ -785,9 +785,10 @@ async function aiReply(phone) {
   if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || lead.aiPaused) return;
   // remembered, so the sweep below can try again if this attempt is lost (restart) or fails (AI error)
   pend.aiTriedAt = now(); pend.aiTries = (pend.aiTriedFor === lead.lastInboundAt ? pend.aiTries || 0 : 0) + 1; pend.aiTriedFor = lead.lastInboundAt;
-  const timeline = await aiTimeline(phone);
+  // an RMS / PMB contact talking to Govianu: the Govianu assistant reads only the Govianu part of the chat
+  const timeline = gov.isGov(lead) ? gov.govMessages(lead, await aiTimeline(phone)) : await aiTimeline(phone);
   const notes = (lead.notes || []).slice(-10).map((n) => ({ at: n.at, by: employee(n.by)?.name || 'team', text: n.text }));
-  const feasibility = ['pmb', 'govianu'].includes(lead.brand) ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
+  const feasibility = lead.brand === 'pmb' || gov.isGov(lead) ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
   const out = await draftReply({ timeline, lead, notes, feasibility });
   const hl = (db.aiHealth ||= { fails: 0 });
   if (!out) { hl.fails++; hl.lastFailAt = now(); hl.lastError = require('./ai').aiLastError() || 'the AI did not answer'; pend.aiError = hl.lastError; save(); return; }
@@ -797,7 +798,7 @@ async function aiReply(phone) {
   if ( db.pending[phone]?.status !== 'open' || lead.aiPaused) return;
   const isGov = gov.isGov(lead);
   if (!isGov && !['unknown', 'govianu'].includes(out.brand) && !lead.brandLocked && lead.stage === 'replied' && !lead.campaign?.sentAt) lead.brand = out.brand;
-  lead.aiSummary = out.summary;
+  lead.aiSummary = out.summary; lead.aiSummaryAt = now();
   if (isGov) {
     if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
     if (out.reply.trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; }

@@ -1325,7 +1325,7 @@ function calledBackAt(lead, list = govCalls(lead)) {
   return { at: outs.length ? outs[outs.length - 1].at : null, connected: Boolean(pick), by: pick?.who || '', pickedAt: pick?.at || null, how: pick ? (pick.direction === 'outgoing' ? 'called back' : 'answered') : '' };
 }
 function govRow(lead) {
-  const msgs = hubDb().messages.filter((m) => m.phone === lead.phone);
+  const msgs = govOf().govMessages(lead, hubDb().messages.filter((m) => m.phone === lead.phone && !m.internal));
   const last = msgs[msgs.length - 1] || null;
   const lastIn = [...msgs].reverse().find((m) => m.dir === 'in') || null;
   const lastHuman = [...msgs].reverse().find((m) => m.dir === 'out' && !['ai', 'campaign', 'api', 'myop-campaign', 'unknown', 'system'].includes(m.by)) || null;
@@ -1339,7 +1339,7 @@ function govRow(lead) {
     assignedBy: lead.salesAssignedBy === 'turn' ? 'in turn' : lead.salesAssignedBy ? 'by ' + lead.salesAssignedBy : '',
     pickedBy: cb.by, pickedAt: cb.pickedAt, pickedHow: cb.how, calledAt: ins.length ? ins[ins.length - 1].at : lead.govMissedAt || null, callsIn: ins.length, callsMissed: ins.filter((c) => c.status !== 'bridged').length,
     last: last ? { dir: last.dir, text: String(last.text || '').slice(0, 160), at: last.at } : null, lastInAt: lastIn?.at || null,
-    waiting: pend?.status === 'open', status, summary: lead.aiSummary || '', aiPaused: Boolean(lead.aiPaused),
+    waiting: pend?.status === 'open', status, summary: lead.brand === 'govianu' || (lead.aiSummaryAt || 0) >= (lead.govSince || 0) ? lead.aiSummary || '' : '', aiPaused: Boolean(lead.aiPaused),
     windowOpen: Boolean(require('./engine').windowOpen(lead)), stage: lead.stage || '', createdAt: lead.createdAt || null,
   };
 }
@@ -1356,7 +1356,7 @@ router.get('/api/govcalls', h(async (req) => {
 }));
 router.get('/api/govcalls/:phone', h((req) => {
   const lead = govLead(req);
-  const msgs = hubDb().messages.filter((m) => m.phone === lead.phone).slice(-200).map((m) => ({ dir: m.dir, text: m.text || '', at: m.at, by: m.dir === 'out' ? (m.by === 'ai' ? 'Assistant' : HUMANS(m.by)) : '', status: m.status || '' }));
+  const msgs = govOf().govMessages(lead, hubDb().messages.filter((m) => m.phone === lead.phone && !m.internal)).slice(-200).map((m) => ({ dir: m.dir, text: m.text || '', at: m.at, by: m.dir === 'out' ? (m.by === 'ai' ? 'Assistant' : HUMANS(m.by)) : '', status: m.status || '' }));
   const callsOf = govCalls(lead).slice(-50);
   return { ...govRow(lead), msgs, calls: callsOf, notes: (lead.notes || []).slice(-20) };
 }));
