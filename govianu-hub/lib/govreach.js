@@ -238,22 +238,39 @@ async function importLeads() {
 }
 
 // ── sending ──
-async function templateStatus(name = HI_NAME) {
-  if (myop.DRY_RUN) return tplTest[name] || 'approved';
-  const list = await myop.listTemplates(myop.sendKey('govianu')).catch(() => null);
+// Templates are per WhatsApp account: a number in its own MyOperator account needs them created and approved there too.
+const acctOf = (key) => (myop.ownReach(key) ? key : myop.sendKey('govianu'));
+async function templateStatus(name = HI_NAME, key = 'govianu') {
+  if (myop.DRY_RUN) return tplTest[key + ':' + name] || tplTest[name] || 'approved';
+  const list = await myop.listTemplates(acctOf(key)).catch(() => null);
   return list ? String(list.find((t) => t.name === name)?.status || 'not created').toLowerCase() : 'unknown';
 }
 const tplTest = {}; // (tests)
+// each number's Hi-template status: { key: 'approved' | 'pending' | … }
+async function templateStatuses() {
+  const out = {};
+  for (const x of senders()) out[x.key] = await templateStatus(HI_NAME, x.key).catch(() => 'unknown');
+  return out;
+}
 async function createTemplate() {
-  for (const t of [HI, TEMPLATE]) { try { await myop.createTemplate(t, 'govianu'); } catch (e) { if (!/exist/i.test(e.message)) throw e; } }
-  return { name: HI_NAME, status: await templateStatus() };
+  const errors = [], done = new Set();
+  for (const x of senders()) {
+    const acct = acctOf(x.key); if (done.has(acct)) continue; done.add(acct);
+    for (const t of [HI, TEMPLATE]) { try { await myop.createTemplate(t, acct); } catch (e) { if (!/exist/i.test(e.message)) errors.push(x.number + ': ' + String(e.message).slice(0, 120)); } }
+  }
+  if (errors.length && errors.length >= done.size * 2) throw new Error(errors.join(' · '));
+  tplOk = {};
+  return { name: HI_NAME, status: await templateStatus(), statuses: await templateStatuses(), errors };
 }
 const OFFICE = () => { const m = istMin(); return m >= 10 * 60 && m < 19 * 60; };
-let tplOk = { at: 0, use: '' };
-// which opener: the casual "Hi" once approved, until then the older one
-async function opener() {
-  if (now() - tplOk.at > 15 * 60_000) tplOk = { at: now(), use: (await templateStatus(HI_NAME)) === 'approved' ? HI_NAME : (await templateStatus(TEMPLATE_NAME)) === 'approved' ? TEMPLATE_NAME : '' };
-  return tplOk.use;
+let tplOk = {}; // per number: { at, use }
+// which opener for this number: the casual "Hi" once approved in its account, until then the older one
+async function opener(key = 'govianu') {
+  const c = tplOk[key];
+  if (c && now() - c.at < 15 * 60_000) return c.use;
+  const use = (await templateStatus(HI_NAME, key)) === 'approved' ? HI_NAME : (await templateStatus(TEMPLATE_NAME, key)) === 'approved' ? TEMPLATE_NAME : '';
+  tplOk[key] = { at: now(), use };
+  return use;
 }
 // site visits first, then enquiries; newest first
 const nextQueued = () => Object.values(st().rows).filter((x) => x.status === 'queued').sort((a, b) => (/Visit/.test(b.kind || '') - /Visit/.test(a.kind || '')) || b.enquiryAt - a.enquiryAt)[0];
@@ -266,7 +283,7 @@ async function sendTick() {
   let first = null;
   for (const snd of senders().filter((x) => x.on)) {
     if ((s.day.by[snd.key] || 0) >= set.perDay || now() - (s.lastBy[snd.key] || 0) < gap) continue;
-    const tpl = await opener(); if (!tpl) return first;
+    const tpl = await opener(snd.key); if (!tpl) continue; // this number's template is not approved yet
     const r = nextQueued(); if (!r) break;
     await sendOne(r, snd, tpl);
     first ||= r;
@@ -473,4 +490,4 @@ function start() {
   setInterval(() => { if (sourceId() && now() - (st().importedAt || 0) > 20 * 3600_000) importLeads().catch((e) => console.error('[re-approach import]', e.message)); }, 60 * 60_000).unref();
 }
 
-module.exports = { senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
+module.exports = { templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };

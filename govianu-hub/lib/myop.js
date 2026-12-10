@@ -18,9 +18,21 @@ function configured() {
 const EXTRA = { pmb: 'PMB', govianu: 'GOVIANU' };
 // More Govianu WhatsApp numbers for the re-approach, in the same MyOperator account as the Govianu number:
 //   GOV_REACH_NUMBERS=918047136491:<phone_number_id>,918047136490:<phone_number_id>
+// A number in its OWN MyOperator account (n = 1, 2, 3 …):
+//   GOV_REACH_1_NUMBER=918047136491  GOV_REACH_1_WA_PHONE_NUMBER_ID=…  GOV_REACH_1_MYOP_COMPANY_ID=…  GOV_REACH_1_MYOP_API_KEY=…  (GOV_REACH_1_WABA_ID=… optional)
 // Each is sent from as 'govianu@<phone_number_id>'; replies to them are Govianu leads and are answered from that number.
-const reachNumbers = () => String(process.env.GOV_REACH_NUMBERS || '').split(',').map((s) => s.trim()).filter(Boolean)
-  .map((s) => { const [n, id] = s.split(':').map((x) => String(x || '').trim()); return { number: n.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''), id }; }).filter((x) => x.id);
+const ten = (n) => String(n || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+const reachNumbers = () => {
+  const out = String(process.env.GOV_REACH_NUMBERS || '').split(',').map((s) => s.trim()).filter(Boolean)
+    .map((s) => { const [n, id] = s.split(':').map((x) => String(x || '').trim()); return { number: ten(n), id }; });
+  for (let i = 1; i <= 9; i++) {
+    const e = (k) => String(process.env[`GOV_REACH_${i}_${k}`] || '').trim();
+    if (e('WA_PHONE_NUMBER_ID')) out.push({ number: ten(e('NUMBER')), id: e('WA_PHONE_NUMBER_ID'), company: e('MYOP_COMPANY_ID'), key: e('MYOP_API_KEY'), waba: e('WABA_ID') });
+  }
+  return out.filter((x) => x.id);
+};
+const reachOf = (brand) => { const id = String(brand || '').split('@')[1] || ''; return id ? reachNumbers().find((x) => x.id === id) || null : null; };
+const ownReach = (brand) => { const r = reachOf(brand); return r && r.company && r.key ? r : null; };
 const baseOf = (brand) => String(brand || '').split('@')[0];
 const reachIdOf = (brand) => { const id = String(brand || '').split('@')[1] || ''; return id && reachNumbers().some((x) => x.id === id) ? id : ''; };
 const envOf = (brand, k) => (brand = baseOf(brand), EXTRA[brand] ? String(process.env[`${EXTRA[brand]}_${k}`] || '').trim() : '');
@@ -30,12 +42,13 @@ const pmbWaId = () => waIdOf('pmb');
 const pmbOwnAccount = () => ownAccount('pmb');
 const extraWaIds = () => Object.keys(EXTRA).some((b) => waIdOf(b)) || reachNumbers().length > 0;
 // the brand key for sending: 'pmb' / 'govianu' when that site has its own number, '' for the main one
-const sendKey = (brand) => (reachIdOf(brand) && waIdOf(baseOf(brand)) ? brand : EXTRA[brand] && waIdOf(brand) ? brand : '');
+const sendKey = (brand) => (reachIdOf(brand) && (ownReach(brand) || waIdOf(baseOf(brand))) ? brand : EXTRA[brand] && waIdOf(brand) ? brand : '');
 // which site a WhatsApp number (phone_number_id) belongs to: 'pmb', 'govianu', or '' for the main one
 const brandOfWaId = (id) => (id ? Object.keys(EXTRA).find((b) => waIdOf(b) && String(id) === waIdOf(b)) || (reachNumbers().some((x) => x.id === String(id)) ? 'govianu' : '') : '');
 // the exact number they wrote to, to answer from it: 'govianu@<id>' for a re-approach number, else as brandOfWaId
 const viaOfWaId = (id) => (id && reachNumbers().some((x) => x.id === String(id)) ? 'govianu@' + id : brandOfWaId(id));
 function account(brand) {
+  const own = ownReach(brand); if (own) return { company: own.company, key: own.key };
   if (ownAccount(brand)) return { company: envOf(brand, 'MYOP_COMPANY_ID'), key: envOf(brand, 'MYOP_API_KEY') };
   return { company: process.env.MYOP_COMPANY_ID, key: process.env.MYOP_API_KEY };
 }
@@ -222,10 +235,10 @@ function collectWaba(obj, out, depth = 0) {
   }
 }
 async function wabaCandidates(brand) {
-  const b = EXTRA[brand] ? brand : '';
+  const b = ownReach(brand) ? brand : EXTRA[brand] ? brand : '';
   const out = new Set();
   if (goodWaba[b]) out.add(goodWaba[b]);
-  const env = b ? envOf(b, 'WABA_ID') : process.env.MYOP_WABA_ID;
+  const env = ownReach(b) ? ownReach(b).waba : b ? envOf(b, 'WABA_ID') : process.env.MYOP_WABA_ID;
   if (env) out.add(env);
   const p = await waRequest('GET', '/chat/phonenumbers?limit=10&offset=0&expand=waba_account', undefined, b).catch(() => null);
   for (const row of p?.data?.results || []) collectWaba(row, out);
@@ -242,7 +255,7 @@ async function createTemplate(t, brand) {
     console.log('[MYOP DRY RUN] create template', t.name);
     return { data: { id: 'dry' } };
   }
-  const b = EXTRA[brand] ? brand : '';
+  const b = ownReach(brand) ? brand : EXTRA[brand] ? brand : '';
   const cands = await wabaCandidates(b);
   let last = new Error(`no WhatsApp Business Account id found – add ${b ? EXTRA[b] + '_WABA_ID' : 'MYOP_WABA_ID'} to the hub .env (Meta Business Suite → WhatsApp accounts → the account's ID)`);
   for (const id of cands) {
@@ -295,4 +308,4 @@ async function clickToCall({ customer, userId, agentPhone, reference, brand }) {
   return json;
 }
 
-module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN , brandOfWaId, viaOfWaId, reachNumbers, pmbWaId, pmbOwnAccount, waIdOf, sendKey, extraWaIds };
+module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN , brandOfWaId, viaOfWaId, reachNumbers, ownReach, pmbWaId, pmbOwnAccount, waIdOf, sendKey, extraWaIds };
