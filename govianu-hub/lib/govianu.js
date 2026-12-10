@@ -140,6 +140,13 @@ const salesById = (id) => salesTeam().find((u) => u.id === id) || null;
 const deskIds = () => (db.settings.govDesk || []).filter((id) => salesById(id));
 const desk = () => deskIds().map(salesById);
 function setDesk(ids) { db.settings.govDesk = [...new Set((ids || []).map(String))].filter((id) => salesById(id)); save(); return desk(); }
+// who is alerted about missed calls (HR / admin pick them; nobody picked = the desk, as before). Only they get the alerts and
+// reminders – not the person a caller was given to, unless they are on this list – and the team list is not messaged.
+const alertIds = () => (db.settings.govAlert || []).filter((id) => salesById(id));
+const alertList = () => alertIds().map(salesById);
+function setAlert(ids) { db.settings.govAlert = [...new Set((ids || []).map(String))].filter((id) => salesById(id)); save(); return alertList(); }
+// a caller someone removed from the list (test calls): no alerts, not shown
+const removed = (lead) => Boolean(lead?.govRemoved);
 const salesOf = (lead) => (lead?.salesId ? salesById(lead.salesId) : null);
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 // someone an alert can go to (engine.alertEmployee wants an id, a name, a phone and an email)
@@ -169,7 +176,7 @@ const dayAfter = (d, n) => new Date(Date.parse(d + 'T12:00:00+05:30') + n * 86_4
 function working(u, d) { try { const c = crm(); return c.rules.workingFor(u.id, d) && !c.onLeave(u.id, d); } catch { return true; } }
 function salesAway(lead) {
   const d = today();
-  const people = salesOf(lead) ? [salesOf(lead)] : salesTeam();
+  const people = salesOf(lead) ? [salesOf(lead)] : desk().length ? desk() : salesTeam();
   if (!people.length || people.some((u) => working(u, d))) return null;
   for (let n = 1; n <= 14; n++) {
     const nd = dayAfter(d, n);
@@ -197,15 +204,19 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   save();
   const engine = require('./engine');
   await teamNotify(lead, assignedText(lead, u, to ? 'given by ' + (by || 'HR') : 'in turn'), [u]);
+  if (alertList().length) { // the alert list only
+    for (const o of alertList()) await engine.alertEmployee(asEmp(o), o.id === u.id ? `📞 ${to ? 'Given to you' : 'New Govianu caller for you'}: ${lead.name || '+' + lead.phone} (${why}). ${lead.aiSummary ? lead.aiSummary + '\n' : ''}Please call them.` : `📞 Govianu caller ${lead.name || '+' + lead.phone} (${why}) – given to ${u.name}. ${lead.aiSummary ? lead.aiSummary + '\n' : ''}Please make sure they are called back.`, lead.phone).catch((e) => console.error('[govianu] alert list', e.message));
+    return u;
+  }
   for (const o of desk()) if (o.id !== u.id) await engine.alertEmployee(asEmp(o), `📞 Govianu caller ${lead.name || '+' + lead.phone} (${why}) – given to ${u.name}. ${lead.aiSummary ? lead.aiSummary + '\n' : ''}Either of you can call them back.`, lead.phone).catch((e) => console.error('[govianu] desk alert', e.message));
   await engine.alertEmployee(asEmp(u), `📞 ${to ? 'Given to you' : 'New Govianu caller for you'}: ${lead.name || '+' + lead.phone} (${why}). ${lead.aiSummary ? lead.aiSummary + '\n' : ''}${lead.govReach && !lead.govMissedAt ? 'They enquired earlier, replied to our WhatsApp and look interested – read the chat, then call them.' : 'Our assistant is asking them on WhatsApp what the call was about – open the chat, then call them back.'}`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
   return u;
 }
 
 // who hears about this lead: its Sales person, or the whole Sales team if nobody has it yet
-const alertees = (lead) => { const u = salesOf(lead), d = desk(); if (d.length) return [...new Map([...(u ? [u] : []), ...d].map((x) => [x.id, asEmp(x)])).values()]; return u ? [asEmp(u)] : salesTeam().map(asEmp); };
+const alertees = (lead) => { if (removed(lead)) return []; if (alertList().length) return alertList().map(asEmp); const u = salesOf(lead), d = desk(); if (d.length) return [...new Map([...(u ? [u] : []), ...d].map((x) => [x.id, asEmp(x)])).values()]; return u ? [asEmp(u)] : salesTeam().map(asEmp); };
 async function alertSales(lead, text) {
-  if (lead?.spam) return; // marked as spam: nobody is alerted
+  if (lead?.spam || lead?.govRemoved) return; // marked as spam: nobody is alerted
   const engine = require('./engine');
   for (const e of alertees(lead)) await engine.alertEmployee(e, text, lead.phone).catch((x) => console.error('[govianu] alert', x.message));
 }
@@ -241,7 +252,7 @@ const OFFICE = () => { const m = istMin(); return m >= 9 * 60 + 30 && m < 19 * 6
 async function callbackTick() {
   const engine = require('./engine');
   for (const lead of Object.values(db.leads)) {
-    if (!everGov(lead) || lead.spam || !lead.govMissedAt || (lead.govCalledBackAt || 0) >= lead.govMissedAt) continue;
+    if (!everGov(lead) || lead.spam || lead.govRemoved || !lead.govMissedAt || (lead.govCalledBackAt || 0) >= lead.govMissedAt) continue;
     if (now() - lead.govMissedAt > 7 * 86_400_000) continue; // a week old: left to the list
     const cb = calledBack(lead);
     if (cb) {
@@ -260,7 +271,8 @@ async function callbackTick() {
     const d = today(), own = salesOf(lead), n = (lead.govReminders || 0) + 1;
     // their Sales person; if they are off today, or from the 3rd reminder, everyone in Sales who is working today
     let to = own && working(own, d) ? [own] : [];
-    if (desk().length) to = [...new Map([...to, ...desk().filter((u) => working(u, d))].map((u) => [u.id, u])).values()]; // the desk: all of them, every reminder
+    if (alertList().length) to = alertList().filter((u) => working(u, d)); // the alert list: all of them, every reminder
+    else if (desk().length) to = [...new Map([...to, ...desk().filter((u) => working(u, d))].map((u) => [u.id, u])).values()]; // the desk: all of them, every reminder
     else if (!to.length || n >= 3) to = [...new Map([...to, ...salesTeam().filter((u) => working(u, d))].map((u) => [u.id, u])).values()];
     if (!to.length) continue; // nobody working today: from the next working morning
     Object.assign(lead, { govRemindAt: now(), govReminders: n });
@@ -270,7 +282,7 @@ async function callbackTick() {
     for (const u of to) await engine.alertEmployee(asEmp(u), text, lead.phone).catch((e) => console.error('[govianu] reminder', e.message));
   }
 }
-const needsCallback = (lead) => Boolean(everGov(lead) && !lead.spam && lead.govMissedAt &&(lead.govCalledBackAt || 0) < lead.govMissedAt);
+const needsCallback = (lead) => Boolean(everGov(lead) && !lead.spam && !lead.govRemoved && lead.govMissedAt &&(lead.govCalledBackAt || 0) < lead.govMissedAt);
 
 // ── The team list (GOVIANU_TEAM_NOTIFY: the numbers of everyone in the Govianu calls WhatsApp group) ──
 // WhatsApp's official API cannot post into a group, so the same update goes to each of them from the company number:
@@ -278,6 +290,7 @@ const needsCallback = (lead) => Boolean(everGov(lead) && !lead.spam && lead.govM
 const teamPhones = () => [...new Set(String(process.env.GOVIANU_TEAM_NOTIFY || '').split(/[,;\n]+/).map((p) => normPhone(p)).filter(Boolean))];
 const fmtWhen = (ms) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 async function teamNotify(lead, text, skip = []) {
+  if (alertList().length || removed(lead)) return; // an alert list is set: only they are told
   const engine = require('./engine');
   const not = new Set(skip.map((u) => normPhone(u?.phone)).filter(Boolean));
   for (const p of teamPhones()) if (!not.has(p)) await engine.alertEmployee({ id: 'team:' + p, name: 'Govianu team', phone: p, email: '' }, text, lead.phone).catch((e) => console.error('[govianu] team update', e.message));
@@ -292,4 +305,4 @@ function assignedText(lead, u, how) {
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
 }
 
-module.exports = { desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

@@ -503,7 +503,7 @@ async function finalizeCall(c) {
     if (emp) humanTookOver(lead, emp.id);
     resolvePending(lead.phone, emp?.id, out ? 'call' : 'answered call');
   } else if (!out) {
-    if (lead.spam) return; // marked as spam on the dashboard: kept in the call log, no WhatsApp, no alerts
+    if (lead.spam || lead.govRemoved) return; // marked as spam / removed on the dashboard: kept in the call log, no WhatsApp, no alerts
     openPending(lead, 'missed_call', `Missed call (${c.status})`, c.startedAt || now());
     if (gov.isGov(lead)) {
       lead.govMissedAt = c.startedAt || now(); lead.govMissedCount = (lead.govMissedCount || 0) + 1;
@@ -950,7 +950,7 @@ async function reminderTick() {
     p.escalated = true;
     const l = db.leads[p.phone] || {};
     const who = employee(p.assignedTo)?.name || 'nobody';
-    for (const a of gov.isGov(l) ? gov.salesTeam().map(gov.asEmp).filter((x) => x.id !== 'crm:' + l.salesId) : alertTeam(p.brand)) if (a.id !== p.assignedTo) await alertEmployee(a, `🚨 Not attended for ${r.escalateAfterMin}+ min: ${l.name || fmtPhone(p.phone)} (${p.brand}) – assigned to ${who}. Anyone can reply.`, p.phone);
+    for (const a of gov.isGov(l) ? (gov.alertList().length ? [] : gov.desk().length ? gov.desk() : gov.salesTeam()).map(gov.asEmp).filter((x) => x.id !== 'crm:' + l.salesId) : alertTeam(p.brand)) if (a.id !== p.assignedTo) await alertEmployee(a, `🚨 Not attended for ${r.escalateAfterMin}+ min: ${l.name || fmtPhone(p.phone)} (${p.brand}) – assigned to ${who}. Anyone can reply.`, p.phone);
   }
   save();
 }

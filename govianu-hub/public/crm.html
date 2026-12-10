@@ -586,7 +586,7 @@ function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catc
 function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["projects", "Projects"], ["mydrive", "My drive"], ["leave", "Leave & permission"], ["attendance", "My attendance"], ["help", "How the dashboard works"]];
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
-  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Sales calls"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
+  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Sales calls"], ["reach", "Re-approach"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
   return t;
 }
 // India time, minutes since midnight
@@ -609,7 +609,7 @@ function render(){
   document.getElementById("pw").onclick = profile;
   document.getElementById("acc").onclick = accountsMenu;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 // the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
 function needsDayIn(m){ var a = m.attendance; return m.me.role !== "admin" && m.workingDay && !m.onLeave && !(a && a.in); }
@@ -800,6 +800,11 @@ function callsTab(){
   if (m.calls.show) myCalls(document.getElementById("mycalls"));
 }
 // HR / admin: everyone's calls for a day
+// HR / admin: re-approaching the Govianu enquiries (lib/govreach.js) on its own tab
+function reachTab(){
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Re-approach</h1><p class="meta">Govianu enquiries of the last months, messaged again from the Govianu WhatsApp – who replied, who is interested, and who they were given to in Sales.</p></div></div><div id="rqbox"></div>';
+  reachCard(document.getElementById("rqbox"));
+}
 function salesCalls(){
   var date = S.callDate || S.me.today;
   api("/calls/team?date=" + date).then(function(d){
@@ -814,7 +819,6 @@ function salesCalls(){
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
-    var rq = document.createElement("div"); rq.style.margin = "0 0 1rem"; gq.after(rq); reachCard(rq);
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     document.getElementById("cwho").onchange = function(e){ S.callWho = e.target.value; salesCalls(); };
     V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });
@@ -883,7 +887,10 @@ function govQueue(el, mgr){
       (mgr && (d.team || []).length ? (function(){ var on = d.desk || [], names = d.team.filter(function(u){ return on.indexOf(u.id) >= 0; }).map(function(u){ return u.name; });
         return '<div class="gdesk"><b>Missed calls go to:</b> ' + (names.length ? esc(names.join(" and ")) + " – given in turn, and all of them get every alert" : "everyone in Sales, in turn") + '<div class="gdesk-list">' +
           d.team.map(function(u){ return '<label><input type="checkbox" data-desk="' + esc(u.id) + '"' + (on.indexOf(u.id) >= 0 ? " checked" : "") + "> " + esc(u.name) + "</label>"; }).join("") +
-          '<button class="btn sm" id="gdsave" type="button">Save</button></div></div>'; })() : "") +
+          '</div><div style="margin-top:.6rem"><b>Missed-call alerts go to:</b> ' + (function(){ var al = d.alertTo || [], an = d.team.filter(function(u){ return al.indexOf(u.id) >= 0; }).map(function(u){ return u.name; }); return an.length ? esc(an.join(", ")) + " – only they get the alerts and reminders" : "the people above (nobody ticked here)"; })() + '</div><div class="gdesk-list">' +
+          d.team.map(function(u){ return '<label><input type="checkbox" data-alertto="' + esc(u.id) + '"' + ((d.alertTo || []).indexOf(u.id) >= 0 ? " checked" : "") + "> " + esc(u.name) + "</label>"; }).join("") +
+          '<button class="btn sm" id="gdsave" type="button">Save</button></div>' +
+          (rows.some(function(r){ return r.spam; }) ? '<div style="margin-top:.6rem"><button class="linkbtn" id="gdelspam" type="button">Remove all callers marked as spam from this list</button></div>' : "") + "</div>"; })() : "") +
       (d.alerts && d.alerts.length ? '<details style="margin:0 0 .7rem"><summary class="meta" style="cursor:pointer">Last ' + d.alerts.length + " alerts to the team – " + d.alerts.filter(function(a){ return a.status === "failed"; }).length + " not delivered</summary>" + '<div class="tw"><table class="ptable"><thead><tr><th>To</th><th>When</th><th>WhatsApp</th><th>From</th></tr></thead><tbody>' +
         d.alerts.map(function(a){ return "<tr><td>" + esc(a.to) + "</td><td>" + when(a.at) + '</td><td><span class="pill ' + (a.status === "failed" ? "bad" : a.status === "read" || a.status === "delivered" ? "ok" : "") + '">' + esc(a.status || "sent") + "</span>" + (a.error ? '<div class="meta">' + esc(a.error) + "</div>" : "") + '</td><td class="meta">' + esc(a.via) + "</td></tr>"; }).join("") + "</tbody></table></div></details>" : "") +
       (rows.length ? '<p class="lead" style="margin:.3rem 0 .6rem">' + plural(rows.length, "caller") + (open ? " · " + open + " not called back yet" : " · all called back") + "</p>" : "") +
@@ -891,7 +898,7 @@ function govQueue(el, mgr){
       (rows.map(function(r){
         var st = GOV_ST[r.status] || ["", r.status];
         if (r.calledBack) st = ["ok", r.pickedHow === "answered" ? "Answered" : "Called back"];
-        return '<tr data-gov="' + esc(r.phone) + '">' + '<td style="white-space:nowrap"><button class="btn sm" data-govchat="' + esc(r.phone) + '">Chat</button> <a class="btn ghost sm" href="tel:+' + esc(r.phone) + '">Call</a> <button class="linkbtn" data-govspam="' + esc(r.phone) + '" data-on="' + (r.spam ? "" : "1") + '">' + (r.spam ? "Not spam" : "Spam") + "</button></td>" + '<td><button class="linkbtn" data-govchat="' + esc(r.phone) + '" title="Open the notes and chat" style="font-weight:700;text-align:left">' + esc(r.name || showPhone(r.phone)) + '</button><div class="meta">' + (r.name ? esc(showPhone(r.phone)) : "") + (r.summary || r.last ? (r.name ? " · " : "") + "tap the name for notes" : "") + "</div>" +
+        return '<tr data-gov="' + esc(r.phone) + '">' + '<td style="white-space:nowrap"><button class="btn sm" data-govchat="' + esc(r.phone) + '">Chat</button> <a class="btn ghost sm" href="tel:+' + esc(r.phone) + '">Call</a> <button class="linkbtn" data-govspam="' + esc(r.phone) + '" data-on="' + (r.spam ? "" : "1") + '">' + (r.spam ? "Not spam" : "Spam") + "</button>" + (mgr ? ' <button class="linkbtn" data-govdel="' + esc(r.phone) + '" style="color:var(--bad)">Remove</button>' : "") + "</td>" + '<td><button class="linkbtn" data-govchat="' + esc(r.phone) + '" title="Open the notes and chat" style="font-weight:700;text-align:left">' + esc(r.name || showPhone(r.phone)) + '</button><div class="meta">' + (r.name ? esc(showPhone(r.phone)) : "") + (r.summary || r.last ? (r.name ? " · " : "") + "tap the name for notes" : "") + "</div>" +
           "</td>" +
           "<td>" + (r.calledAt ? when(r.calledAt) : "—") + '<div class="meta">' + (r.callsMissed ? plural(r.callsMissed, "missed call") : r.callsIn ? "answered" : "WhatsApp only") + (r.callsIn > 1 ? " · " + r.callsIn + " calls" : "") + "</div></td>" +
           '<td><span class="pill ' + st[0] + '">' + esc(st[1]) + "</span>" + (!r.spam && !r.calledBack && r.calledBackAt ? '<div class="meta">' + (r.triedBy ? esc(r.triedBy) + " called " : "Called ") + when(r.calledBackAt) + " – they didn't pick up</div>" : "") + (r.spam && r.spamBy ? '<div class="meta">Marked by ' + esc(r.spamBy) + "</div>" : "") + (r.aiPaused ? '<div class="meta">Assistant off</div>' : "") + "</td>" +
@@ -901,9 +908,13 @@ function govQueue(el, mgr){
       }).join("") || '<tr><td colspan=' + (mgr ? 6 : 4) + ' class="empty">' + (mgr ? "No calls on the Govianu number yet." : "No Govianu callers given to you yet.") + "</td></tr>") +
       "</tbody></table></div></section>";
     document.getElementById("govrf").onclick = function(){ govQueue(el, mgr); };
+    var govRemove = function(phones, what){ if (!confirm("Remove " + what + " from this list? They will not be shown or alerted any more (use this for test calls).")) return; api("/govcalls/remove", {method: "POST", body: {phones: phones}}).then(function(r){ toast(plural(r.removed, "caller") + " removed"); govQueue(el, mgr); }).catch(fail); };
+    var gx = document.getElementById("gdelspam"); if (gx) gx.onclick = function(){ govRemove(rows.filter(function(r){ return r.spam; }).map(function(r){ return r.phone; }), plural(rows.filter(function(r){ return r.spam; }).length, "caller") + " marked as spam"); };
+    el.querySelectorAll("[data-govdel]").forEach(function(b){ b.onclick = function(){ govRemove([b.dataset.govdel], "this caller"); }; });
     var gs = document.getElementById("gdsave"); if (gs) gs.onclick = function(){
       var ids = [].map.call(el.querySelectorAll("[data-desk]:checked"), function(c){ return c.dataset.desk; });
-      gs.disabled = true; api("/govcalls/desk", {method: "POST", body: {ids: ids}}).then(function(){ toast(ids.length ? "Saved – new missed calls go only to them, and all of them get the alerts" : "Saved – missed calls go to everyone in Sales"); govQueue(el, mgr); }).catch(function(e){ gs.disabled = false; fail(e); });
+      var al = [].map.call(el.querySelectorAll("[data-alertto]:checked"), function(c){ return c.dataset.alertto; });
+      gs.disabled = true; api("/govcalls/desk", {method: "POST", body: {ids: ids, alert: al}}).then(function(){ toast(ids.length ? "Saved – new missed calls go only to them, and all of them get the alerts" : "Saved – missed calls go to everyone in Sales"); govQueue(el, mgr); }).catch(function(e){ gs.disabled = false; fail(e); });
     };
     el.querySelectorAll("[data-govgive]").forEach(function(s){ s.onchange = function(){
       if (!s.value) return; var who = s.options[s.selectedIndex].text;

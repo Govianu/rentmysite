@@ -132,17 +132,28 @@ async function readGoogle(sheetId) {
   const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
   if (!f || !fs.existsSync(f)) throw Object.assign(new Error('Google Sheets is not set up on the server – upload the file instead'), { status: 400 });
   const { GoogleAuth } = require('google-auth-library');
-  const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'] }).getClient();
+  const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly', 'https://www.googleapis.com/auth/drive.readonly'] }).getClient();
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`;
   let titles;
   try { titles = ((await c.request({ url: base + '?fields=sheets.properties(title,hidden)' })).data.sheets || []).filter((s) => !s.properties.hidden).map((s) => s.properties.title); }
-  catch (e) { throw Object.assign(new Error(/403|permission/i.test(e.message) ? `Share the sheet with ${serviceEmail() || 'the hub'} (as a Viewer), then press Sync` : /404/.test(e.message) ? 'That sheet was not found – check the link' : 'Could not read the sheet: ' + e.message), { status: 400 }); }
+  catch (e) {
+    // an Excel file kept in Drive (the link ends in rtpof=true): the Sheets API cannot open it, so download it from Drive
+    if (/not supported for this document|must not be an Office file|FAILED_PRECONDITION/i.test(e.message + ' ' + JSON.stringify(e.response?.data || ''))) return fromDrive(c, sheetId);
+    throw Object.assign(new Error(/403|permission/i.test(e.message) ? `Share the sheet with ${serviceEmail() || 'the hub'} (as a Viewer), then press Sync` : /404/.test(e.message) ? 'That sheet was not found – check the link' : 'Could not read the sheet: ' + e.message), { status: 400 }); }
   const out = [];
   for (const t of pickTabs(titles).tabs) {
     const r = await c.request({ url: `${base}/values/${encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:Z6000`)}` });
     out.push({ name: t, rows: r.data.values || [] });
   }
   return out;
+}
+async function fromDrive(c, id) {
+  let r;
+  try { r = await c.request({ url: `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`, responseType: 'arraybuffer' }); }
+  catch (e) { throw Object.assign(new Error(/403|404|permission|not found/i.test(e.message) ? `This is an Excel file in Drive. Share it with ${serviceEmail() || 'the hub'} (as a Viewer) and press Sync – or open it and use File → Save as Google Sheets, then link the new sheet.` : 'Could not download the Excel file: ' + e.message), { status: 400 }); }
+  const buf = Buffer.from(r.data);
+  if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw Object.assign(new Error('This Drive file is not an .xlsx sheet – link a Google Sheet or upload the file'), { status: 400 });
+  return require('./xlsx').readXlsxSheets(buf).map((t) => ({ name: t.name, rows: t.rows }));
 }
 const serviceEmail = () => { try { return JSON.parse(fs.readFileSync(process.env.GOOGLE_SERVICE_ACCOUNT_FILE, 'utf8')).client_email || ''; } catch { return ''; } };
 const sheetIdFrom = (link) => { const s = String(link || '').trim(); const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/); return m ? m[1] : /^[a-zA-Z0-9_-]{30,}$/.test(s) ? s : ''; };

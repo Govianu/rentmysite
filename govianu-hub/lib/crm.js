@@ -1346,12 +1346,13 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr };
   if (req.mgr) {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
     out.desk = govOf().deskIds();
+    out.alertTo = govOf().alertIds();
     out.template = await govOf().templateInfo().catch(() => ({ name: govOf().TEMPLATE_NAME, status: '' }));
     out.alertTemplate = { name: govOf().ALERT_NAME, status: await govOf().alertTemplateStatus().catch(() => '') };
     out.alerts = govOf().recentAlerts();
@@ -1404,7 +1405,21 @@ router.post('/api/govcalls/:phone/spam', h((req) => {
   return govRow(lead);
 }));
 // HR / admin: who gets the missed calls (none ticked = the whole Sales team in turn)
-router.post('/api/govcalls/desk', mgr, h((req) => ({ desk: govOf().setDesk(Array.isArray(req.body.ids) ? req.body.ids : []).map((u) => u.id) })));
+router.post('/api/govcalls/desk', mgr, h((req) => ({ desk: govOf().setDesk(Array.isArray(req.body.ids) ? req.body.ids : []).map((u) => u.id), alertTo: Array.isArray(req.body.alert) ? govOf().setAlert(req.body.alert).map((u) => u.id) : govOf().alertIds() })));
+// HR / admin: take callers off the list (test calls) – no alerts, not shown; their messages stay in the hub
+router.post('/api/govcalls/remove', mgr, h((req) => {
+  const phones = (Array.isArray(req.body.phones) ? req.body.phones : []).map(String);
+  const st = require('./store'); let n = 0;
+  for (const p of phones) {
+    const lead = hubDb().leads[st.normPhone(p) || p];
+    if (!lead || !govOf().everGov(lead)) continue;
+    Object.assign(lead, { govRemoved: true, govRemovedBy: req.u.name, govRemovedAt: Date.now(), aiPaused: true, aiPausedManual: true });
+    require('./engine').resolvePending(lead.phone, null, 'removed from the list');
+    n++;
+  }
+  st.save();
+  return { removed: n };
+}));
 // HR / admin: give the caller to someone else in Sales
 router.post('/api/govcalls/:phone/assign', mgr, h(async (req) => {
   const lead = govLead(req);
