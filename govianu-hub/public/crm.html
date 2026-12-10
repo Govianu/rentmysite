@@ -346,6 +346,7 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .areg table{border-collapse:collapse;font-size:.78rem}.areg th,.areg td{border:1px solid var(--line);padding:.25rem .45rem;text-align:center;white-space:nowrap;vertical-align:middle}
 .areg thead th{background:#D9E1F2;color:#1b2a4a;font-weight:700}.areg th.aw{font-weight:500;font-size:.72rem}.areg .an{text-align:left;position:sticky;left:0;background:var(--card,#fff);z-index:1}.areg thead .an{background:#D9E1F2;z-index:2}
 .areg .ain,.areg .aout{background:#F2F2F2;color:#333;font-weight:600;white-space:nowrap}.areg .aout{border-top:1px dashed #bbb}
+.lschips{display:flex;flex-wrap:wrap;gap:.3rem}.lsform summary{cursor:pointer;margin:.4rem 0;display:inline-block}
 .gdesk{background:var(--wash,#f4f2ec);border-radius:12px;padding:.6rem .8rem;margin:0 0 .8rem;font-size:.92rem}.gdesk-list{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center;margin-top:.4rem}.gdesk-list label{display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500}.gdesk-list input{width:auto}
 .areg:focus{outline:none}.areg tbody td{cursor:cell}.areg td.asel{outline:3px solid #1a73e8;outline-offset:-3px;position:relative;z-index:3}
 .ac-late{background:#FFD0D0;color:#8B0000 !important;font-weight:800;box-shadow:inset 0 0 0 2px #C00000}.alab{display:inline-block;margin-left:.3rem;padding:0 .3rem;border-radius:4px;background:#C00000;color:#fff;font-size:.68rem;font-weight:800;letter-spacing:.04em;vertical-align:middle}
@@ -716,7 +717,7 @@ function callSentence(t, date, you){
   if (!t.calls && !t.missed && !t.leadsApproached) return "No calls " + dayWord(date) + " yet.";
   var s = plural(t.callsOut, "call") + " dialled " + dayWord(date) + ", " + t.connected + " connected (" + mins(t.talkSec) + " of talking).";
   if (t.missed) s += " " + plural(t.missed, "missed call") + (t.missedNotCalledBack ? " – " + t.missedNotCalledBack + " still to call back" : ", all called back") + ".";
-  s += " " + plural(t.leadsApproached, "unique lead") + " reached.";
+  s += " " + plural(t.leadsApproached, "unique lead") + " reached" + (t.potential ? ", " + plural(t.potential, "potential lead") + " among the connected calls" : "") + ".";
   return s;
 }
 // Calls dialled · Calls connected (tap: the connected calls and their recordings) · Missed calls · Unique leads reached
@@ -724,7 +725,8 @@ function callTiles(t, uid, date){
   var tile = function(label, v, cls, sub){ return '<div' + (cls ? ' class="' + cls + '"' : "") + '><span class="meta">' + label + "</span><b>" + v + "</b>" + (sub ? '<span class="meta">' + sub + "</span>" : "") + "</div>"; };
   return '<div class="mystats ctiles">' + tile("Calls dialled", t.callsOut) +
     '<div class="ctlink" role="button" tabindex="0" data-conn="' + esc(uid || "") + '" data-date="' + esc(date || "") + '" title="See the connected calls and play the recordings"><span class="meta">Calls connected</span><b>' + t.connected + '</b><span class="meta">tap for recordings ›</span></div>' +
-    tile("Missed calls", t.missed, t.missedNotCalledBack ? "badv" : "") + tile("Unique leads reached", t.leadsApproached) + "</div>";
+    tile("Missed calls", t.missed, t.missedNotCalledBack ? "badv" : "") +
+    '<div class="ctlink" role="button" tabindex="0" data-pot="' + esc(uid || "") + '" data-date="' + esc(date || "") + '" title="Connected calls that your lead sheet marks as interested"><span class="meta">Potential leads</span><b>' + (t.potential || 0) + '</b><span class="meta">from the lead sheet ›</span></div>' + "</div>";
 }
 function callRow(c){
   var who = c.name ? esc(c.name) + ' <span class="meta">' + esc(showPhone(c.phone)) + "</span>" : esc(showPhone(c.phone));
@@ -733,7 +735,16 @@ function callRow(c){
     '<div class="cact">' + (c.hasRecording ? '<button class="btn ghost sm" data-play="' + esc(c.id) + '">Play</button>' : "") +
     (c.part === "missed" ? (c.calledBack ? '<span class="pill ok">Called back</span>' : !(S.me.calls && S.me.calls.sales) ? '<span class="pill bad">Not called back</span>' : '<a class="btn sm" href="tel:' + esc(telOf("+" + c.phone)) + '">Call back</a>') : "") + "</div></li>";
 }
-function callList(list){
+function potRow(p){
+  return '<li class="crow"><span class="cdot c-out" aria-hidden="true"></span><div class="cmain"><div><b>' + esc(p.name || showPhone(p.phone)) + "</b>" + (p.name ? ' <span class="meta">' + esc(showPhone(p.phone)) + "</span>" : "") + ' <span class="pill ok">' + esc(p.status) + "</span></div>" +
+    '<div class="meta">' + time(p.at) + " · connected" + (p.feedback ? " · " + esc(p.feedback.slice(0, 140)) : "") + "</div></div>" +
+    '<div class="cact">' + (p.hasRecording ? '<button class="btn ghost sm" data-play="' + esc(p.callId) + '">Play</button>' : "") + "</div></li>";
+}
+function callList(list, pot){
+  var potHtml = '<div class="cpot" hidden><h3>Potential leads (' + (pot || []).length + ")</h3>" + ((pot || []).length ? '<ul class="clist">' + pot.map(potRow).join("") + "</ul>" : '<p class="meta">No connected call today was to a number your lead sheet marks as interested. Keep the status column in your sheet up to date – it is read every 30 minutes.</p>') + "</div>";
+  return potHtml + callList0(list);
+}
+function callList0(list){
   var missed = list.filter(function(c){ return c.part === "missed" && !c.calledBack; });
   var conn = list.filter(function(c){ return c.connected && c.part !== "missed"; });
   return '<div class="cconn" hidden><h3>Connected calls (' + conn.length + ")</h3>" + (conn.length ? '<ul class="clist">' + conn.map(callRow).join("") + "</ul>" : '<p class="meta">No connected calls on this day.</p>') + "</div>" + (missed.length ? '<h3>Call these people back</h3><ul class="clist">' + missed.map(callRow).join("") + "</ul>" : "") +
@@ -741,13 +752,14 @@ function callList(list){
 }
 // "Calls connected" tile: show the connected calls (with Play) – in the dialog / page, or open that person's calls
 function showConn(b){
-  var root = b.closest("dialog") || b.closest(".card") || V(), box = root.querySelector(".cconn") || (b.closest("dialog") ? null : V().querySelector(".cconn"));
+  var cls = b.hasAttribute("data-pot") ? ".cpot" : ".cconn", uid = b.dataset.pot || b.dataset.conn;
+  var root = b.closest("dialog") || b.closest(".card") || V(), box = root.querySelector(cls) || (b.closest("dialog") ? null : V().querySelector(cls));
   if (box) { box.hidden = false; box.scrollIntoView({behavior: "smooth", block: "start"}); return; }
-  if (b.dataset.conn && document.getElementById("cd")) { personCalls(b.dataset.conn, b.dataset.date || S.me.today, true); return; }
-  var t = V().querySelector("[data-cperson]"); if (t) t.closest("section").scrollIntoView({behavior: "smooth"}); toast("Tap a person below to see their connected calls and recordings");
+  if (uid && document.getElementById("cd")) { personCalls(uid, b.dataset.date || S.me.today, cls === ".cpot" ? "pot" : true); return; }
+  var t = V().querySelector("[data-cperson]"); if (t) t.closest("section").scrollIntoView({behavior: "smooth"}); toast("Tap a person below to see their connected calls, potential leads and recordings");
 }
-document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-conn]"); if (b) showConn(b); });
-document.addEventListener("keydown", function(e){ if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-conn]")) { e.preventDefault(); showConn(e.target); } });
+document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-conn],[data-pot]"); if (b) showConn(b); });
+document.addEventListener("keydown", function(e){ if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-conn],[data-pot]")) { e.preventDefault(); showConn(e.target); } });
 function wirePlay(root){
   root.querySelectorAll("[data-play]").forEach(function(b){ b.onclick = function(){
     var src = API + "/calls/" + encodeURIComponent(b.dataset.play) + "/recording", a = document.createElement("audio");
@@ -767,9 +779,10 @@ function myCalls(box){
   api("/calls?date=" + date).then(function(d){
     var t = d.totals;
     box.innerHTML = '<div class="card"><div class="sechead"><h2>My calls</h2><input id="cdt" type="date" aria-label="Day" value="' + date + '" max="' + m.today + '" style="max-width:170px"></div>' +
-      '<p class="lead">' + esc(callSentence(t, date, true)) + "</p>" + callTiles(t) + callList(d.calls) +
+      '<p class="lead">' + esc(callSentence(t, date, true)) + "</p>" + callTiles(t) + callList(d.calls, d.potential) +
       '<p class="meta" style="margin-top:.8rem">Calls from your phone come from the Callyzer app and appear here within a few minutes. They are matched by your number ' + esc(m.me.phone || "") + ' – if Callyzer has a different number for you, change it in My profile.</p></div>';
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || m.today; myCalls(box); };
+    var ls = document.createElement("div"); ls.style.marginTop = "1rem"; box.appendChild(ls); leadSheetCard(ls, "");
     wirePlay(box);
   }).catch(function(e){ box.innerHTML = '<div class="card"><h2>My calls</h2><p class="meta">' + esc(e.message) + "</p></div>"; });
 }
@@ -793,8 +806,8 @@ function salesCalls(){
     V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Sales calls</h1><p class="meta">The Sales team’s calls – from their mobiles (Callyzer) and the company MyOperator number: who called, who picked up, missed calls not called back, and recordings.</p></div><div class="row" style="flex:0 1 auto;gap:.6rem"><div style="flex:0 0 200px"><label for="cwho" style="margin-top:0">Person</label><select id="cwho">' + opt("", "Everyone", who) + d.rows.slice().sort(function(a, b){ return a.name.localeCompare(b.name); }).map(function(r){ return opt(r.id, r.name + (r.samePhone && r.samePhone.length ? " – " + (r.email || r.phone) : ""), who); }).join("") + '</select></div><div style="flex:0 0 170px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div></div>' +
       '<p class="lead">' + (who ? esc(rows[0].name) + ": " : "The team: ") + esc(callSentence(t, date, false)) + "</p>" +
       callTiles(t, who, date) +
-      '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls dialled</th><th>Connected</th><th>Missed</th><th>Unique leads</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
-      (rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + (r.samePhone && r.samePhone.length ? " · " + esc(r.email) + '<br><span style="color:var(--warn)">Same number as ' + esc(r.samePhone.join(", ")) + " – both accounts show these calls" + (r.counted ? "" : ", counted once in the team total") + ". Remove the extra account under Employees.</span>" : "") + "</div></td><td>" + r.callsOut + "</td><td>" + r.connected + "</td><td>" + (r.missed ? r.missed + " missed" + (r.missedNotCalledBack ? '<div><span class="pill bad">' + r.missedNotCalledBack + " not called back yet</span></div>" : '<div class="meta">all called back</div>') : '<span class="meta">none</span>') + "</td><td>" + r.leadsApproached + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
+      '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls dialled</th><th>Connected</th><th>Missed</th><th>Potential leads</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
+      (rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + (r.samePhone && r.samePhone.length ? " · " + esc(r.email) + '<br><span style="color:var(--warn)">Same number as ' + esc(r.samePhone.join(", ")) + " – both accounts show these calls" + (r.counted ? "" : ", counted once in the team total") + ". Remove the extra account under Employees.</span>" : "") + "</div></td><td>" + r.callsOut + "</td><td>" + r.connected + "</td><td>" + (r.missed ? r.missed + " missed" + (r.missedNotCalledBack ? '<div><span class="pill bad">' + r.missedNotCalledBack + " not called back yet</span></div>" : '<div class="meta">all called back</div>') : '<span class="meta">none</span>') + "</td><td>" + (r.potential || 0) + (r.sheet ? "" : '<div class="meta" style="color:var(--warn)">no lead sheet yet</div>') + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
@@ -803,6 +816,31 @@ function salesCalls(){
     document.getElementById("cwho").onchange = function(e){ S.callWho = e.target.value; salesCalls(); };
     V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });
   }).catch(fail);
+}
+// A Sales person's own lead sheet: link a Google Sheet or upload .xlsx / .csv; potential leads are matched from it
+function leadSheetCard(el, uid){
+  if (!el) return;
+  var q = uid ? "?uid=" + encodeURIComponent(uid) : "", you = !uid;
+  api("/leadbook" + q).then(function(b){
+    var head = '<h2 style="margin-bottom:.3rem">' + (you ? "My lead sheet" : "Lead sheet") + "</h2>";
+    var how = '<details class="lsform"' + (b.linked ? "" : " open") + '><summary class="linkbtn">' + (b.linked ? "Change the sheet" : "Add " + (you ? "your" : "their") + " lead sheet") + '</summary>' +
+      '<p class="meta" style="margin:.5rem 0">The sheet ' + (you ? "you keep" : "they keep") + ' with the numbers and their status. Any layout works as long as it has a column headed <b>Phone / Number / Mobile</b> and one headed <b>Status</b> (all tabs are read). A connected call to a number marked Interested, JV, Hot, Site visit, Meeting… counts as a potential lead.</p>' +
+      '<form class="row lslink" style="align-items:flex-end"><div style="flex:1 1 320px"><label>Google Sheet link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" required></div><div style="flex:0 0 auto"><button class="btn">Link and sync</button></div></form>' +
+      (b.serviceEmail ? '<p class="meta" style="margin:.3rem 0 .6rem">First share the sheet with <b>' + esc(b.serviceEmail) + "</b> as a Viewer (Share → paste this address). It is then read every 30 minutes.</p>" : "") +
+      '<div class="row" style="align-items:center;gap:.6rem"><span class="meta">or upload it:</span><label class="btn ghost sm" style="margin:0;cursor:pointer">Choose .xlsx / .csv<input type="file" class="lsfile" accept=".xlsx,.csv" hidden></label></div></details>';
+    var stat = b.linked ? '<p style="margin:.2rem 0 .5rem">' + (b.source === "google" ? '<a href="' + esc(b.sheetUrl) + '" target="_blank" rel="noopener">Google Sheet</a>' : "File " + esc(b.file || "")) + " · <b>" + plural(b.numbers, "number") + "</b> · <b>" + b.potential + " potential</b> · " + (b.at ? "read " + agoShort(b.at) : "") +
+        (b.source === "google" ? ' · <button class="linkbtn lssync" type="button">Sync now</button>' : "") + ' · <button class="linkbtn lsdel" type="button">Remove</button></p>' +
+        (b.statuses.length ? '<div class="lschips">' + b.statuses.map(function(x){ return '<span class="pill' + (x.potential ? " ok" : "") + '" title="' + (x.potential ? "counts as potential" : "not counted") + '">' + esc(x.s) + " · " + x.n + "</span>"; }).join(" ") + '</div><p class="meta" style="margin:.3rem 0 0">Green = counted as potential.' + (b.statusCols.length ? " Status read from: " + esc(b.statusCols.join(", ")) + "." : "") + "</p>" : '<p class="meta" style="color:var(--warn)">No Status column found – add a column headed Status.</p>')
+      : '<p class="meta" style="margin:.2rem 0 .5rem">Not added yet – potential leads show 0 until ' + (you ? "you add" : "it is added") + ".</p>";
+    el.innerHTML = '<div class="card">' + head + stat + (b.error ? '<p style="color:var(--bad);margin:.3rem 0">' + esc(b.error) + "</p>" : "") + how + "</div>";
+    var again = function(r){ toast(r && r.numbers != null ? plural(r.numbers, "number") + " read · " + r.potential + " potential" : "Saved"); leadSheetCard(el, uid); };
+    var lf = el.querySelector(".lslink"); lf.onsubmit = function(e){ e.preventDefault(); var bt = lf.querySelector("button"); bt.disabled = true; bt.textContent = "Reading…"; api("/leadbook/link", {method: "POST", body: {link: lf.link.value, uid: uid || undefined}}).then(again).catch(function(x){ fail(x); leadSheetCard(el, uid); }); };
+    el.querySelector(".lsfile").onchange = function(e){ var file = e.target.files[0]; if (!file) return; toast("Reading " + file.name + "…");
+      fetch(API + "/leadbook/upload?name=" + encodeURIComponent(file.name) + (uid ? "&uid=" + encodeURIComponent(uid) : ""), {method: "POST", credentials: "same-origin", headers: {"content-type": "application/octet-stream"}, body: file})
+        .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || "Upload failed"); return j; }); }).then(again).catch(fail); };
+    var sy = el.querySelector(".lssync"); if (sy) sy.onclick = function(){ sy.disabled = true; sy.textContent = "Reading…"; api("/leadbook/sync", {method: "POST", body: {uid: uid || undefined}}).then(again).catch(function(x){ fail(x); leadSheetCard(el, uid); }); };
+    var dl = el.querySelector(".lsdel"); if (dl) dl.onclick = function(){ if (!confirm("Remove this lead sheet? Potential leads will show 0 until a sheet is added again.")) return; api("/leadbook" + q, {method: "DELETE"}).then(function(){ leadSheetCard(el, uid); }).catch(fail); };
+  }).catch(function(e){ el.innerHTML = ""; });
 }
 // Callyzer (calls from the Sales team's own phones): when it last synced, and phones not linked to anyone yet
 function czLine(el){
@@ -818,8 +856,9 @@ function personCalls(uid, date, conn){
   api("/calls?uid=" + uid + "&date=" + date).then(function(d){
     var dlg = document.getElementById("cd");
     dlg.innerHTML = '<div class="pd-head"><div style="display:flex;gap:.7rem;align-items:center"><span class="av big">' + initials(d.user.name) + '</span><div><h2 style="margin:0">' + esc(d.user.name) + '</h2><span class="meta">' + (d.user.phone ? esc(d.user.phone) + " · " : "") + esc(dayWord(date)) + '</span></div></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
-      '<p class="lead">' + esc(callSentence(d.totals, date, false)) + "</p>" + callTiles(d.totals, "", date) + callList(d.calls);
-    if (conn) { var cb = dlg.querySelector(".cconn"); if (cb) cb.hidden = false; }
+      '<p class="lead">' + esc(callSentence(d.totals, date, false)) + "</p>" + callTiles(d.totals, "", date) + callList(d.calls, d.potential) + '<div class="lsbox" style="margin-top:1rem"></div>';
+    if (conn) { var cb = dlg.querySelector(conn === "pot" ? ".cpot" : ".cconn"); if (cb) cb.hidden = false; }
+    leadSheetCard(dlg.querySelector(".lsbox"), uid);
     dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
     dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
     wirePlay(dlg);

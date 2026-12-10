@@ -82,6 +82,13 @@ function summary(u, from, to = from) {
   for (const m of db.messages) if (m.dir === 'out' && !m.internal && me.ids.has(m.by) && m.at >= a && m.at < b) approached.add(m.phone);
   const firstContacts = Object.values(db.leads).filter((l) => me.ids.has(l.contactedBy) && (l.contactedAt || 0) >= a && l.contactedAt < b).length;
   const talked = calls.filter((c) => c.part === 'talked'), missed = calls.filter((c) => c.part === 'missed');
+  // potential leads: connected calls to numbers their own lead sheet marks as interested / JV / hot …
+  const lb = require('./crm-leadbook'), pot = new Map();
+  for (const c of talked) {
+    if (!c.connected || pot.has(c.phone)) continue;
+    const e = lb.entry(u.id, c.phone);
+    if (e && lb.isPotential(e.status)) pot.set(c.phone, { phone: c.phone, name: e.name || c.name || '', status: e.status, feedback: e.feedback || '', at: c.at, callId: c.id, hasRecording: c.hasRecording });
+  }
   return {
     from, to, linked: me.phones.size > 0 || me.ids.size > 0,
     totals: {
@@ -96,7 +103,10 @@ function summary(u, from, to = from) {
       recordings: talked.filter((c) => c.hasRecording).length,
       leadsApproached: approached.size,
       newLeads: firstContacts,
+      potential: pot.size,
     },
+    potential: [...pot.values()],
+    sheet: (({ linked, at, numbers, error }) => ({ linked, at, numbers, error }))(lb.info(u.id)),
     calls,
   };
 }

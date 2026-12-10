@@ -1222,6 +1222,7 @@ function startSheetSync() {
   syncStarted = true;
   setTimeout(run, 20_000);
   setInterval(run, min * 60_000).unref();
+  require('./crm-leadbook').start(); // Sales lead sheets (Google): read again every 30 min
   return true;
 }
 
@@ -1268,7 +1269,7 @@ router.get('/api/calls', h((req) => {
 router.get('/api/calls/team', mgr, h((req) => {
   const date = String(req.query.date || today());
   const people = db.users.filter((u) => u.active !== false && u.role !== 'admin' && isSales(u)); // only the Sales team is monitored
-  const rows = people.map((u) => { const s = calls.summary(u, date); return { id: u.id, name: u.name, email: u.email || '', phone: u.phone || '', departments: deptsOf(u).map((k) => DEPT[k].name), linked: s.linked, ...s.totals, dpr: db.dprs.some((x) => x.uid === u.id && x.date === date) }; })
+  const rows = people.map((u) => { const s = calls.summary(u, date); return { sheet: s.sheet.linked, id: u.id, name: u.name, email: u.email || '', phone: u.phone || '', departments: deptsOf(u).map((k) => DEPT[k].name), linked: s.linked, ...s.totals, dpr: db.dprs.some((x) => x.uid === u.id && x.date === date) }; })
     .sort((a, b) => b.calls - a.calls || b.missed - a.missed || a.name.localeCompare(b.name));
   // two accounts with the same number see the same calls: flag them, and count those calls once in the team total
   const np = require('./store').normPhone, seenPh = new Set();
@@ -1278,7 +1279,7 @@ router.get('/api/calls/team', mgr, h((req) => {
     r.counted = !(p && seenPh.has(p)); if (p) seenPh.add(p);
   }
   const sum = (k) => rows.reduce((n, r) => n + (r.counted ? r[k] || 0 : 0), 0);
-  return { date, rows, totals: Object.fromEntries(['calls', 'callsOut', 'callsIn', 'connected', 'notPicked', 'missed', 'missedNotCalledBack', 'talkSec', 'recordings', 'leadsApproached', 'newLeads'].map((k) => [k, sum(k)])) };
+  return { date, rows, totals: Object.fromEntries(['calls', 'callsOut', 'callsIn', 'connected', 'notPicked', 'missed', 'missedNotCalledBack', 'talkSec', 'recordings', 'leadsApproached', 'newLeads', 'potential'].map((k) => [k, sum(k)])) };
 }));
 // ▶ a call recording: MyOperator's link (only for your own calls, or HR / admin)
 router.get('/api/calls/:id/recording', h(async (req, res) => {
@@ -1470,6 +1471,14 @@ router.post('/api/sheet/sync', mgr, h(async () => {
   return { ...(await sheet.sync()), projects };
 }));
 
+// Sales: their own lead sheet (numbers + status) – linked Google Sheet or uploaded .xlsx / .csv; HR / admin can do it for them (?uid=)
+const leadbook = () => require('./crm-leadbook');
+const lbUser = (req) => { const u = userById(req.mgr && (req.query.uid || req.body?.uid) ? req.query.uid || req.body.uid : req.u.id); if (!u) throw err(404, 'Not found'); if (!req.mgr && !isSales(u)) throw err(403, 'Lead sheets are for the Sales team'); return u; };
+router.get('/api/leadbook', h((req) => leadbook().info(lbUser(req).id)));
+router.post('/api/leadbook/link', h(async (req) => leadbook().link(lbUser(req).id, req.body.link)));
+router.post('/api/leadbook/sync', h(async (req) => leadbook().sync(lbUser(req).id)));
+router.post('/api/leadbook/upload', express.raw({ type: () => true, limit: '15mb' }), h((req) => leadbook().fromUpload(lbUser(req).id, req.body, req.query.name)));
+router.delete('/api/leadbook', h((req) => leadbook().remove(lbUser(req).id)));
 // Department knowledge: projects and every update, newest first
 router.get('/api/dept/:key', h(async (req) => {
   const key = req.params.key;
