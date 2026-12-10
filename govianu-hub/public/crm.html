@@ -717,7 +717,7 @@ function callSentence(t, date, you){
   if (!t.calls && !t.missed && !t.leadsApproached) return "No calls " + dayWord(date) + " yet.";
   var s = plural(t.callsOut, "call") + " dialled " + dayWord(date) + ", " + t.connected + " connected (" + mins(t.talkSec) + " of talking).";
   if (t.missed) s += " " + plural(t.missed, "missed call") + (t.missedNotCalledBack ? " – " + t.missedNotCalledBack + " still to call back" : ", all called back") + ".";
-  s += " " + plural(t.leadsApproached, "unique lead") + " reached" + (t.potential ? ", " + plural(t.potential, "potential lead") + " among the connected calls" : "") + ".";
+  s += " " + plural(t.leadsApproached, "unique lead") + " reached" + (t.potential ? ", " + plural(t.potential, "potential lead") + " in the lead sheet (" + (t.potentialMatched || 0) + " matched to a connected call)" : "") + ".";
   return s;
 }
 // Calls dialled · Calls connected (tap: the connected calls and their recordings) · Missed calls · Unique leads reached
@@ -726,7 +726,7 @@ function callTiles(t, uid, date){
   return '<div class="mystats ctiles">' + tile("Calls dialled", t.callsOut) +
     '<div class="ctlink" role="button" tabindex="0" data-conn="' + esc(uid || "") + '" data-date="' + esc(date || "") + '" title="See the connected calls and play the recordings"><span class="meta">Calls connected</span><b>' + t.connected + '</b><span class="meta">tap for recordings ›</span></div>' +
     tile("Missed calls", t.missed, t.missedNotCalledBack ? "badv" : "") +
-    '<div class="ctlink" role="button" tabindex="0" data-pot="' + esc(uid || "") + '" data-date="' + esc(date || "") + '" title="Connected calls that your lead sheet marks as interested"><span class="meta">Potential leads</span><b>' + (t.potential || 0) + '</b><span class="meta">from the lead sheet ›</span></div>' + "</div>";
+    '<div class="ctlink" role="button" tabindex="0" data-pot="' + esc(uid || "") + '" data-date="' + esc(date || "") + '" title="Connected calls that your lead sheet marks as interested"><span class="meta">Potential leads</span><b>' + (t.potential || 0) + '</b><span class="meta">' + (t.potential ? (t.potentialMatched || 0) + " matched to calls ›" : "from the lead sheet ›") + "</span></div>" + "</div>";
 }
 function callRow(c){
   var who = c.name ? esc(c.name) + ' <span class="meta">' + esc(showPhone(c.phone)) + "</span>" : esc(showPhone(c.phone));
@@ -736,12 +736,15 @@ function callRow(c){
     (c.part === "missed" ? (c.calledBack ? '<span class="pill ok">Called back</span>' : !(S.me.calls && S.me.calls.sales) ? '<span class="pill bad">Not called back</span>' : '<a class="btn sm" href="tel:' + esc(telOf("+" + c.phone)) + '">Call back</a>') : "") + "</div></li>";
 }
 function potRow(p){
-  return '<li class="crow"><span class="cdot c-out" aria-hidden="true"></span><div class="cmain"><div><b>' + esc(p.name || showPhone(p.phone)) + "</b>" + (p.name ? ' <span class="meta">' + esc(showPhone(p.phone)) + "</span>" : "") + ' <span class="pill ok">' + esc(p.status) + "</span></div>" +
-    '<div class="meta">' + time(p.at) + " · connected" + (p.feedback ? " · " + esc(p.feedback.slice(0, 140)) : "") + "</div></div>" +
+  var st = String(p.status || ""), short = st.length > 60 ? st.slice(0, 60) + "…" : st;
+  var added = p.date ? "added " + new Date(p.date + "T00:00:00").toLocaleDateString("en-IN", {day: "numeric", month: "short"}) + " · " : "";
+  return '<li class="crow"><span class="cdot ' + (p.matched ? "c-out" : "c-none") + '" aria-hidden="true"></span><div class="cmain"><div><b>' + esc(p.name || showPhone(p.phone)) + "</b>" + (p.name ? ' <span class="meta">' + esc(showPhone(p.phone)) + "</span>" : "") + (short ? ' <span class="pill ok" title="' + esc(st) + '">' + esc(short) + "</span>" : "") + "</div>" +
+    '<div class="meta">' + added + (p.matched ? "connected call " + time(p.at) : '<span style="color:var(--warn)">no connected call found from this number</span>') + (p.feedback ? " · " + esc(p.feedback.slice(0, 140)) : "") + "</div></div>" +
     '<div class="cact">' + (p.hasRecording ? '<button class="btn ghost sm" data-play="' + esc(p.callId) + '">Play</button>' : "") + "</div></li>";
 }
-function callList(list, pot){
-  var potHtml = '<div class="cpot" hidden><h3>Potential leads (' + (pot || []).length + ")</h3>" + ((pot || []).length ? '<ul class="clist">' + pot.map(potRow).join("") + "</ul>" : '<p class="meta">No connected call today was to a number your lead sheet marks as interested. Keep the status column in your sheet up to date – it is read every 30 minutes.</p>') + "</div>";
+function callList(list, pot, fu){
+  var potHtml = '<div class="cpot" hidden><h3>Potential leads (' + (pot || []).length + ")</h3>" + ((pot || []).length ? '<p class="meta" style="margin:-.3rem 0 .3rem">Added to the potential leads sheet on this day, matched by number to the connected calls.</p><ul class="clist">' + pot.map(potRow).join("") + "</ul>" : '<p class="meta">No potential lead dated this day in the lead sheet. The sheet is read every 30 minutes.</p>') +
+    ((fu || []).length ? "<h3>Calls with earlier potential leads (" + fu.length + ')</h3><ul class="clist">' + fu.map(potRow).join("") + "</ul>" : "") + "</div>";
   return potHtml + callList0(list);
 }
 function callList0(list){
@@ -779,7 +782,7 @@ function myCalls(box){
   api("/calls?date=" + date).then(function(d){
     var t = d.totals;
     box.innerHTML = '<div class="card"><div class="sechead"><h2>My calls</h2><input id="cdt" type="date" aria-label="Day" value="' + date + '" max="' + m.today + '" style="max-width:170px"></div>' +
-      '<p class="lead">' + esc(callSentence(t, date, true)) + "</p>" + callTiles(t) + callList(d.calls, d.potential) +
+      '<p class="lead">' + esc(callSentence(t, date, true)) + "</p>" + callTiles(t) + callList(d.calls, d.potential, d.potentialFollowUps) +
       '<p class="meta" style="margin-top:.8rem">Calls from your phone come from the Callyzer app and appear here within a few minutes. They are matched by your number ' + esc(m.me.phone || "") + ' – if Callyzer has a different number for you, change it in My profile.</p></div>';
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || m.today; myCalls(box); };
     var ls = document.createElement("div"); ls.style.marginTop = "1rem"; box.appendChild(ls); leadSheetCard(ls, "");
@@ -807,7 +810,7 @@ function salesCalls(){
       '<p class="lead">' + (who ? esc(rows[0].name) + ": " : "The team: ") + esc(callSentence(t, date, false)) + "</p>" +
       callTiles(t, who, date) +
       '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls dialled</th><th>Connected</th><th>Missed</th><th>Potential leads</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
-      (rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + (r.samePhone && r.samePhone.length ? " · " + esc(r.email) + '<br><span style="color:var(--warn)">Same number as ' + esc(r.samePhone.join(", ")) + " – both accounts show these calls" + (r.counted ? "" : ", counted once in the team total") + ". Remove the extra account under Employees.</span>" : "") + "</div></td><td>" + r.callsOut + "</td><td>" + r.connected + "</td><td>" + (r.missed ? r.missed + " missed" + (r.missedNotCalledBack ? '<div><span class="pill bad">' + r.missedNotCalledBack + " not called back yet</span></div>" : '<div class="meta">all called back</div>') : '<span class="meta">none</span>') + "</td><td>" + (r.potential || 0) + (r.sheet ? "" : '<div class="meta" style="color:var(--warn)">no lead sheet yet</div>') + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
+      (rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + (r.samePhone && r.samePhone.length ? " · " + esc(r.email) + '<br><span style="color:var(--warn)">Same number as ' + esc(r.samePhone.join(", ")) + " – both accounts show these calls" + (r.counted ? "" : ", counted once in the team total") + ". Remove the extra account under Employees.</span>" : "") + "</div></td><td>" + r.callsOut + "</td><td>" + r.connected + "</td><td>" + (r.missed ? r.missed + " missed" + (r.missedNotCalledBack ? '<div><span class="pill bad">' + r.missedNotCalledBack + " not called back yet</span></div>" : '<div class="meta">all called back</div>') : '<span class="meta">none</span>') + "</td><td>" + (r.potential || 0) + (r.potential ? '<div class="meta">' + (r.potentialMatched || 0) + " matched to calls</div>" : "") + (r.sheet ? "" : '<div class="meta" style="color:var(--warn)">no lead sheet yet</div>') + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
@@ -824,13 +827,14 @@ function leadSheetCard(el, uid){
   api("/leadbook" + q).then(function(b){
     var head = '<h2 style="margin-bottom:.3rem">' + (you ? "My lead sheet" : "Lead sheet") + "</h2>";
     var how = '<details class="lsform"' + (b.linked ? "" : " open") + '><summary class="linkbtn">' + (b.linked ? "Change the sheet" : "Add " + (you ? "your" : "their") + " lead sheet") + '</summary>' +
-      '<p class="meta" style="margin:.5rem 0">The sheet ' + (you ? "you keep" : "they keep") + ' with the numbers and their status. Any layout works as long as it has a column headed <b>Phone / Number / Mobile</b> and one headed <b>Status</b> (all tabs are read). A connected call to a number marked Interested, JV, Hot, Site visit, Meeting… counts as a potential lead.</p>' +
+      '<p class="meta" style="margin:.5rem 0">The sheet ' + (you ? "you keep" : "they keep") + ' with your leads. If it has a <b>SALES POTENTIAL LEADS</b> tab, only that tab is read: each row is a potential lead, its <b>Date</b> is the day it was added, and it is matched by <b>Lead number</b> to that day’s connected calls. (Without that tab, a column headed Status marks potential leads: Interested, JV, Site visit…)</p>' +
       '<form class="row lslink" style="align-items:flex-end"><div style="flex:1 1 320px"><label>Google Sheet link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" required></div><div style="flex:0 0 auto"><button class="btn">Link and sync</button></div></form>' +
       (b.serviceEmail ? '<p class="meta" style="margin:.3rem 0 .6rem">First share the sheet with <b>' + esc(b.serviceEmail) + "</b> as a Viewer (Share → paste this address). It is then read every 30 minutes.</p>" : "") +
       '<div class="row" style="align-items:center;gap:.6rem"><span class="meta">or upload it:</span><label class="btn ghost sm" style="margin:0;cursor:pointer">Choose .xlsx / .csv<input type="file" class="lsfile" accept=".xlsx,.csv" hidden></label></div></details>';
-    var stat = b.linked ? '<p style="margin:.2rem 0 .5rem">' + (b.source === "google" ? '<a href="' + esc(b.sheetUrl) + '" target="_blank" rel="noopener">Google Sheet</a>' : "File " + esc(b.file || "")) + " · <b>" + plural(b.numbers, "number") + "</b> · <b>" + b.potential + " potential</b> · " + (b.at ? "read " + agoShort(b.at) : "") +
+    var stat = b.linked ? '<p style="margin:.2rem 0 .5rem">' + (b.source === "google" ? '<a href="' + esc(b.sheetUrl) + '" target="_blank" rel="noopener">Google Sheet</a>' : "File " + esc(b.file || "")) + (b.mode === "tab" ? " · tab <b>" + esc(b.tabs.join(", ")) + "</b> · <b>" + plural(b.potential, "potential lead") + "</b> · <b>" + b.today + " added today</b> · " : " · <b>" + plural(b.numbers, "number") + "</b> · <b>" + b.potential + " potential</b> · ") + (b.at ? "read " + agoShort(b.at) : "") +
         (b.source === "google" ? ' · <button class="linkbtn lssync" type="button">Sync now</button>' : "") + ' · <button class="linkbtn lsdel" type="button">Remove</button></p>' +
-        (b.statuses.length ? '<div class="lschips">' + b.statuses.map(function(x){ return '<span class="pill' + (x.potential ? " ok" : "") + '" title="' + (x.potential ? "counts as potential" : "not counted") + '">' + esc(x.s) + " · " + x.n + "</span>"; }).join(" ") + '</div><p class="meta" style="margin:.3rem 0 0">Green = counted as potential.' + (b.statusCols.length ? " Status read from: " + esc(b.statusCols.join(", ")) + "." : "") + "</p>" : '<p class="meta" style="color:var(--warn)">No Status column found – add a column headed Status.</p>')
+        (b.mode === "tab" ? '<p class="meta" style="margin:.2rem 0 0">' + esc(b.statusCols.join(" · ")) + "." + (b.noDate ? ' <span style="color:var(--warn)">' + plural(b.noDate, "row") + " without a date we could read – write dates like 07.12.2026.</span>" : "") + "</p>" :
+        b.statuses.length ? '<div class="lschips">' + b.statuses.map(function(x){ return '<span class="pill' + (x.potential ? " ok" : "") + '" title="' + (x.potential ? "counts as potential" : "not counted") + '">' + esc(x.s) + " · " + x.n + "</span>"; }).join(" ") + '</div><p class="meta" style="margin:.3rem 0 0">Green = counted as potential.' + (b.statusCols.length ? " Status read from: " + esc(b.statusCols.join(", ")) + "." : "") + "</p>" : '<p class="meta" style="color:var(--warn)">No Status column found – add a column headed Status, or a SALES POTENTIAL LEADS tab.</p>')
       : '<p class="meta" style="margin:.2rem 0 .5rem">Not added yet – potential leads show 0 until ' + (you ? "you add" : "it is added") + ".</p>";
     el.innerHTML = '<div class="card">' + head + stat + (b.error ? '<p style="color:var(--bad);margin:.3rem 0">' + esc(b.error) + "</p>" : "") + how + "</div>";
     var again = function(r){ toast(r && r.numbers != null ? plural(r.numbers, "number") + " read · " + r.potential + " potential" : "Saved"); leadSheetCard(el, uid); };
@@ -856,7 +860,7 @@ function personCalls(uid, date, conn){
   api("/calls?uid=" + uid + "&date=" + date).then(function(d){
     var dlg = document.getElementById("cd");
     dlg.innerHTML = '<div class="pd-head"><div style="display:flex;gap:.7rem;align-items:center"><span class="av big">' + initials(d.user.name) + '</span><div><h2 style="margin:0">' + esc(d.user.name) + '</h2><span class="meta">' + (d.user.phone ? esc(d.user.phone) + " · " : "") + esc(dayWord(date)) + '</span></div></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
-      '<p class="lead">' + esc(callSentence(d.totals, date, false)) + "</p>" + callTiles(d.totals, "", date) + callList(d.calls, d.potential) + '<div class="lsbox" style="margin-top:1rem"></div>';
+      '<p class="lead">' + esc(callSentence(d.totals, date, false)) + "</p>" + callTiles(d.totals, "", date) + callList(d.calls, d.potential, d.potentialFollowUps) + '<div class="lsbox" style="margin-top:1rem"></div>';
     if (conn) { var cb = dlg.querySelector(conn === "pot" ? ".cpot" : ".cconn"); if (cb) cb.hidden = false; }
     leadSheetCard(dlg.querySelector(".lsbox"), uid);
     dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };

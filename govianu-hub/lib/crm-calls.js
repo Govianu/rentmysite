@@ -83,11 +83,31 @@ function summary(u, from, to = from) {
   const firstContacts = Object.values(db.leads).filter((l) => me.ids.has(l.contactedBy) && (l.contactedAt || 0) >= a && l.contactedAt < b).length;
   const talked = calls.filter((c) => c.part === 'talked'), missed = calls.filter((c) => c.part === 'missed');
   // potential leads: connected calls to numbers their own lead sheet marks as interested / JV / hot …
-  const lb = require('./crm-leadbook'), pot = new Map();
-  for (const c of talked) {
-    if (!c.connected || pot.has(c.phone)) continue;
-    const e = lb.entry(u.id, c.phone);
-    if (e && lb.isPotential(e.status)) pot.set(c.phone, { phone: c.phone, name: e.name || c.name || '', status: e.status, feedback: e.feedback || '', at: c.at, callId: c.id, hasRecording: c.hasRecording });
+  // With a SALES POTENTIAL LEADS tab: the leads dated in these days, each matched by number to a connected call on the same
+  // day (`call`), and connected calls to potential leads added on other days (followUps).
+  const lb = require('./crm-leadbook'), pot = new Map(), followUps = [];
+  const dayKey = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const conn = talked.filter((c) => c.connected);
+  // prefer a connected call on the day the lead was added, else the latest one in these days
+  const callOf = (phone, day) => conn.filter((c) => c.phone === phone).sort((x, y) => (+(dayKey(y.at) === day) - +(dayKey(x.at) === day)) || y.at - x.at)[0] || null;
+  if (lb.mode(u.id) === 'tab') {
+    for (const e of lb.addedBetween(u.id, from, to)) {
+      if (pot.has(e.phone)) continue;
+      const c = callOf(e.phone, e.date);
+      pot.set(e.phone, { phone: e.phone, name: e.name || c?.name || '', status: e.status, feedback: e.feedback || '', date: e.date, at: c?.at || null, callId: c?.id || null, hasRecording: Boolean(c?.hasRecording), matched: Boolean(c) });
+    }
+    const seen = new Set();
+    for (const c of conn) {
+      if (pot.has(c.phone) || seen.has(c.phone)) continue;
+      const e = lb.entry(u.id, c.phone);
+      if (e?.pot) { seen.add(c.phone); followUps.push({ phone: c.phone, name: e.name || c.name || '', status: e.status, feedback: e.feedback || '', date: (e.dates || []).slice(-1)[0] || '', at: c.at, callId: c.id, hasRecording: c.hasRecording, matched: true }); }
+    }
+  } else {
+    for (const c of conn) {
+      if (pot.has(c.phone)) continue;
+      const e = lb.entry(u.id, c.phone);
+      if (e && lb.isPotential(e.status)) pot.set(c.phone, { phone: c.phone, name: e.name || c.name || '', status: e.status, feedback: e.feedback || '', at: c.at, callId: c.id, hasRecording: c.hasRecording, matched: true });
+    }
   }
   return {
     from, to, linked: me.phones.size > 0 || me.ids.size > 0,
@@ -104,9 +124,12 @@ function summary(u, from, to = from) {
       leadsApproached: approached.size,
       newLeads: firstContacts,
       potential: pot.size,
+      potentialMatched: [...pot.values()].filter((p) => p.matched).length,
+      potentialFollowUps: followUps.length,
     },
     potential: [...pot.values()],
-    sheet: (({ linked, at, numbers, error }) => ({ linked, at, numbers, error }))(lb.info(u.id)),
+    potentialFollowUps: followUps,
+    sheet: (({ linked, at, numbers, error, mode }) => ({ linked, at, numbers, error, mode }))(lb.info(u.id)),
     calls,
   };
 }

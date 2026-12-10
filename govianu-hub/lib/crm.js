@@ -1279,7 +1279,7 @@ router.get('/api/calls/team', mgr, h((req) => {
     r.counted = !(p && seenPh.has(p)); if (p) seenPh.add(p);
   }
   const sum = (k) => rows.reduce((n, r) => n + (r.counted ? r[k] || 0 : 0), 0);
-  return { date, rows, totals: Object.fromEntries(['calls', 'callsOut', 'callsIn', 'connected', 'notPicked', 'missed', 'missedNotCalledBack', 'talkSec', 'recordings', 'leadsApproached', 'newLeads', 'potential'].map((k) => [k, sum(k)])) };
+  return { date, rows, totals: Object.fromEntries(['calls', 'callsOut', 'callsIn', 'connected', 'notPicked', 'missed', 'missedNotCalledBack', 'talkSec', 'recordings', 'leadsApproached', 'newLeads', 'potential', 'potentialMatched', 'potentialFollowUps'].map((k) => [k, sum(k)])) };
 }));
 // ▶ a call recording: MyOperator's link (only for your own calls, or HR / admin)
 router.get('/api/calls/:id/recording', h(async (req, res) => {
