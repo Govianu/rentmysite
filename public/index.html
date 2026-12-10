@@ -58,6 +58,13 @@ img{max-width:100%}
 .hero{padding:clamp(2.5rem,7vw,5rem) 0 1rem}
 .hero .wrap{display:grid;gap:2rem 2.5rem;align-items:start}
 @media (min-width:960px){.hero .wrap{grid-template-columns:1.1fr .9fr}.hero .wrap>:first-child{padding-top:.5rem}}
+.hnext{margin-top:1.8rem;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.2rem 1.3rem;max-width:560px}.hnext-h{display:block;font-size:1rem;margin-bottom:.7rem}
+.hnext ol{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}.hnext li{display:flex;gap:.75rem;align-items:flex-start;color:var(--muted);font-size:.95rem;line-height:1.45}.hnext li b{color:var(--ink)}
+.hnext li>span{flex:0 0 1.8rem;height:1.8rem;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-weight:800;font-size:.85rem}
+.hnext-ex{display:block;margin-top:.9rem;padding:.65rem .8rem;border-radius:12px;background:var(--green-soft);color:var(--green);text-decoration:none;font-size:.92rem}.hnext-ex:hover{text-decoration:underline}
+@media (max-width:959px){.hnext{display:none}}
+@media (min-width:960px){.grid.g3{grid-template-columns:repeat(3,1fr)}section .mandate{grid-template-columns:repeat(3,1fr)}}
+.enq-get{margin-top:1.6rem}.sec-head .enq-note{margin:.9rem 0 0;font-size:.88rem;color:var(--muted)}
 .kicker{display:inline-block;font-size:.8rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--green);background:var(--green-soft);padding:.35rem .7rem;border-radius:999px}
 h1{font-size:clamp(2.2rem,5.4vw,3.8rem);line-height:1.05;letter-spacing:-.03em;margin:.9rem 0 1rem}
 .lead{font-size:1.15rem;color:var(--muted);max-width:40ch;margin:0 0 1.6rem}
@@ -428,6 +435,15 @@ html{scroll-padding-top:80px}
         <a class="btn sun" href="#finder">See businesses for my location</a>
         <a class="btn line" href="#list">List your space free</a>
       </div>
+      <div class="hnext" aria-label="What happens next">
+        <b class="hnext-h">What happens after you send your location</b>
+        <ol>
+          <li><span>1</span><div><b>You share the location</b> – locality, size and what is around it. Two minutes, free.</div></li>
+          <li><span>2</span><div><b>We match businesses that fit</b> – by footfall, size and power, within 48 hours.</div></li>
+          <li><span>3</span><div><b>They set up, you earn every month</b> – a share of revenue, no rent to chase, nothing to invest.</div></li>
+        </ol>
+        <a class="hnext-ex" href="#site"><b>Example:</b> one roadside plot, eight earners – about ₹3.45 lakh a month. See how ›</a>
+      </div>
     </div>
 
     <form class="finder" id="finder" aria-label="See businesses for my location" novalidate>
@@ -776,7 +792,7 @@ html{scroll-padding-top:80px}
 <section>
   <div class="wrap">
     <div class="sec-head"><span class="kicker">Why trust us</span><h2>Your dormant space stays yours.</h2></div>
-    <div class="grid">
+    <div class="grid g3">
       <div class="card"><h3>You keep the title</h3><p>A mandate, not a lease. No tenancy is created.</p></div>
       <div class="card"><h3>Free to list</h3><p>No listing fee. You invest in the setup by the plan you choose, and we earn only when you earn.</p></div>
       <div class="card"><h3>Open books</h3><p>Monthly statements, plus a yearly audit of the site's accounts.</p></div>
@@ -889,6 +905,15 @@ html{scroll-padding-top:80px}
       <h2>List your dormant space, or find one.</h2>
       <p>Tell us about the dormant space or what you need. We call back within one working day with a free report: the best uses, an indicative earning range and the permissions you may need.</p>
       <p style="margin-top:1.2rem">Prefer to talk? <a href="https://wa.me/918103990990" target="_blank" rel="noopener">WhatsApp +91 81039 90990</a> or <a href="mailto:info@rentmysite.ai">info@rentmysite.ai</a></p>
+      <div class="hnext enq-get" aria-label="What your free report covers">
+        <b class="hnext-h">Your free report covers</b>
+        <ol>
+          <li><span>1</span><div><b>The best uses for your space</b> – which businesses fit its size, road and footfall.</div></li>
+          <li><span>2</span><div><b>An indicative earning range</b> – what each use could bring in every month.</div></li>
+          <li><span>3</span><div><b>Permissions and next steps</b> – what is needed, who funds the setup and how long it takes.</div></li>
+        </ol>
+        <p class="enq-note">No fee and no obligation. Nothing is owed until you sign the mandate.</p>
+      </div>
     </div>
     <form class="form" id="enqForm" novalidate>
       <div class="who" role="radiogroup" aria-label="I am">
