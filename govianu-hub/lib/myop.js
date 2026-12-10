@@ -16,16 +16,25 @@ function configured() {
 // Govianu (govianu.com) the same way: GOVIANU_WA_PHONE_NUMBER_ID, and GOVIANU_MYOP_COMPANY_ID / GOVIANU_MYOP_API_KEY /
 // GOVIANU_WABA_ID if that number is in its own MyOperator account.
 const EXTRA = { pmb: 'PMB', govianu: 'GOVIANU' };
-const envOf = (brand, k) => (EXTRA[brand] ? String(process.env[`${EXTRA[brand]}_${k}`] || '').trim() : '');
+// More Govianu WhatsApp numbers for the re-approach, in the same MyOperator account as the Govianu number:
+//   GOV_REACH_NUMBERS=918047136491:<phone_number_id>,918047136490:<phone_number_id>
+// Each is sent from as 'govianu@<phone_number_id>'; replies to them are Govianu leads and are answered from that number.
+const reachNumbers = () => String(process.env.GOV_REACH_NUMBERS || '').split(',').map((s) => s.trim()).filter(Boolean)
+  .map((s) => { const [n, id] = s.split(':').map((x) => String(x || '').trim()); return { number: n.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''), id }; }).filter((x) => x.id);
+const baseOf = (brand) => String(brand || '').split('@')[0];
+const reachIdOf = (brand) => { const id = String(brand || '').split('@')[1] || ''; return id && reachNumbers().some((x) => x.id === id) ? id : ''; };
+const envOf = (brand, k) => (brand = baseOf(brand), EXTRA[brand] ? String(process.env[`${EXTRA[brand]}_${k}`] || '').trim() : '');
 const waIdOf = (brand) => envOf(brand, 'WA_PHONE_NUMBER_ID');
 const ownAccount = (brand) => Boolean(envOf(brand, 'MYOP_COMPANY_ID') && envOf(brand, 'MYOP_API_KEY'));
 const pmbWaId = () => waIdOf('pmb');
 const pmbOwnAccount = () => ownAccount('pmb');
-const extraWaIds = () => Object.keys(EXTRA).some((b) => waIdOf(b));
+const extraWaIds = () => Object.keys(EXTRA).some((b) => waIdOf(b)) || reachNumbers().length > 0;
 // the brand key for sending: 'pmb' / 'govianu' when that site has its own number, '' for the main one
-const sendKey = (brand) => (EXTRA[brand] && waIdOf(brand) ? brand : '');
+const sendKey = (brand) => (reachIdOf(brand) && waIdOf(baseOf(brand)) ? brand : EXTRA[brand] && waIdOf(brand) ? brand : '');
 // which site a WhatsApp number (phone_number_id) belongs to: 'pmb', 'govianu', or '' for the main one
-const brandOfWaId = (id) => (id ? Object.keys(EXTRA).find((b) => waIdOf(b) && String(id) === waIdOf(b)) || '' : '');
+const brandOfWaId = (id) => (id ? Object.keys(EXTRA).find((b) => waIdOf(b) && String(id) === waIdOf(b)) || (reachNumbers().some((x) => x.id === String(id)) ? 'govianu' : '') : '');
+// the exact number they wrote to, to answer from it: 'govianu@<id>' for a re-approach number, else as brandOfWaId
+const viaOfWaId = (id) => (id && reachNumbers().some((x) => x.id === String(id)) ? 'govianu@' + id : brandOfWaId(id));
 function account(brand) {
   if (ownAccount(brand)) return { company: envOf(brand, 'MYOP_COMPANY_ID'), key: envOf(brand, 'MYOP_API_KEY') };
   return { company: process.env.MYOP_COMPANY_ID, key: process.env.MYOP_API_KEY };
@@ -63,6 +72,7 @@ function splitPhone(phone) {
 }
 
 function phoneNumberId(brand) {
+  if (reachIdOf(brand)) return reachIdOf(brand);
   if (waIdOf(brand)) return waIdOf(brand);
   const id = db.settings.waPhoneNumberId || process.env.MYOP_WA_PHONE_NUMBER_ID;
   if (!id) throw new Error('WhatsApp phone_number_id not known yet – it is learned from the first incoming WhatsApp webhook, or set it in Settings');
@@ -73,7 +83,7 @@ function phoneNumberId(brand) {
 async function send(phone, data, brand) {
   const refId = randomUUID();
   if (DRY_RUN) {
-    console.log(`[MYOP DRY RUN] → ${phone}${waIdOf(brand) ? ` (from the ${brand} number)` : ''}: ${JSON.stringify(data).slice(0, 160)}`);
+    console.log(`[MYOP DRY RUN] → ${phone}${waIdOf(brand) ? ` (from the ${reachIdOf(brand) ? 'Govianu re-approach ' + reachIdOf(brand) : brand} number)` : ''}: ${JSON.stringify(data).slice(0, 160)}`);
     return { messageId: `dry-${refId}`, refId, from: phoneNumberIdSafe(brand) };
   }
   const r = await waRequest('POST', '/chat/messages', {
@@ -285,4 +295,4 @@ async function clickToCall({ customer, userId, agentPhone, reference, brand }) {
   return json;
 }
 
-module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN , brandOfWaId, pmbWaId, pmbOwnAccount, waIdOf, sendKey, extraWaIds };
+module.exports = { sendButtons, wabaCandidates, waRequest, wabaId, createTemplate, obdConfigured, clickToCall, configured, callingConfigured, sendText, sendTemplate, sendMedia, listTemplates, recordingLink, listUsers, lines, lineOf, DRY_RUN , brandOfWaId, viaOfWaId, reachNumbers, pmbWaId, pmbOwnAccount, waIdOf, sendKey, extraWaIds };

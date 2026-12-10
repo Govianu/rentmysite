@@ -267,7 +267,7 @@ async function handleWhatsApp(ev) {
       if (lineBrand && lineBrand !== gov.BRAND && lead.brand !== lineBrand && !lead.brandLocked) lead.brand = lineBrand;
       if (lead.brand !== gov.BRAND) gov.setActive(lead, lineBrand === gov.BRAND);
       // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
-      if (myop.extraWaIds()) lead.waVia = lineBrand || 'main';
+      if (myop.extraWaIds()) lead.waVia = myop.viaOfWaId(p.phone_number_id || ev.system_identifier) || 'main';
       autoAssign(lead);
       if (gov.isGov(lead) && !gov.salesOf(lead) && !reach().quiet(lead)) await gov.assign(lead, { why: 'WhatsApp message' });
       lead.lastInboundAt = at;
@@ -595,6 +595,8 @@ function windowOpen(lead) {
 function waBrandOf(lead) {
   // Govianu callers are written to from the Govianu number (8069156374) only – never from the RMS number
   if (lead.govActive || (lead.brand === gov.BRAND && lead.waVia !== 'main')) {
+    // a re-approach number (they were written to / wrote from it): stay on it
+    if (String(lead.waVia || '').startsWith(gov.BRAND + '@') && myop.sendKey(lead.waVia)) return lead.waVia;
     const k = myop.sendKey(gov.BRAND);
     if (!k) throw new Error('The Govianu WhatsApp number is not set up yet – add GOVIANU_WA_PHONE_NUMBER_ID to the hub .env');
     return k;
