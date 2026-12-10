@@ -1302,10 +1302,13 @@ router.post('/api/callyzer/sync', mgr, h(async () => ({ ...(await callyzer.pull(
 // Sales sees the callers given to them; HR / admin see all and can move one to someone else.
 const hubDb = () => require('./store').db;
 const govOf = () => require('./govianu');
+// on the missed-call desk (or the alert list): sees every desk caller, so whoever is free can call back and the others see it
+const onDesk = (u) => Boolean(u && (govOf().deskIds().includes(u.id) || govOf().alertIds().includes(u.id)));
+const deskSees = (u, lead) => onDesk(u) && (!lead.salesId || govOf().deskIds().includes(lead.salesId) || govOf().alertIds().includes(lead.salesId));
 function govLead(req) {
   const lead = hubDb().leads[require('./store').normPhone(req.params.phone) || String(req.params.phone)];
   if (!lead || !govOf().everGov(lead)) throw err(404, 'Caller not found');
-  if (!req.mgr && lead.salesId !== req.u.id) throw err(403, 'This caller is with someone else in Sales');
+  if (!req.mgr && lead.salesId !== req.u.id && !deskSees(req.u, lead)) throw err(403, 'This caller is with someone else in Sales');
   return lead;
 }
 // every call with this caller (MyOperator lines and Sales phones through Callyzer), oldest first
@@ -1346,9 +1349,9 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
-  const out = { rows, mgr: req.mgr };
+  const out = { rows, mgr: req.mgr, desk: !req.mgr && onDesk(req.u) };
   if (req.mgr) {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
     out.desk = govOf().deskIds();
