@@ -347,7 +347,7 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .areg thead th{background:#D9E1F2;color:#1b2a4a;font-weight:700}.areg th.aw{font-weight:500;font-size:.72rem}.areg .an{text-align:left;position:sticky;left:0;background:var(--card,#fff);z-index:1}.areg thead .an{background:#D9E1F2;z-index:2}
 .areg .ain,.areg .aout{background:#F2F2F2;color:#333;font-weight:600;white-space:nowrap}.areg .aout{border-top:1px dashed #bbb}
 .gdesk{background:var(--wash,#f4f2ec);border-radius:12px;padding:.6rem .8rem;margin:0 0 .8rem;font-size:.92rem}.gdesk-list{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center;margin-top:.4rem}.gdesk-list label{display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500}.gdesk-list input{width:auto}
-.areg{cursor:grab}.areg.drag{cursor:grabbing;user-select:none}.ascroll{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin:0 0 .5rem}
+.areg:focus{outline:none}.areg tbody td{cursor:cell}.areg td.asel{outline:3px solid #1a73e8;outline-offset:-3px;position:relative;z-index:3}
 .ac-late{background:#FFD0D0;color:#8B0000 !important;font-weight:800;box-shadow:inset 0 0 0 2px #C00000}.alab{display:inline-block;margin-left:.3rem;padding:0 .3rem;border-radius:4px;background:#C00000;color:#fff;font-size:.68rem;font-weight:800;letter-spacing:.04em;vertical-align:middle}
 .ctlink{cursor:pointer;box-shadow:inset 0 0 0 1.5px var(--brand)}.ctlink:hover,.ctlink:focus{background:#e3f1ee !important;outline:none}.ctlink .meta:last-child{display:block;font-size:.72rem;color:var(--brand)}.areg .at{background:#F7F9FC}.areg .ag,.areg .ag b{color:#d00}
 .ac-wo{background:#92D050;color:#1d3a05}.ac-hol{background:#FFC000;color:#3d2c00}.ac-leave,.ac-miss{background:#FF0000;color:#fff}.ac-na{color:var(--muted)}.ac-red{color:#d00;font-weight:700}
@@ -2051,7 +2051,7 @@ function register(){
           p.cells.map(inCell).join("") + [p.late, p.early, p.missedIn, p.missedOut, p.leaves, p.dprs].map(function(v){ return '<td rowspan="2" class="at"><b>' + v + "</b></td>"; }).join("") + "</tr>" +
           '<tr><td class="aout">Logout time</td>' + p.cells.map(outCell).join("") + "</tr>";
       }).join("") + "</tbody></table></div>";
-    table = '<div class="ascroll"><span class="meta">Drag the table sideways, or</span> <button type="button" class="btn ghost sm" data-ascr="-1">◀ Earlier days</button> <button type="button" class="btn ghost sm" data-ascr="1">Later days ▶</button></div>' + table;
+    table = '<p class="meta" style="margin:0 0 .4rem">Click any box, then move with the arrow keys (like Google Sheets). The table scrolls with you.</p>' + table;
     var ids = g.noId.length ? '<p class="meta" style="margin:.6rem 0 .3rem"><b>No Employee ID / DOJ yet:</b> ' + g.noId.map(function(u){ return esc(u.name); }).join(", ") + ' – <button class="linkbtn" type="button" id="goemp">assign them on Employees</button></p>' : "";
     V().innerHTML = '<div class="card"><div class="row" style="align-items:flex-end;gap:.8rem;flex-wrap:wrap"><div style="flex:0 0 190px"><label for="rm">Month</label><input id="rm" type="month" value="' + month + '"></div>' +
         '<div style="flex:0 0 auto"><a class="btn" href="' + API + "/attendance/register.xlsx?month=" + month + '">⬇ Download Excel</a></div>' +
@@ -2061,18 +2061,44 @@ function register(){
         table + ids + "</div>" +
       '<div class="card" style="margin-top:1rem"><h2>Correct attendance</h2><p class="meta">Forgot to check in or out, worked at a site? Fix the day here; it shows who corrected it.</p><form id="ff" class="row"><div><label for="fu">Employee</label><select id="fu">' + people.map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + "</option>"; }).join("") + '</select></div><div><label for="fd">Date</label><input id="fd" type="date" required value="' + S.me.today + '"></div><div><label for="fi">In</label><input id="fi" type="time" value="09:30"></div><div><label for="fo">Out</label><input id="fo" type="time" value="18:30"></div><div style="flex:2"><label for="fn">Note</label><input id="fn" placeholder="e.g. site visit"></div><div style="flex:0;align-self:flex-end"><button class="btn">Save</button></div></form></div>';
     document.getElementById("rm").onchange = function(e){ S.month = e.target.value; register(); };
-    var tw = V().querySelector(".areg");
-    if (tw) {
-      V().querySelectorAll("[data-ascr]").forEach(function(b){ b.onclick = function(){ tw.scrollBy({left: +b.dataset.ascr * Math.max(300, tw.clientWidth * .7), behavior: "smooth"}); }; });
-      var dx = null; // drag with the mouse to move the table
-      tw.addEventListener("mousedown", function(e){ if (e.button !== 0 || e.target.closest("a,button,input,select")) return; dx = {x: e.clientX, l: tw.scrollLeft}; tw.classList.add("drag"); e.preventDefault(); });
-      window.addEventListener("mousemove", function(e){ if (dx) tw.scrollLeft = dx.l - (e.clientX - dx.x); });
-      window.addEventListener("mouseup", function(){ if (dx) { dx = null; tw.classList.remove("drag"); } });
-    }
+    var tw = V().querySelector(".areg"); if (tw) sheetNav(tw);
     var ob = document.createElement("div"); ob.id = "outbox"; V().insertBefore(ob, V().firstChild); outingsCard(ob);
     document.getElementById("ff").onsubmit = function(e){ e.preventDefault(); api("/attendance/fix", {method: "POST", body: {uid: fu.value, date: fd.value, inTime: fi.value, outTime: fo.value, note: fn.value}}).then(function(){ toast("Attendance corrected"); register(); }).catch(fail); };
     var ge = document.getElementById("goemp"); if (ge) ge.onclick = function(){ S.tab = "people"; render(); };
   }).catch(fail);
+}
+// Google Sheets style: click a box, then the arrow keys move the blue box; the table scrolls to keep it in view
+function sheetNav(tw){
+  var tb = tw.querySelector("tbody"); if (!tb) return;
+  var grid = [], rows = tb.rows;
+  for (var r = 0; r < rows.length; r++) {
+    grid[r] = grid[r] || []; var c = 0;
+    for (var k = 0; k < rows[r].cells.length; k++) {
+      var td = rows[r].cells[k]; while (grid[r][c]) c++;
+      for (var i = 0; i < (td.rowSpan || 1); i++) for (var j = 0; j < (td.colSpan || 1); j++) { grid[r + i] = grid[r + i] || []; grid[r + i][c + j] = td; }
+      td._r = r; td._c = c; c += td.colSpan || 1;
+    }
+  }
+  var cur = null, pos = {r: 0, c: 0}, stick = tw.querySelector("tbody .an");
+  tw.tabIndex = 0;
+  function pick(td, r, c){
+    if (!td) return;
+    if (cur) cur.classList.remove("asel");
+    cur = td; pos = {r: r, c: c}; td.classList.add("asel");
+    var tr = tw.getBoundingClientRect(), cr = td.getBoundingClientRect(), sw = stick && td !== stick && td._c > stick._c ? stick.offsetWidth : 0;
+    if (cr.left < tr.left + sw) tw.scrollLeft -= tr.left + sw - cr.left + 8;
+    else if (cr.right > tr.right) tw.scrollLeft += cr.right - tr.right + 8;
+    var top = 120; cr = td.getBoundingClientRect();
+    if (cr.top < top) window.scrollBy(0, cr.top - top); else if (cr.bottom > window.innerHeight - 10) window.scrollBy(0, cr.bottom - window.innerHeight + 10);
+  }
+  tb.addEventListener("click", function(e){ var td = e.target.closest("td"); if (!td || !tb.contains(td)) return; pick(td, td._r, td._c); tw.focus({preventScroll: true}); });
+  tw.addEventListener("keydown", function(e){
+    var d = {ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1]}[e.key]; if (!d) return;
+    e.preventDefault(); if (!cur) { pick(grid[0][0], 0, 0); return; }
+    var r = pos.r, c = pos.c;
+    do { r += d[0]; c += d[1]; } while (grid[r] && grid[r][c] === cur); // step past a box that spans two rows
+    if (grid[r] && grid[r][c]) pick(grid[r][c], r, c);
+  });
 }
 // HR: who went out on a day, why, and when they came back
 function outingsCard(box){
