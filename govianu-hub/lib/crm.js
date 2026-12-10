@@ -1350,6 +1350,7 @@ router.get('/api/govcalls', h(async (req) => {
   const out = { rows, mgr: req.mgr };
   if (req.mgr) {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
+    out.desk = govOf().deskIds();
     out.template = await govOf().templateInfo().catch(() => ({ name: govOf().TEMPLATE_NAME, status: '' }));
     out.alertTemplate = { name: govOf().ALERT_NAME, status: await govOf().alertTemplateStatus().catch(() => '') };
     out.alerts = govOf().recentAlerts();
@@ -1401,6 +1402,8 @@ router.post('/api/govcalls/:phone/spam', h((req) => {
   st.save();
   return govRow(lead);
 }));
+// HR / admin: who gets the missed calls (none ticked = the whole Sales team in turn)
+router.post('/api/govcalls/desk', mgr, h((req) => ({ desk: govOf().setDesk(Array.isArray(req.body.ids) ? req.body.ids : []).map((u) => u.id) })));
 // HR / admin: give the caller to someone else in Sales
 router.post('/api/govcalls/:phone/assign', mgr, h(async (req) => {
   const lead = govLead(req);

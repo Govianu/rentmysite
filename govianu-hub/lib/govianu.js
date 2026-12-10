@@ -135,6 +135,11 @@ function salesTeam() {
   try { return crm().db.users.filter((u) => u.active !== false && u.role !== 'admin' && (u.departments || []).includes('sales')); } catch { return []; }
 }
 const salesById = (id) => salesTeam().find((u) => u.id === id) || null;
+// the missed-call desk (HR / admin pick them on the dashboard): only they get new callers, and all of them get the alerts.
+// Nobody picked = the whole Sales team, as before.
+const deskIds = () => (db.settings.govDesk || []).filter((id) => salesById(id));
+const desk = () => deskIds().map(salesById);
+function setDesk(ids) { db.settings.govDesk = [...new Set((ids || []).map(String))].filter((id) => salesById(id)); save(); return desk(); }
 const salesOf = (lead) => (lead?.salesId ? salesById(lead.salesId) : null);
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 // someone an alert can go to (engine.alertEmployee wants an id, a name, a phone and an email)
@@ -146,7 +151,7 @@ function hubIdOf(u) {
 
 // Give the lead to the next Sales person: fewest Govianu leads in the last 30 days; working today first; ties at random
 function pickSales() {
-  const team = salesTeam();
+  const team = desk().length ? desk() : salesTeam();
   if (!team.length) return null;
   const d = today();
   let working = team;
@@ -192,12 +197,13 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   save();
   const engine = require('./engine');
   await teamNotify(lead, assignedText(lead, u, to ? 'given by ' + (by || 'HR') : 'in turn'), [u]);
+  for (const o of desk()) if (o.id !== u.id) await engine.alertEmployee(asEmp(o), `📞 Govianu caller ${lead.name || '+' + lead.phone} (${why}) – given to ${u.name}. ${lead.aiSummary ? lead.aiSummary + '\n' : ''}Either of you can call them back.`, lead.phone).catch((e) => console.error('[govianu] desk alert', e.message));
   await engine.alertEmployee(asEmp(u), `📞 ${to ? 'Given to you' : 'New Govianu caller for you'}: ${lead.name || '+' + lead.phone} (${why}). ${lead.aiSummary ? lead.aiSummary + '\n' : ''}${lead.govReach && !lead.govMissedAt ? 'They enquired earlier, replied to our WhatsApp and look interested – read the chat, then call them.' : 'Our assistant is asking them on WhatsApp what the call was about – open the chat, then call them back.'}`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
   return u;
 }
 
 // who hears about this lead: its Sales person, or the whole Sales team if nobody has it yet
-const alertees = (lead) => { const u = salesOf(lead); return u ? [asEmp(u)] : salesTeam().map(asEmp); };
+const alertees = (lead) => { const u = salesOf(lead), d = desk(); if (d.length) return [...new Map([...(u ? [u] : []), ...d].map((x) => [x.id, asEmp(x)])).values()]; return u ? [asEmp(u)] : salesTeam().map(asEmp); };
 async function alertSales(lead, text) {
   if (lead?.spam) return; // marked as spam: nobody is alerted
   const engine = require('./engine');
@@ -254,7 +260,8 @@ async function callbackTick() {
     const d = today(), own = salesOf(lead), n = (lead.govReminders || 0) + 1;
     // their Sales person; if they are off today, or from the 3rd reminder, everyone in Sales who is working today
     let to = own && working(own, d) ? [own] : [];
-    if (!to.length || n >= 3) to = [...new Map([...to, ...salesTeam().filter((u) => working(u, d))].map((u) => [u.id, u])).values()];
+    if (desk().length) to = [...new Map([...to, ...desk().filter((u) => working(u, d))].map((u) => [u.id, u])).values()]; // the desk: all of them, every reminder
+    else if (!to.length || n >= 3) to = [...new Map([...to, ...salesTeam().filter((u) => working(u, d))].map((u) => [u.id, u])).values()];
     if (!to.length) continue; // nobody working today: from the next working morning
     Object.assign(lead, { govRemindAt: now(), govReminders: n });
     save();
@@ -285,4 +292,4 @@ function assignedText(lead, u, how) {
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
 }
 
-module.exports = { ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

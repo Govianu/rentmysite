@@ -345,7 +345,11 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .hrh{font-size:clamp(1.4rem,2.6vw,1.75rem)}
 .areg table{border-collapse:collapse;font-size:.78rem}.areg th,.areg td{border:1px solid var(--line);padding:.25rem .45rem;text-align:center;white-space:nowrap;vertical-align:middle}
 .areg thead th{background:#D9E1F2;color:#1b2a4a;font-weight:700}.areg th.aw{font-weight:500;font-size:.72rem}.areg .an{text-align:left;position:sticky;left:0;background:var(--card,#fff);z-index:1}.areg thead .an{background:#D9E1F2;z-index:2}
-.areg .ain{background:#F2F2F2;color:#333}.areg .aout{background:#FF4747;color:#fff}.areg .at{background:#F7F9FC}.areg .ag,.areg .ag b{color:#d00}
+.areg .ain,.areg .aout{background:#F2F2F2;color:#333;font-weight:600;white-space:nowrap}.areg .aout{border-top:1px dashed #bbb}
+.gdesk{background:var(--wash,#f4f2ec);border-radius:12px;padding:.6rem .8rem;margin:0 0 .8rem;font-size:.92rem}.gdesk-list{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center;margin-top:.4rem}.gdesk-list label{display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500}.gdesk-list input{width:auto}
+.areg{cursor:grab}.areg.drag{cursor:grabbing;user-select:none}.ascroll{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin:0 0 .5rem}
+.ac-late{background:#FFD0D0;color:#8B0000 !important;font-weight:800;box-shadow:inset 0 0 0 2px #C00000}.alab{display:inline-block;margin-left:.3rem;padding:0 .3rem;border-radius:4px;background:#C00000;color:#fff;font-size:.68rem;font-weight:800;letter-spacing:.04em;vertical-align:middle}
+.ctlink{cursor:pointer;box-shadow:inset 0 0 0 1.5px var(--brand)}.ctlink:hover,.ctlink:focus{background:#e3f1ee !important;outline:none}.ctlink .meta:last-child{display:block;font-size:.72rem;color:var(--brand)}.areg .at{background:#F7F9FC}.areg .ag,.areg .ag b{color:#d00}
 .ac-wo{background:#92D050;color:#1d3a05}.ac-hol{background:#FFC000;color:#3d2c00}.ac-leave,.ac-miss{background:#FF0000;color:#fff}.ac-na{color:var(--muted)}.ac-red{color:#d00;font-weight:700}
 .subtabs{display:flex;gap:1.4rem;border-bottom:1px solid var(--line);margin:0 0 1.1rem;overflow-x:auto;scrollbar-width:none}
 .subtabs button{flex:0 0 auto;border:0;background:none;padding:.55rem 0;margin-bottom:-1px;border-bottom:2px solid transparent;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
@@ -709,15 +713,18 @@ function showPhone(p){ return String(p || "").replace(/^91(\d{5})(\d{5})$/, "+91
 function dayWord(date){ return date === S.me.today ? "today" : "on " + new Date(date + "T00:00:00").toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short"}); }
 // one sentence a person can read in two seconds
 function callSentence(t, date, you){
-  if (!t.calls && !t.missed && !t.leadsApproached) return (you ? "No calls " : "No calls ") + dayWord(date) + " yet.";
-  var s = plural(t.calls, "call") + " " + dayWord(date) + (t.calls ? " (" + t.callsOut + (you ? " you made, " : " made, ") + t.callsIn + " answered) – " + t.connected + " connected, " + mins(t.talkSec) + " of talking" : "") + ".";
-  if (t.missed) s += " " + plural(t.missed, "call") + " rang and " + (t.missed === 1 ? "was" : "were") + " missed" + (t.missedNotCalledBack ? " – " + t.missedNotCalledBack + " still to call back" : ", all called back") + ".";
-  s += " " + (you ? "You reached " : "") + plural(t.leadsApproached, "lead") + (you ? "." : " reached.");
+  if (!t.calls && !t.missed && !t.leadsApproached) return "No calls " + dayWord(date) + " yet.";
+  var s = plural(t.callsOut, "call") + " dialled " + dayWord(date) + ", " + t.connected + " connected (" + mins(t.talkSec) + " of talking).";
+  if (t.missed) s += " " + plural(t.missed, "missed call") + (t.missedNotCalledBack ? " – " + t.missedNotCalledBack + " still to call back" : ", all called back") + ".";
+  s += " " + plural(t.leadsApproached, "unique lead") + " reached.";
   return s;
 }
-function callTiles(t){
-  var tile = function(label, v, cls){ return '<div' + (cls ? ' class="' + cls + '"' : "") + '><span class="meta">' + label + "</span><b>" + v + "</b></div>"; };
-  return '<div class="mystats ctiles">' + tile("Calls made", t.callsOut) + tile("Calls answered", t.callsIn) + tile("Connected", t.connected) + tile("Missed", t.missed, t.missedNotCalledBack ? "badv" : "") + tile("Leads reached", t.leadsApproached) + tile("Talk time", mins(t.talkSec)) + tile("Recordings", t.recordings) + "</div>";
+// Calls dialled · Calls connected (tap: the connected calls and their recordings) · Missed calls · Unique leads reached
+function callTiles(t, uid, date){
+  var tile = function(label, v, cls, sub){ return '<div' + (cls ? ' class="' + cls + '"' : "") + '><span class="meta">' + label + "</span><b>" + v + "</b>" + (sub ? '<span class="meta">' + sub + "</span>" : "") + "</div>"; };
+  return '<div class="mystats ctiles">' + tile("Calls dialled", t.callsOut) +
+    '<div class="ctlink" role="button" tabindex="0" data-conn="' + esc(uid || "") + '" data-date="' + esc(date || "") + '" title="See the connected calls and play the recordings"><span class="meta">Calls connected</span><b>' + t.connected + '</b><span class="meta">tap for recordings ›</span></div>' +
+    tile("Missed calls", t.missed, t.missedNotCalledBack ? "badv" : "") + tile("Unique leads reached", t.leadsApproached) + "</div>";
 }
 function callRow(c){
   var who = c.name ? esc(c.name) + ' <span class="meta">' + esc(showPhone(c.phone)) + "</span>" : esc(showPhone(c.phone));
@@ -728,9 +735,19 @@ function callRow(c){
 }
 function callList(list){
   var missed = list.filter(function(c){ return c.part === "missed" && !c.calledBack; });
-  return (missed.length ? '<h3>Call these people back</h3><ul class="clist">' + missed.map(callRow).join("") + "</ul>" : "") +
+  var conn = list.filter(function(c){ return c.connected && c.part !== "missed"; });
+  return '<div class="cconn" hidden><h3>Connected calls (' + conn.length + ")</h3>" + (conn.length ? '<ul class="clist">' + conn.map(callRow).join("") + "</ul>" : '<p class="meta">No connected calls on this day.</p>') + "</div>" + (missed.length ? '<h3>Call these people back</h3><ul class="clist">' + missed.map(callRow).join("") + "</ul>" : "") +
     "<h3>All calls</h3>" + (list.length ? '<ul class="clist">' + list.map(callRow).join("") + "</ul>" : '<p class="meta">No calls on this day.</p>');
 }
+// "Calls connected" tile: show the connected calls (with Play) – in the dialog / page, or open that person's calls
+function showConn(b){
+  var root = b.closest("dialog") || b.closest(".card") || V(), box = root.querySelector(".cconn") || (b.closest("dialog") ? null : V().querySelector(".cconn"));
+  if (box) { box.hidden = false; box.scrollIntoView({behavior: "smooth", block: "start"}); return; }
+  if (b.dataset.conn && document.getElementById("cd")) { personCalls(b.dataset.conn, b.dataset.date || S.me.today, true); return; }
+  var t = V().querySelector("[data-cperson]"); if (t) t.closest("section").scrollIntoView({behavior: "smooth"}); toast("Tap a person below to see their connected calls and recordings");
+}
+document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-conn]"); if (b) showConn(b); });
+document.addEventListener("keydown", function(e){ if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-conn]")) { e.preventDefault(); showConn(e.target); } });
 function wirePlay(root){
   root.querySelectorAll("[data-play]").forEach(function(b){ b.onclick = function(){
     var src = API + "/calls/" + encodeURIComponent(b.dataset.play) + "/recording", a = document.createElement("audio");
@@ -774,10 +791,10 @@ function salesCalls(){
     if (who && !rows.length) { who = S.callWho = ""; rows = d.rows; }
     var t = who ? rows[0] : d.totals;
     V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Sales calls</h1><p class="meta">The Sales team’s calls – from their mobiles (Callyzer) and the company MyOperator number: who called, who picked up, missed calls not called back, and recordings.</p></div><div class="row" style="flex:0 1 auto;gap:.6rem"><div style="flex:0 0 200px"><label for="cwho" style="margin-top:0">Person</label><select id="cwho">' + opt("", "Everyone", who) + d.rows.slice().sort(function(a, b){ return a.name.localeCompare(b.name); }).map(function(r){ return opt(r.id, r.name + (r.samePhone && r.samePhone.length ? " – " + (r.email || r.phone) : ""), who); }).join("") + '</select></div><div style="flex:0 0 170px"><label for="cdt" style="margin-top:0">Day</label><input id="cdt" type="date" value="' + date + '" max="' + S.me.today + '"></div></div></div>' +
-      '<p class="lead">' + (t.calls || t.missed ? (who ? esc(rows[0].name) + " had " : "The team had ") + plural(t.calls, "call") + " " + dayWord(date) + " (" + t.callsOut + " made, " + t.callsIn + " answered) – " + t.connected + " connected, " + mins(t.talkSec) + " of talking. " + (t.missed ? plural(t.missed, "call") + " missed" + (t.missedNotCalledBack ? ", " + t.missedNotCalledBack + " not called back yet" : ", all called back") + ". " : "No missed calls. ") + plural(t.leadsApproached, "lead") + " reached." : "No calls " + dayWord(date) + " yet.") + "</p>" +
-      callTiles(t) +
-      '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls</th><th>Connected</th><th>Missed</th><th>Leads reached</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
-      (rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + (r.samePhone && r.samePhone.length ? " · " + esc(r.email) + '<br><span style="color:var(--warn)">Same number as ' + esc(r.samePhone.join(", ")) + " – both accounts show these calls" + (r.counted ? "" : ", counted once in the team total") + ". Remove the extra account under Employees.</span>" : "") + "</div></td><td>" + r.calls + (r.calls ? ' <span class="meta">(' + r.callsOut + " out, " + r.callsIn + " in)</span>" : "") + "</td><td>" + r.connected + "</td><td>" + (r.missed ? r.missed + " missed" + (r.missedNotCalledBack ? '<div><span class="pill bad">' + r.missedNotCalledBack + " not called back yet</span></div>" : '<div class="meta">all called back</div>') : '<span class="meta">none</span>') + "</td><td>" + r.leadsApproached + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
+      '<p class="lead">' + (who ? esc(rows[0].name) + ": " : "The team: ") + esc(callSentence(t, date, false)) + "</p>" +
+      callTiles(t, who, date) +
+      '<section class="card" style="margin-top:1rem"><h2>By person</h2><div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Calls dialled</th><th>Connected</th><th>Missed</th><th>Unique leads</th><th>Talk time</th><th>Recordings</th><th>DPR</th></tr></thead><tbody>' +
+      (rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + (r.samePhone && r.samePhone.length ? " · " + esc(r.email) + '<br><span style="color:var(--warn)">Same number as ' + esc(r.samePhone.join(", ")) + " – both accounts show these calls" + (r.counted ? "" : ", counted once in the team total") + ". Remove the extra account under Employees.</span>" : "") + "</div></td><td>" + r.callsOut + "</td><td>" + r.connected + "</td><td>" + (r.missed ? r.missed + " missed" + (r.missedNotCalledBack ? '<div><span class="pill bad">' + r.missedNotCalledBack + " not called back yet</span></div>" : '<div class="meta">all called back</div>') : '<span class="meta">none</span>') + "</td><td>" + r.leadsApproached + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
@@ -797,11 +814,12 @@ function czLine(el){
     var b = document.getElementById("czs"); if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Syncing…"; api("/callyzer/sync", {method: "POST"}).then(function(r){ toast(r.ok ? plural(r.added, "new call") + " from Callyzer" : r.error); salesCalls(); }).catch(fail); };
   }).catch(function(){ el.innerHTML = ""; });
 }
-function personCalls(uid, date){
+function personCalls(uid, date, conn){
   api("/calls?uid=" + uid + "&date=" + date).then(function(d){
     var dlg = document.getElementById("cd");
     dlg.innerHTML = '<div class="pd-head"><div style="display:flex;gap:.7rem;align-items:center"><span class="av big">' + initials(d.user.name) + '</span><div><h2 style="margin:0">' + esc(d.user.name) + '</h2><span class="meta">' + (d.user.phone ? esc(d.user.phone) + " · " : "") + esc(dayWord(date)) + '</span></div></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' +
-      '<p class="lead">' + esc(callSentence(d.totals, date, false)) + "</p>" + callTiles(d.totals) + callList(d.calls);
+      '<p class="lead">' + esc(callSentence(d.totals, date, false)) + "</p>" + callTiles(d.totals, "", date) + callList(d.calls);
+    if (conn) { var cb = dlg.querySelector(".cconn"); if (cb) cb.hidden = false; }
     dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
     dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
     wirePlay(dlg);
@@ -819,6 +837,10 @@ function govQueue(el, mgr){
     el.innerHTML = '<section class="card"><div class="sechead"><h2>' + (mgr ? "Calls on 8088 330 330 (Govianu)" : "Missed calls on 8088 330 330 (Govianu)") + '</h2><button class="linkbtn" id="govrf">Refresh</button></div>' +
       '<p class="meta" style="margin:0 0 .4rem">' + (mgr ? "Everyone who called 8088 330 330 or wrote to the Govianu WhatsApp, who they were given to and who picked up. Every missed caller is given to someone in Sales in turn (fewest Govianu callers first, ties at random). Our assistant asks them on WhatsApp what the call was about and answers from govianu.com." : "Callers given to you. Our assistant has asked them on WhatsApp what the call was about – read the chat, then call them back.") + "</p>" + tpl +
       (d.alertTemplate ? '<p class="meta" style="margin:.2rem 0 .6rem">WhatsApp alerts to Sales go from the Govianu number (template <b>' + esc(d.alertTemplate.name) + "</b>): " + (d.alertTemplate.status === "approved" ? '<span class="pill ok">approved</span>' : '<span class="pill warn">' + esc(d.alertTemplate.status || "unknown") + '</span> <button class="linkbtn" id="govatpl">Create / check template</button> – until it is approved, alerts go as plain text from the RMS number, which WhatsApp only delivers to someone who wrote to that number in the last 24 hours.') + "</p>" : "") +
+      (mgr && (d.team || []).length ? (function(){ var on = d.desk || [], names = d.team.filter(function(u){ return on.indexOf(u.id) >= 0; }).map(function(u){ return u.name; });
+        return '<div class="gdesk"><b>Missed calls go to:</b> ' + (names.length ? esc(names.join(" and ")) + " – given in turn, and all of them get every alert" : "everyone in Sales, in turn") + '<div class="gdesk-list">' +
+          d.team.map(function(u){ return '<label><input type="checkbox" data-desk="' + esc(u.id) + '"' + (on.indexOf(u.id) >= 0 ? " checked" : "") + "> " + esc(u.name) + "</label>"; }).join("") +
+          '<button class="btn sm" id="gdsave" type="button">Save</button></div></div>'; })() : "") +
       (d.alerts && d.alerts.length ? '<details style="margin:0 0 .7rem"><summary class="meta" style="cursor:pointer">Last ' + d.alerts.length + " alerts to the team – " + d.alerts.filter(function(a){ return a.status === "failed"; }).length + " not delivered</summary>" + '<div class="tw"><table class="ptable"><thead><tr><th>To</th><th>When</th><th>WhatsApp</th><th>From</th></tr></thead><tbody>' +
         d.alerts.map(function(a){ return "<tr><td>" + esc(a.to) + "</td><td>" + when(a.at) + '</td><td><span class="pill ' + (a.status === "failed" ? "bad" : a.status === "read" || a.status === "delivered" ? "ok" : "") + '">' + esc(a.status || "sent") + "</span>" + (a.error ? '<div class="meta">' + esc(a.error) + "</div>" : "") + '</td><td class="meta">' + esc(a.via) + "</td></tr>"; }).join("") + "</tbody></table></div></details>" : "") +
       (rows.length ? '<p class="lead" style="margin:.3rem 0 .6rem">' + plural(rows.length, "caller") + (open ? " · " + open + " not called back yet" : " · all called back") + "</p>" : "") +
@@ -836,6 +858,10 @@ function govQueue(el, mgr){
       }).join("") || '<tr><td colspan=' + (mgr ? 6 : 4) + ' class="empty">' + (mgr ? "No calls on the Govianu number yet." : "No Govianu callers given to you yet.") + "</td></tr>") +
       "</tbody></table></div></section>";
     document.getElementById("govrf").onclick = function(){ govQueue(el, mgr); };
+    var gs = document.getElementById("gdsave"); if (gs) gs.onclick = function(){
+      var ids = [].map.call(el.querySelectorAll("[data-desk]:checked"), function(c){ return c.dataset.desk; });
+      gs.disabled = true; api("/govcalls/desk", {method: "POST", body: {ids: ids}}).then(function(){ toast(ids.length ? "Saved – new missed calls go only to them, and all of them get the alerts" : "Saved – missed calls go to everyone in Sales"); govQueue(el, mgr); }).catch(function(e){ gs.disabled = false; fail(e); });
+    };
     el.querySelectorAll("[data-govgive]").forEach(function(s){ s.onchange = function(){
       if (!s.value) return; var who = s.options[s.selectedIndex].text;
       if (!confirm("Give this caller to " + who + "? They get a WhatsApp alert and the caller moves to their list.")) { s.value = ""; return; }
@@ -1870,8 +1896,6 @@ function hrHome(){
       '<div class="kpis">' +
         tile("Present today", k.present + '<small> / ' + k.staff + "</small>", k.onLeave ? k.onLeave + " on leave" : "", "", "people") +
         tile("DPRs today", k.dprToday + '<small> / ' + k.staff + "</small>", k.staff - k.dprToday ? (k.staff - k.dprToday) + " not sent yet" : "all sent", "", "people") +
-        tile("Tasks completed", k.done, days === 1 ? "today" : "last " + days + " days", "ok", "feed") +
-        tile("Project updates", k.updates, days === 1 ? "today" : "last " + days + " days", "", "feed") +
         tile("Late / early today", k.late || 0, k.late ? "without permission" : "everyone on time", k.late ? "bad" : "", "attention") +
         tile("Overdue tasks", k.overdue, k.overdue ? "need follow-up" : "none", k.overdue ? "bad" : "", "attention") +
         tile("Waiting for you", k.waiting, k.codes ? k.codes + " sign-up code" + (k.codes > 1 ? "s" : "") : "leave & comp-off", k.waiting ? "warn" : "", "approvals") +
@@ -2014,8 +2038,8 @@ function register(){
     var g = r[0], people = r[1].rows;
     var hm = function(m){ if (m == null) return ""; var h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + ":" + String(mm).padStart(2, "0") + " " + (h < 12 ? "AM" : "PM"); };
     var code = function(c){ return '<td class="ac ac-' + esc(c.kind || "na") + '">' + esc(c.code) + "</td>"; };
-    var inCell = function(c){ return c.code ? code(c) : c.in != null ? '<td class="ac' + (c.late ? " ac-red" : "") + '"' + (c.co ? ' title="Worked on the week off / a holiday: ' + c.co + ' day comp-off earned"' : "") + ">" + hm(c.in) + (c.co ? '<div class="meta">Comp-off +' + c.co + "</div>" : "") + "</td>" : "<td></td>"; };
-    var outCell = function(c){ return c.code ? code(c) : c.out != null ? '<td class="ac' + (c.early ? " ac-red" : "") + '">' + hm(c.out) + "</td>" : c.missedOut ? '<td class="ac ac-red">Missed</td>' : "<td></td>"; };
+    var inCell = function(c){ return c.code ? code(c) : c.in != null ? '<td class="ac' + (c.late ? " ac-late" : "") + '"' + (c.co ? ' title="Worked on the week off / a holiday: ' + c.co + ' day comp-off earned"' : "") + ">" + hm(c.in) + (c.late ? '<span class="alab">LATE</span>' : "") + (c.co ? '<div class="meta">Comp-off +' + c.co + "</div>" : "") + "</td>" : "<td></td>"; };
+    var outCell = function(c){ return c.code ? code(c) : c.out != null ? '<td class="ac' + (c.early ? " ac-late" : "") + '">' + hm(c.out) + (c.early ? '<span class="alab">EARLY</span>' : "") + "</td>" : c.missedOut ? '<td class="ac ac-red">Missed</td>' : "<td></td>"; };
     var TOT = ["Late Login", "Early Logout", "Missed Login", "Missed Logout", "Leaves", "Total Dpr"];
     var dmyS = function(d){ return d ? d.split("-").reverse().join("/") : ""; };
     var table = '<div class="tw areg"><table><thead><tr><th rowspan="2">Employee ID</th><th rowspan="2" class="an">Employee Name</th><th rowspan="2">Designation</th><th rowspan="2">DOJ</th><th rowspan="2">Access Status</th>' +
@@ -2023,19 +2047,28 @@ function register(){
       g.days.map(function(d){ return '<th class="aw">' + d.weekday + "</th>"; }).join("") + "</tr></thead><tbody>" +
       g.rows.map(function(p){
         var nm = p.removed ? ' class="ag"' : "";
-        return "<tr><td rowspan=\"2\"" + nm + ">" + esc(p.empId || "—") + '</td><td rowspan="2" class="an' + (p.removed ? " ag" : "") + '"><b>' + esc(p.name) + "</b>" + (p.removed ? '<div class="meta">removed</div>' : "") + "</td><td rowspan=\"2\"" + nm + ">" + esc(p.designation) + "</td><td rowspan=\"2\"" + nm + ">" + dmyS(p.doj) + '</td><td class="ain">LogIn</td>' +
+        return "<tr><td rowspan=\"2\"" + nm + ">" + esc(p.empId || "—") + '</td><td rowspan="2" class="an' + (p.removed ? " ag" : "") + '"><b>' + esc(p.name) + "</b>" + (p.removed ? '<div class="meta">removed</div>' : "") + "</td><td rowspan=\"2\"" + nm + ">" + esc(p.designation) + "</td><td rowspan=\"2\"" + nm + ">" + dmyS(p.doj) + '</td><td class="ain">Login time</td>' +
           p.cells.map(inCell).join("") + [p.late, p.early, p.missedIn, p.missedOut, p.leaves, p.dprs].map(function(v){ return '<td rowspan="2" class="at"><b>' + v + "</b></td>"; }).join("") + "</tr>" +
-          '<tr><td class="aout">LogOut</td>' + p.cells.map(outCell).join("") + "</tr>";
+          '<tr><td class="aout">Logout time</td>' + p.cells.map(outCell).join("") + "</tr>";
       }).join("") + "</tbody></table></div>";
+    table = '<div class="ascroll"><span class="meta">Drag the table sideways, or</span> <button type="button" class="btn ghost sm" data-ascr="-1">◀ Earlier days</button> <button type="button" class="btn ghost sm" data-ascr="1">Later days ▶</button></div>' + table;
     var ids = g.noId.length ? '<p class="meta" style="margin:.6rem 0 .3rem"><b>No Employee ID / DOJ yet:</b> ' + g.noId.map(function(u){ return esc(u.name); }).join(", ") + ' – <button class="linkbtn" type="button" id="goemp">assign them on Employees</button></p>' : "";
     V().innerHTML = '<div class="card"><div class="row" style="align-items:flex-end;gap:.8rem;flex-wrap:wrap"><div style="flex:0 0 190px"><label for="rm">Month</label><input id="rm" type="month" value="' + month + '"></div>' +
         '<div style="flex:0 0 auto"><a class="btn" href="' + API + "/attendance/register.xlsx?month=" + month + '">⬇ Download Excel</a></div>' +
         '</div>' +
         '<h2 style="margin:1rem 0 .2rem">' + esc(g.title) + "</h2>" +
-        '<p class="meta" style="margin:0 0 .6rem">In order of date of joining – new employees go to the bottom. <span class="ac-wo" style="padding:0 .35rem">Week Off</span> <span class="ac-hol" style="padding:0 .35rem">Public Holiday</span> <span class="ac-leave" style="padding:0 .35rem">CL / SL / EL / ML / LOP / Comp Off</span> <span class="ac-red">red time</span> = late login or early logout without permission · Comp-off +1 = worked on the week off or a holiday (added to their balance by itself) · NA = before they joined.</p>' +
+        '<p class="meta" style="margin:0 0 .6rem">In order of date of joining – new employees go to the bottom. <span class="ac-wo" style="padding:0 .35rem">Week Off</span> <span class="ac-hol" style="padding:0 .35rem">Public Holiday</span> <span class="ac-leave" style="padding:0 .35rem">CL / SL / EL / ML / LOP / Comp Off</span> <span class="ac-late" style="padding:0 .35rem">9:46 AM <span class="alab">LATE</span></span> = late login or early logout without permission · top row = login time, bottom row = logout time · Comp-off +1 = worked on the week off or a holiday (added to their balance by itself) · NA = before they joined.</p>' +
         table + ids + "</div>" +
       '<div class="card" style="margin-top:1rem"><h2>Correct attendance</h2><p class="meta">Forgot to check in or out, worked at a site? Fix the day here; it shows who corrected it.</p><form id="ff" class="row"><div><label for="fu">Employee</label><select id="fu">' + people.map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + "</option>"; }).join("") + '</select></div><div><label for="fd">Date</label><input id="fd" type="date" required value="' + S.me.today + '"></div><div><label for="fi">In</label><input id="fi" type="time" value="09:30"></div><div><label for="fo">Out</label><input id="fo" type="time" value="18:30"></div><div style="flex:2"><label for="fn">Note</label><input id="fn" placeholder="e.g. site visit"></div><div style="flex:0;align-self:flex-end"><button class="btn">Save</button></div></form></div>';
     document.getElementById("rm").onchange = function(e){ S.month = e.target.value; register(); };
+    var tw = V().querySelector(".areg");
+    if (tw) {
+      V().querySelectorAll("[data-ascr]").forEach(function(b){ b.onclick = function(){ tw.scrollBy({left: +b.dataset.ascr * Math.max(300, tw.clientWidth * .7), behavior: "smooth"}); }; });
+      var dx = null; // drag with the mouse to move the table
+      tw.addEventListener("mousedown", function(e){ if (e.button !== 0 || e.target.closest("a,button,input,select")) return; dx = {x: e.clientX, l: tw.scrollLeft}; tw.classList.add("drag"); e.preventDefault(); });
+      window.addEventListener("mousemove", function(e){ if (dx) tw.scrollLeft = dx.l - (e.clientX - dx.x); });
+      window.addEventListener("mouseup", function(){ if (dx) { dx = null; tw.classList.remove("drag"); } });
+    }
     var ob = document.createElement("div"); ob.id = "outbox"; V().insertBefore(ob, V().firstChild); outingsCard(ob);
     document.getElementById("ff").onsubmit = function(e){ e.preventDefault(); api("/attendance/fix", {method: "POST", body: {uid: fu.value, date: fd.value, inTime: fi.value, outTime: fo.value, note: fn.value}}).then(function(){ toast("Attendance corrected"); register(); }).catch(fail); };
     var ge = document.getElementById("goemp"); if (ge) ge.onclick = function(){ S.tab = "people"; render(); };
