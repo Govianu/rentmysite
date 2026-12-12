@@ -259,7 +259,7 @@ function projectKnowledge() {
   if (own) return own;
   try { return fsKb.readFileSync(pathKb.join(__dirname, 'govianu-projects.md'), 'utf8').trim(); } catch { return ''; }
 }
-const govSystem = () => { const k = projectKnowledge(); return k ? `${SYSTEM_GOVIANU}\n\n## Our projects (customer-facing facts – the only project details you may share)\nWhen they ask about a particular project, add that project's "Project page to share" link on its own line at the end of your reply (only the project(s) they asked about, at most two). Do not send a link again if it is already in the chat.\n\n${require('./govprojects').withLinks(k)}` : SYSTEM_GOVIANU; };
+const govSystem = () => { const k = projectKnowledge(); return k ? `${SYSTEM_GOVIANU}\n\n## Our projects (customer-facing facts – the only project details you may share)\nDo not send any links to project pages.\n${k}` : SYSTEM_GOVIANU; };
 
 async function draftGovianu({ timeline, lead, notes }) {
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
