@@ -1502,63 +1502,87 @@ router.get('/api/leadsdata/tab', h((req) => { ldOk(req); return leadsData.page(S
 router.post('/api/leadsdata/sync', h(async (req) => { ldOk(req); try { return await leadsData.sync(); } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));
 router.post('/api/leadsdata/link', mgr, h(async (req) => { leadsData.link(req.body.link); return leadsData.sync().catch(() => leadsData.summary()); }));
 
-// ───────── End-of-day Sales report: each Sales person's calls, potential leads and DPR, plus every DPR of the day
-// (the major work done), one email to support with Mahesh in copy. Goes at CRM_EOD_AT (19:30 India time) on any day
+// ───────── End-of-day report: one email for the whole office, team by team and person by person (attendance, DPR work,
+// tasks; Sales also calls and potential leads), from info@govianu.com (CRM_EOD_FROM) to support with Mahesh in copy. Goes at CRM_EOD_AT (19:30 India time) on any day
 // someone in Sales worked; HR / admin can preview it or send it again from Sales calls.
 const EOD_AT = (() => { const m = String(process.env.CRM_EOD_AT || '19:30').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : 1170; })();
 const mins = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
+// one email for the whole office: every team, and every person in it
+const EOD_FROM = process.env.CRM_EOD_FROM || 'info@govianu.com';
+const hhmm = (ms) => (ms ? new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase() : '');
 function eodReport(date = today()) {
-  const people = db.users.filter((u) => u.active !== false && u.role !== 'admin' && isSales(u));
-  const rows = people.map((u) => { let s = null; try { s = calls.summary(u, date); } catch { /* no calls */ } return { u, s, t: s?.totals || {}, dpr: db.dprs.filter((x) => x.uid === u.id && x.date === date) }; })
-    .sort((a, b) => (b.t.calls || 0) - (a.t.calls || 0) || a.u.name.localeCompare(b.u.name));
+  const staff = db.users.filter((u) => u.active !== false && u.role !== 'admin');
+  const att = (u) => db.attendance.find((x) => x.uid === u.id && x.date === date) || null;
+  const dprsOf = (u) => db.dprs.filter((x) => x.uid === u.id && x.date === date);
+  const inDay = (ms) => Boolean(ms) && new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === date;
+  const projName = (d, i) => (db.depts[d.dept]?.projects || []).find((x) => x.id === i.projectId)?.name;
+  // each person once, under their first team (HR without a team goes under HR)
+  const teamKey = (u) => deptsOf(u)[0] || (u.role === 'hr' ? 'hrop' : '');
+  const order = DEPARTMENTS.map((d) => d.key);
+  const teams = new Map();
+  for (const u of staff) { const k = teamKey(u) || 'other'; if (!teams.has(k)) teams.set(k, []); teams.get(k).push(u); }
+  const keys = [...teams.keys()].sort((x, y) => (order.indexOf(x) < 0 ? 99 : order.indexOf(x)) - (order.indexOf(y) < 0 ? 99 : order.indexOf(y)));
+  const person = (u) => {
+    const a = rules.withFlags(att(u)), leave = onLeave(u.id, date), working = rules.workingFor(u.id, date);
+    const status = leave ? 'On leave' : a?.in ? 'Present' : working ? 'Absent / not logged in' : 'Week off';
+    const done = db.tasks.filter((t) => t.uid === u.id && inDay(t.doneAt));
+    const open = db.tasks.filter((t) => t.uid === u.id && !t.doneAt), overdue = open.filter((t) => t.dueAt && t.dueAt < now());
+    let c = null; if (isSales(u)) { try { c = calls.summary(u, date); } catch { /* no calls */ } }
+    return { u, a, status, leave, dprs: dprsOf(u), done, open, overdue, c };
+  };
+  const all = keys.map((k) => ({ k, name: DEPT[k]?.name || 'Others', people: teams.get(k).map(person).sort((x, y) => x.u.name.localeCompare(y.u.name)) }));
+  const everyone = all.flatMap((t) => t.people);
+  const cnt = (f) => everyone.filter(f).length;
+  const L = [], line = '────────────────────────────────────────';
+  const longD = new Date(date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  L.push(`GOVIANU – END OF DAY REPORT`, longD, '');
+  L.push('OFFICE TODAY');
+  L.push(`  People: ${everyone.length} · present ${cnt((p) => p.status === 'Present')} · on leave ${cnt((p) => p.leave)} · not logged in ${cnt((p) => p.status.startsWith('Absent'))}`);
+  L.push(`  Late logins: ${cnt((p) => p.a?.late && !p.a.lateOk)} · left early: ${cnt((p) => p.a?.early && !p.a.earlyOk)}`);
+  L.push(`  DPRs sent: ${cnt((p) => p.dprs.length)} of ${cnt((p) => p.status === 'Present')} present · tasks completed: ${everyone.reduce((n, p) => n + p.done.length, 0)} · overdue tasks: ${everyone.reduce((n, p) => n + p.overdue.length, 0)}`);
+  const sales = everyone.filter((p) => p.c), st = (k) => sales.reduce((n, p) => n + (p.c.totals[k] || 0), 0);
   const missedIds = new Set(), openIds = new Set();
-  for (const r of rows) for (const c of r.s?.calls || []) if (c.part === 'missed') { missedIds.add(c.id); if (!c.calledBack) openIds.add(c.id); }
-  const sum = (k) => rows.reduce((n, r) => n + (r.t[k] || 0), 0);
-  const L = [];
-  L.push(`Sales – end of day report, ${new Date(date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}`, '');
-  L.push('TEAM TOTAL');
-  L.push(`  Calls: ${sum('calls')} (${sum('callsOut')} made, ${sum('callsIn')} received) · connected ${sum('connected')} · not picked ${sum('notPicked')} · talk time ${mins(sum('talkSec'))}`);
-  L.push(`  Missed calls: ${missedIds.size} (${openIds.size} not called back) · leads approached ${sum('leadsApproached')} · new leads ${sum('newLeads')}`);
-  L.push(`  Potential leads: ${sum('potential')} · follow-ups with potential leads ${sum('potentialFollowUps')}`, '');
-  for (const r of rows) {
-    const t = r.t;
-    L.push('────────────────────────────', r.u.name.toUpperCase());
-    if (!r.s) L.push('  No calls linked yet');
-    else {
-      L.push(`  Calls: ${t.calls || 0} (${t.callsOut || 0} made, ${t.callsIn || 0} received) · connected ${t.connected || 0} · not picked ${t.notPicked || 0} · talk time ${mins(t.talkSec)}`);
-      L.push(`  Missed: ${t.missed || 0} (${t.missedNotCalledBack || 0} not called back) · leads approached ${t.leadsApproached || 0} · new leads ${t.newLeads || 0}`);
-      const pot = r.s.potential || [], fu = r.s.potentialFollowUps || [];
-      L.push(`  Potential leads: ${pot.length}${fu.length ? ` · follow-ups: ${fu.length}` : ''}`);
-      for (const p of pot.slice(0, 25)) L.push(`    • ${p.name || 'No name'} – ${p.phone}${p.status ? ' – ' + p.status : ''}${p.feedback ? ': ' + String(p.feedback).slice(0, 140) : ''}${p.matched === false ? ' (no connected call found)' : ''}`);
-      if (pot.length > 25) L.push(`    … and ${pot.length - 25} more`);
-      for (const p of fu.slice(0, 15)) L.push(`    ↻ ${p.name || 'No name'} – ${p.phone}${p.status ? ' – ' + p.status : ''}`);
-    }
-    if (!r.dpr.length) L.push('  DPR: not sent yet');
-    for (const d of r.dpr) {
-      L.push('  DPR:');
-      if (d.summary) for (const x of String(d.summary).split('\n').filter((x) => x.trim())) L.push('    ' + x.trim());
-      for (const i of d.items || []) { const p = (db.depts[d.dept]?.projects || []).find((x) => x.id === i.projectId); L.push(`    • ${p ? p.name + ': ' : ''}${i.text}`); }
-    }
-    L.push('');
-  }
-  // the major work of the day: every other department's DPRs
-  const others = db.dprs.filter((x) => x.date === date && !people.some((u) => u.id === x.uid));
-  if (others.length) {
-    L.push('════════════════════════════', 'MAJOR TASKS DONE TODAY (DPRs, other teams)', '');
-    for (const d of others) {
-      const u = userById(d.uid);
-      L.push(`${u?.name || 'Someone'} – ${DEPT[d.dept]?.name || ''}`);
-      if (d.summary) for (const x of String(d.summary).split('\n').filter((x) => x.trim())) L.push('  ' + x.trim());
-      for (const i of d.items || []) { const p = (db.depts[d.dept]?.projects || []).find((x) => x.id === i.projectId); L.push(`  • ${p ? p.name + ': ' : ''}${i.text}`); }
-      L.push('');
+  for (const p of sales) for (const c of p.c.calls) if (c.part === 'missed') { missedIds.add(c.id); if (!c.calledBack) openIds.add(c.id); }
+  if (sales.length) L.push(`  Sales calls: ${st('calls')} (connected ${st('connected')}, talk time ${mins(st('talkSec'))}) · missed ${missedIds.size} (${openIds.size} not called back) · potential leads ${st('potential')}`);
+  L.push('');
+  for (const t of all) {
+    const pr = t.people.filter((p) => p.status === 'Present').length, dp = t.people.filter((p) => p.dprs.length).length;
+    L.push('', '════════════════════════════════════════', `${t.name.toUpperCase()} TEAM  ·  ${t.people.length === 1 ? "1 person" : t.people.length + " people"} · ${pr} present · ${dp} DPRs`, '════════════════════════════════════════');
+    for (const p of t.people) {
+      L.push('', `▸ ${p.u.name}`);
+      const a = p.a;
+      L.push(`  Attendance: ${p.status}${a?.in ? ` · in ${hhmm(a.in)}${a.late ? (a.lateOk ? ' (late, permitted)' : ` (late by ${a.late} min)`) : ''}${a.out ? ` · out ${hhmm(a.out)}${a.early ? (a.earlyOk ? ' (early, permitted)' : ` (left ${a.early} min early)`) : ''}` : ' · still working'}` : ''}`);
+      if (p.c) {
+        const x = p.c.totals;
+        L.push(`  Calls: ${x.calls} (${x.callsOut} made, ${x.callsIn} received) · connected ${x.connected} · not picked ${x.notPicked} · talk time ${mins(x.talkSec)}`);
+        L.push(`  Missed: ${x.missed} (${x.missedNotCalledBack} not called back) · leads approached ${x.leadsApproached}`);
+        L.push(`  Potential leads: ${p.c.potential.length}${p.c.potentialFollowUps.length ? ` · follow-ups ${p.c.potentialFollowUps.length}` : ''}`);
+        for (const q of p.c.potential.slice(0, 20)) L.push(`    • ${q.name || 'No name'} – ${q.phone}${q.status ? ' – ' + q.status : ''}${q.feedback ? ': ' + String(q.feedback).slice(0, 120) : ''}`);
+        if (p.c.potential.length > 20) L.push(`    … and ${p.c.potential.length - 20} more`);
+      }
+      if (p.dprs.length) {
+        L.push('  Work done (DPR):');
+        for (const d of p.dprs) {
+          for (const x of String(d.summary || '').split('\n').map((x) => x.trim()).filter(Boolean)) L.push('    • ' + x);
+          for (const i of d.items || []) L.push(`    • ${projName(d, i) ? projName(d, i) + ': ' : ''}${i.text}`);
+        }
+      } else if (p.status === 'Present') L.push('  DPR: not sent');
+      if (p.done.length) L.push(`  Tasks completed: ${p.done.map((x) => x.title).join('; ')}`);
+      if (p.overdue.length) L.push(`  Overdue: ${p.overdue.map((x) => x.title).join('; ')}`);
     }
   }
-  L.push('', `Open the dashboard: ${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`);
-  return { date, to: rules.DPR_TO, cc: rules.DPR_CC, subject: `Sales end of day report – ${date} – ${sum('calls')} calls, ${sum('potential')} potential leads`, text: L.join('\n'), people: rows.length, sentAt: db.notices?.[`${date}|eod`] || null };
+  L.push('', line, `Open the dashboard: ${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`);
+  return { date, from: EOD_FROM, to: rules.DPR_TO, cc: rules.DPR_CC, subject: `Govianu end of day report – ${longD} – ${cnt((p) => p.status === 'Present')} present, ${cnt((p) => p.dprs.length)} DPRs${sales.length ? `, ${st('calls')} sales calls` : ''}`, text: L.join('\n'), people: everyone.length, sentAt: db.notices?.[`${date}|eod`] || null };
 }
 async function sendEod(date = today()) {
   const r = eodReport(date);
-  await mailer(r.to, r.subject, r.text, { cc: r.cc, fromName: 'Govianu dashboard' });
+  // from info@: through its connected Gmail when someone connected it, else the dashboard's mailbox sending as info@
+  const g = db.users.find((u) => u.gmail?.rt && String(u.gmail.email).toLowerCase() === EOD_FROM.toLowerCase());
+  if (g) await deliver(r.to, r.subject, r.text, { cc: r.cc, asUser: g.id, fromName: 'Govianu' });
+  else {
+    try { await mailer(r.to, r.subject, r.text, { cc: r.cc, fromName: 'Govianu', fromAddress: EOD_FROM }); }
+    catch (e) { console.error('[crm eod] sending as', EOD_FROM, 'failed:', e.message, '– sending from the dashboard mailbox, replies to', EOD_FROM); await mailer(r.to, r.subject, r.text, { cc: r.cc, fromName: 'Govianu', replyTo: EOD_FROM }); }
+  }
   db.notices ||= {}; db.notices[`${date}|eod`] = now(); save();
   return { ...r, sentAt: db.notices[`${date}|eod`] };
 }
@@ -1568,7 +1592,7 @@ function startEod() {
   eodTimer = setInterval(() => {
     const d = today(), m = require('./crm-rules').minOf(now());
     if (m < EOD_AT || db.notices?.[`${d}|eod`]) return;
-    const anyone = db.users.some((u) => u.active !== false && isSales(u) && (db.attendance || []).some((a) => a.uid === u.id && a.date === d)) || db.dprs.some((x) => x.date === d);
+    const anyone = db.attendance.some((a) => a.date === d && a.in) || db.dprs.some((x) => x.date === d);
     if (!anyone) return;
     db.notices ||= {}; db.notices[`${d}|eod`] = now(); save(); // once, even if the send fails
     sendEod(d).catch((e) => console.error('[crm eod]', e.message));

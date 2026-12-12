@@ -38,12 +38,13 @@ async function sendMail(to, subject, text, opts) {
   if (!(s.host && s.user && s.pass)) {
     const dir = path.join(DATA_DIR, 'outbox');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${Date.now()}-${String(to).replace(/[^\w.@-]/g, '_')}.txt`), `To: ${to}\n${o.cc ? 'Cc: ' + o.cc + '\n' : ''}${o.replyTo ? 'Reply-To: ' + o.replyTo + '\n' : ''}Subject: ${subject}\n\n${text}`);
+    fs.writeFileSync(path.join(dir, `${Date.now()}-${String(to).replace(/[^\w.@-]/g, '_')}.txt`), `${o.fromAddress ? 'From: ' + o.fromAddress + '\n' : ''}To: ${to}\n${o.cc ? 'Cc: ' + o.cc + '\n' : ''}${o.replyTo ? 'Reply-To: ' + o.replyTo + '\n' : ''}Subject: ${subject}\n\n${text}`);
     return;
   }
   transports[s.key] ||= nodemailer.createTransport({ host: s.host, port: s.port, secure: s.port === 465, auth: { user: s.user, pass: s.pass } });
   const addr = (String(s.from).match(/<([^>]+)>/) || [null, s.from])[1];
-  const from = o.fromName ? { name: String(o.fromName).replace(/["<>]/g, ''), address: addr } : s.from;
+  // fromAddress: another address of the same mailbox (an alias such as info@) – the mailbox must allow sending as it
+  const from = o.fromName || o.fromAddress ? { name: String(o.fromName || '').replace(/["<>]/g, ''), address: o.fromAddress || addr } : s.from;
   await transports[s.key].sendMail({ from, to, cc: o.cc, replyTo: o.replyTo, subject, text });
 }
 
