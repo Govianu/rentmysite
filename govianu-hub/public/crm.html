@@ -1000,7 +1000,13 @@ function czLine(el){
     if (!s.api && !s.webhook) { el.innerHTML = "Mobile calls (Callyzer): not connected – add CALLYZER_API_TOKEN to the hub .env."; return; }
     el.innerHTML = "Mobile calls (Callyzer): " + (s.error ? '<span style="color:var(--bad)">' + esc(s.error) + "</span>" : s.lastOk || s.lastWebhook ? "synced " + agoShort(Math.max(s.lastOk || 0, s.lastWebhook || 0)) : "waiting for the first sync") + " · " + plural(s.calls, "call") + " stored" +
       (s.api ? ' · <button class="linkbtn" id="czs">Sync now</button>' : "") +
-      (s.unmatched.length ? '<br><span style="color:var(--warn)">Not linked to anyone yet: ' + s.unmatched.map(function(u){ return esc(u.name || "?") + " (" + esc(showPhone(u.phone)) + ")"; }).join(", ") + " – add that number to the person under Employees → Edit (as the mobile number, or under “Other numbers” if they have two).</span>" : "");
+      (s.unmatched.length ? '<div style="margin-top:.4rem"><span style="color:var(--warn)">Not linked to anyone yet – pick who each phone belongs to (someone with two phones: pick the same person for both):</span>' + s.unmatched.map(function(u){
+        return '<div class="row" style="gap:.5rem;align-items:center;margin:.25rem 0"><span>' + esc(u.name || "?") + " (" + esc(showPhone(u.phone)) + ')</span><select data-czlink="' + esc(u.phone) + '" aria-label="Link ' + esc(u.name || u.phone) + ' to"><option value="">Link to…</option>' + (s.people || []).map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") + "</select></div>"; }).join("") + "</div>" : "");
+    el.querySelectorAll("[data-czlink]").forEach(function(sel){ sel.onchange = function(){
+      if (!sel.value) return; var who = sel.options[sel.selectedIndex].text;
+      if (!confirm("Link " + showPhone(sel.dataset.czlink) + " to " + who + "? All its calls will show under " + who + ".")) { sel.value = ""; return; }
+      api("/callyzer/link", {method: "POST", body: {phone: sel.dataset.czlink, uid: sel.value}}).then(function(r){ toast(r.phone + " linked to " + r.name); salesCalls(); }).catch(fail);
+    }; });
     var b = document.getElementById("czs"); if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Syncing…"; api("/callyzer/sync", {method: "POST"}).then(function(r){ toast(r.ok ? plural(r.added, "new call") + " from Callyzer" : r.error); salesCalls(); }).catch(fail); };
   }).catch(function(){ el.innerHTML = ""; });
 }
