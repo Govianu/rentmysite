@@ -1531,7 +1531,7 @@ async function eodReport(date = today()) {
   const summaryOf = (name) => {
     const t = withDprs.find((x) => x.team === name);
     if (!t) return '';
-    if (ai?.[name]) return ai[name];
+    if (ai?.teams?.[name]) return ai.teams[name];
     return t.dprs.slice(0, 3).map((x) => x.text.split(/\n|; /)[0].slice(0, 160)).join('\n');
   };
   const everyone = all.flatMap((t) => t.people), cnt = (f) => everyone.filter(f).length;
@@ -1541,20 +1541,29 @@ async function eodReport(date = today()) {
   const longD = new Date(date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
   const L = [];
   L.push('GOVIANU – END OF DAY REPORT', longD, '');
-  L.push(`Office: ${everyone.length} people · ${cnt((p) => p.present)} present · ${cnt((p) => p.leave)} on leave`);
-  if (sales.length) L.push(`Sales calls: ${st('calls')} (${st('connected')} connected, talk time ${mins(st('talkSec'))}) · missed ${missedIds.size}, ${openIds.size} not called back · potential leads ${st('potential')}`);
+  // messages sent, as each Sales person wrote it in their DPR ("sent 25 WhatsApp messages", "msgs: 30")
+  const msgsOf = (p) => {
+    if (!p.dprs.length) return null;
+    const v = ai?.messages?.[p.u.name];
+    if (typeof v === 'number') return v;
+    let n = 0, found = false;
+    const text = p.dprs.map(dprText).join(' ');
+    for (const m of text.matchAll(/(\d+)\s*(?:whats\s?app|wa|sms|text)?\s*(?:messages?|msgs?|texts?|whatsapps?)\b|(?:messages?|msgs?|whatsapps?)\s*(?:sent|done)?\s*[:=-]?\s*(\d+)/gi)) { n += +(m[1] || m[2]); found = true; }
+    return found ? n : 0;
+  };
+  for (const p of sales) p.msgs = msgsOf(p);
+  if (sales.length) L.push(`Sales today: ${st("calls")} call${st("calls") === 1 ? "" : "s"} (${st('connected')} connected, talk time ${mins(st('talkSec'))}) · ${sales.reduce((n, p) => n + (p.msgs || 0), 0)} messages sent · missed ${missedIds.size}, ${openIds.size} not called back · potential leads ${st('potential')}`);
   for (const t of all) {
-    const pr = t.people.filter((p) => p.present).length;
-    L.push('', `■ ${t.name.toUpperCase()}  (${t.people.length === 1 ? '1 person' : t.people.length + ' people'}, ${pr} present)`);
+    L.push('', `■ ${t.name.toUpperCase()}`);
     const sum = summaryOf(t.name);
     if (sum) for (const x of sum.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 3)) L.push('  ' + x.replace(/^[-•*]\s*/, ''));
     else L.push('  No DPRs today.');
     const sp = t.people.filter((p) => p.c);
     if (sp.length) {
-      L.push('', '  Calls by person:');
+      L.push('', '  Calls and messages by person:');
       for (const p of sp) {
         const x = p.c.totals, pots = p.c.potential.map((q) => q.name || q.phone);
-        L.push(`  • ${p.u.name}: ${x.calls} calls, ${x.connected} connected, talk ${mins(x.talkSec)}${x.missedNotCalledBack ? `, ${x.missedNotCalledBack} missed not called back` : ''} · ${x.potential} potential lead${x.potential === 1 ? '' : 's'}${pots.length ? ' (' + pots.slice(0, 5).join(', ') + (pots.length > 5 ? ' …' : '') + ')' : ''}`);
+        L.push(`  • ${p.u.name}: ${x.calls} call${x.calls === 1 ? "" : "s"}, ${x.connected} connected, talk ${mins(x.talkSec)}, ${p.msgs == null ? 'no DPR' : p.msgs + ' messages'}${x.missedNotCalledBack ? `, ${x.missedNotCalledBack} missed not called back` : ''} · ${x.potential} potential lead${x.potential === 1 ? '' : 's'}${pots.length ? ' (' + pots.slice(0, 5).join(', ') + (pots.length > 5 ? ' …' : '') + ')' : ''}`);
       }
     }
   }

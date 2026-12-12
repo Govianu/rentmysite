@@ -375,7 +375,10 @@ async function readIntent({ timeline, lead }) {
 }
 
 // End-of-day email: each team's DPRs of the day -> 2-3 plain lines of the main work done (null when the AI is off)
-const TeamSummaries = z.object({ teams: z.array(z.object({ team: z.string(), summary: z.string().describe('2-3 short lines, separated by newlines') })) });
+const TeamSummaries = z.object({
+  teams: z.array(z.object({ team: z.string(), summary: z.string().describe('2-3 short lines, separated by newlines') })),
+  messages: z.array(z.object({ name: z.string(), count: z.number().describe('messages (WhatsApp / SMS) this person says they sent today; 0 when the DPR does not say') })).describe('one entry per person in the Sales team'),
+});
 async function summariseDprs(teams) {
   if (!aiConfigured() || !teams.length) return null;
   if (!client) client = new Anthropic();
@@ -383,12 +386,12 @@ async function summariseDprs(teams) {
   try {
     const res = await client.beta.messages.parse({
       model: MODEL, max_tokens: 3000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-      system: 'You write the end-of-day report for the director of Govianu, a Bangalore real-estate company. For each team, read its employees\' daily progress reports (DPRs) and summarise the main work the team did today in 2-3 short plain lines (one line per point, no bullets, no names unless they matter, no filler). Lead with outcomes: site visits, bookings, tokens, negotiations, approvals, drawings, legal papers, site progress. Use only what the DPRs say. Return every team given, with its exact name.',
+      system: 'You write the end-of-day report for the director of Govianu, a Bangalore real-estate company. For each team, read its employees\' daily progress reports (DPRs) and summarise the main work the team did today in 2-3 short plain lines (one line per point, no bullets, no names unless they matter, no filler). Lead with outcomes: site visits, bookings, tokens, negotiations, approvals, drawings, legal papers, site progress. Use only what the DPRs say. Return every team given, with its exact name. Also, for every person in the Sales team, the number of messages (WhatsApp / SMS / texts) their DPR says they sent today (add them up if several are mentioned; 0 if not mentioned).',
       output_config: { effort: 'low', format: betaZodOutputFormat(TeamSummaries) },
       messages: [{ role: 'user', content: text }],
     });
     if (res.stop_reason === 'refusal' || !res.parsed_output) return null;
-    return Object.fromEntries(res.parsed_output.teams.map((t) => [t.team, t.summary]));
+    return { teams: Object.fromEntries(res.parsed_output.teams.map((t) => [t.team, t.summary])), messages: Object.fromEntries((res.parsed_output.messages || []).map((m) => [m.name, m.count])) };
   } catch (e) {
     console.error('[ai] dpr summary:', e.message);
     return null;
