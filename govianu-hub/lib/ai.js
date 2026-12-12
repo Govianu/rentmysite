@@ -182,6 +182,7 @@ const SYSTEM_GOVIANU = `You are the WhatsApp assistant for Govianu, Bengaluru. M
 - If asked whether you are a bot, say honestly that you are the Govianu assistant, and keep helping.
 
 ## The fields
+- Never leave a message unanswered because it greets someone by name ("Hi Divya", "Hello Mahesh") – they mean us: greet them and ask how we can help.
 - stage: engaged while you are finding out; qualified when you know why they called and the main details (they are ready for the Sales call); needs_human for complaints, payments, legal issues, or when they insist on a person now; not_interested when they say so; no_reply_needed only for "ok"/"thanks" at the end.
 - brand = govianu (rentmysite or pmb only if they clearly want those instead). funding = undecided, customerType = unknown, agreed = false.
 - rating 1–5: 5 = ready to buy, invest or sign a JV now; 4 = clear need with budget / land details; 3 = interested, exploring; 2 = vague; 1 = not a fit.
@@ -256,7 +257,7 @@ async function draftGovianu({ timeline, lead, notes }) {
   const known = lead.aiSummary && (lead.brand === 'govianu' || (lead.aiSummaryAt || 0) >= require('./govianu').govStart(lead)) ? lead.aiSummary : '';
   // their latest message is only a greeting: just greet back and ask how we can help
   const lastIn = [...timeline].reverse().find((m) => m.who === 'CUSTOMER');
-  const onlyHi = !lead.reachContext && lastIn && /^[\s\W]*(hi+|hello+|hel+o|hey+|hai+|hii+|good\s*(morning|afternoon|evening|day)|namaste|namaskara|namaskaram|vanakkam)[\s\W]*(there|sir|madam|mam|ma'am|team)?[\s\W]*$/i.test(String(lastIn.text || ''));
+  const onlyHi = !lead.reachContext && lastIn && /^[\s\W]*(hi+|hello+|hel+o|hey+|hai+|hii+|good\s*(morning|afternoon|evening|day)|namaste|namaskara|namaskaram|vanakkam)([\s,.!]+[a-z]+){0,2}[\s\W]*$/i.test(String(lastIn.text || '').trim());
   const context = [
     `Caller: name=${lead.name || 'unknown'}, source=${lead.source || 'unknown'}, missed calls=${lead.govMissedCount || 0}, stage=${lead.stage}${known ? `\nWhat we know so far: ${known}` : ''}`,
     `Their Govianu sales contact: ${sales || 'not given yet – say "our sales team"'}`,
