@@ -1378,7 +1378,7 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.staffChat && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.staffChat && !staffPhones().has(l.phone) && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr, desk: !req.mgr && onDesk(req.u) };
   if (req.mgr) {
@@ -2389,4 +2389,6 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+// every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
+const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
+module.exports = { staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };

@@ -9,9 +9,13 @@ const MIN = 60_000;
 const HUMAN = (by) => by && !['ai', 'campaign', 'api', 'myop-campaign', 'unknown', 'system'].includes(by);
 const fmtPhone = (p) => (p ? `+${p}` : '');
 
+// staff phones: the Hub team list, and every number of everyone in the employee dashboard (their test calls are not customers)
 function employeePhones() {
-  return new Set(db.employees.map((e) => normPhone(e.phone)).filter(Boolean));
+  const out = new Set(db.employees.map((e) => normPhone(e.phone)).filter(Boolean));
+  try { for (const p of require('./crm').staffPhones()) out.add(p); } catch { /* employee dashboard not loaded */ }
+  return out;
 }
+const isStaffPhone = (phone) => Boolean(phone && employeePhones().has(normPhone(phone) || phone));
 // Shared logins (e.g. support@) never get leads assigned and don't receive customer alerts.
 const SHARED = (process.env.TEAM_EXCLUDE_EMAILS ?? 'support@govianu.com').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
 const isShared = (e) => !e || SHARED.includes(String(e.email).toLowerCase());
@@ -1181,4 +1185,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
