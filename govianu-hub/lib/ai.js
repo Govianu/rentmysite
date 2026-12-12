@@ -201,7 +201,7 @@ function aiConfigured() {
 let lastError = '';
 async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
   if (!client) client = new Anthropic();
-  if (lead?.brand === 'govianu') return draftGovianu({ timeline, lead, notes });
+  if (lead?.brand === 'govianu' || lead?.govActive) return draftGovianu({ timeline, lead, notes });
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const context = [
     lead
@@ -259,7 +259,9 @@ async function draftGovianu({ timeline, lead, notes }) {
 ${lead.reachContext}
 Pick up from what they asked about then: if they are still looking, find out what they need now (project / area, BHK, budget, timeline, site visit). If what they wanted then no longer fits, find out what would. Project codes: GGOVI = Govianu Nakshatra, GAG = Govianu Ace Grand (Yeshwanthpur), GJA = Govianu Jodidhar Atlantis (Sahakaranagar), GGL = Govianu Gurikar Luxuria (Mysuru), GRAJ = Rajajinagar, GCHIK = Chikkamagaluru, GYEL = Yelahanka, GGOK = Govianu Gokulam; never say a code to them.` : '',
     away ? `Internal (never mention it): ${sales || 'the Sales team'} is not in today. You carry this chat today, even if a team member wrote earlier: read the whole conversation, carry on from where it stopped (do not start over or repeat questions already answered), work out which project / area or need they mean (ask if it is not clear) and collect the remaining details. NEVER say anyone is on leave, off, away or unavailable, and do not give a day or time for the call – if they ask, say our sales team will call them back shortly.` : '',
-    !lead.reachContext && (lead.govMissedAt || lead.govEver || lead.brand === 'govianu') && !timeline.some((m) => m.who !== 'CUSTOMER' && m.who !== 'CALL') ? `This is our first WhatsApp message to them: start with "Hi${lead.name ? ' ' + String(lead.name).split(/\s+/)[0] : ''}, thank you for calling Govianu on 8088 330 330." and then continue.` : '',
+    !lead.reachContext && !timeline.some((m) => m.who !== 'CUSTOMER' && m.who !== 'CALL') ? (timeline.some((m) => m.who === 'CALL')
+      ? `This is our first WhatsApp message to them: start with "Hi${lead.name ? ' ' + String(lead.name).split(/\s+/)[0] : ''}, thank you for calling Govianu on 8088 330 330." and then continue.`
+      : `They wrote to us first and this is our first reply. If they only greeted us (hi / hello) or it is not clear what they want, reply only: "Hi${lead.name ? ' ' + String(lead.name).split(/\s+/)[0] : ''}, welcome to Govianu! How can we help you today?" – do not guess what they want or pitch anything. If they already asked something, answer it.`) : '',
     notes.length ? `Team notes (internal – never quote them):\n${notes.map((n) => `- ${fmt(n.at)} ${n.by}: ${n.text}`).join('\n')}` : '',
     db.settings.ai.extraInstructions ? `Extra instructions from the team: ${db.settings.ai.extraInstructions}` : '',
     `Current time (India): ${fmt(Date.now())}`,
