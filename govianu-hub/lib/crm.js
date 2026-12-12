@@ -1574,7 +1574,7 @@ async function eodReport(date = today()) {
 // Outlook. The password is kept encrypted; the account is checked before it is saved.
 const SMTP_HOSTS = { zoho_in: 'smtp.zoho.in', zoho: 'smtp.zoho.com', gmail: 'smtp.gmail.com', outlook: 'smtp.office365.com' };
 let smtpSend = async (cfg, mail, verifyOnly) => {
-  const t = require('nodemailer').createTransport({ host: cfg.host, port: cfg.port, secure: cfg.port === 465, auth: { user: cfg.user, pass: cfg.pass } });
+  const t = require('nodemailer').createTransport({ host: cfg.host, port: cfg.port, secure: cfg.port === 465, requireTLS: cfg.port !== 465, auth: { user: cfg.user, pass: cfg.pass }, connectionTimeout: 15_000, greetingTimeout: 15_000 });
   if (verifyOnly) return t.verify();
   return t.sendMail(mail);
 };
@@ -1588,8 +1588,17 @@ router.post('/api/reportmail', admin, h(async (req) => {
   if (!pass) throw err(400, 'Enter the password (or app password)');
   const host = SMTP_HOSTS[req.body.provider] || String(req.body.host || '').trim();
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) throw err(400, 'Choose the email provider');
-  const port = Number(req.body.port) || 465;
-  try { await smtpSend({ host, port, user: email, pass }, null, true); } catch (e) {
+  // port 465 (SSL) first, then 587 (STARTTLS): many servers' hosts block one of them
+  const first = Number(req.body.port) || 465, ports = [first, ...[465, 587].filter((p) => p !== first)];
+  let port = null, e = null;
+  for (const p of ports) {
+    try { await smtpSend({ host, port: p, user: email, pass }, null, true); port = p; break; } catch (x) {
+      e = x;
+      if (!/ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|timeout|Greeting never received/i.test(x.code + ' ' + x.message)) break; // a login error: no point trying another port
+    }
+  }
+  if (!port) {
+    if (/ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|timeout|Greeting never received/i.test(e.code + ' ' + e.message)) throw err(400, `The server could not reach ${host} on port 465 or 587 – the server's hosting provider is blocking outgoing email ports. Ask them to open port 587 (or 465) for outgoing mail. (${e.message})`);
     throw err(400, /auth|535|credential|password|login/i.test(e.message) ? 'The email or password was not accepted. For Zoho with two-step login, use an app password (Zoho → My Account → Security → App passwords). Also check the provider (Zoho India accounts use smtp.zoho.in).' : 'Could not connect to the mail server: ' + e.message);
   }
   db.settings.reportMail = { email, host, port, user: email, pass: gmail.enc(pass), at: now(), by: req.u.name };
