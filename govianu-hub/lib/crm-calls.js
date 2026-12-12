@@ -26,8 +26,10 @@ function partIn(c, me) {
   const { normPhone, db } = hub();
   // A missed call on the Govianu number (8088) belongs to the Sales person it was given to, not to everyone whose
   // phone it rang on. Whoever answers a Govianu call still gets it as theirs (below).
+  const lead = db.leads[c.phone];
+  const skipMiss = Boolean(lead?.spam || lead?.govRemoved); // spam / test numbers removed on the dashboard: never a missed call
   const govMiss = c.lineBrand === 'govianu' && c.direction !== 'outgoing' && c.status !== 'bridged';
-  if (govMiss) return db.leads[c.phone]?.salesId === me.uid ? 'missed' : null;
+  if (govMiss) return !skipMiss && lead?.salesId === me.uid ? 'missed' : null;
   const legs = (c.legs || []).filter((l) => l.type === 'agent');
   const mine = (l) => (l.agent?.contact && me.phones.has(normPhone(l.agent.contact))) || (l.phone && me.phones.has(normPhone(l.phone)));
   if (me.ids.has(c.employeeId) || legs.some((l) => mine(l) && l.result === 'answered')) return 'talked';
@@ -35,6 +37,7 @@ function partIn(c, me) {
   // The line rings on several phones at once: if anyone picked it up, it is not a missed call for the others
   const answered = c.status === 'bridged' || legs.some((l) => l.result === 'answered');
   if (answered) return null;
+  if (skipMiss) return null;
   if ((c.missedByIds || []).some((id) => me.ids.has(id)) || legs.some((l) => mine(l) && l.result !== 'answered')) return 'missed';
   return null;
 }

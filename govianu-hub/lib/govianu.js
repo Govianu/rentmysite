@@ -294,7 +294,7 @@ const needsCallback = (lead) => Boolean(everGov(lead) && !lead.spam && !lead.gov
 const teamPhones = () => [...new Set(String(process.env.GOVIANU_TEAM_NOTIFY || '').split(/[,;\n]+/).map((p) => normPhone(p)).filter(Boolean))];
 const fmtWhen = (ms) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 async function teamNotify(lead, text, skip = []) {
-  if (alertList().length || removed(lead)) return; // an alert list is set: only they are told
+  if (alertList().length || removed(lead) || lead?.spam) return; // an alert list is set: only they are told
   const engine = require('./engine');
   const not = new Set(skip.map((u) => normPhone(u?.phone)).filter(Boolean));
   for (const p of teamPhones()) if (!not.has(p)) await engine.alertEmployee({ id: 'team:' + p, name: 'Govianu team', phone: p, email: '' }, text, lead.phone).catch((e) => console.error('[govianu] team update', e.message));

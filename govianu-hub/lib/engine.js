@@ -86,7 +86,9 @@ const nurture = () => setTimeout(() => require('./site').askReadiness({ send: tr
 const aiStopped = (lead) => Boolean(lead.aiPaused && !gov.aiCovers(lead));
 const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !aiStopped(lead));
 // re-approached leads nobody has been given yet: no alerts (they come once the assistant finds them interested)
-const shouldAlert = (lead) => !reach().quiet(lead) && (isHot(lead) || !aiHandles(lead));
+// marked as spam or removed from the Sales list on the dashboard (test numbers): never a missed call, alert or reminder
+const ignored = (lead) => Boolean(lead?.spam || lead?.govRemoved);
+const shouldAlert = (lead) => !ignored(lead) && !reach().quiet(lead) && (isHot(lead) || !aiHandles(lead));
 const reach = () => require('./govreach');
 async function alertLeadTeam(lead, text) {
   if (reach().quiet(lead)) return;
@@ -257,6 +259,13 @@ async function handleWhatsApp(ev) {
       else console.log(`[whatsapp] received on number id ${p.phone_number_id || ev.system_identifier || '?'} (not a Govianu / PMB number in the settings) from …${String(phone).slice(-4)}`);
       if (isStaff && !staffChat) return; // staff replying to an alert on the main number
       const text = textOf(p.data);
+      if (ignored(db.leads[phone])) { // spam / removed: the message is kept, nothing else happens
+        const l = db.leads[phone];
+        db.messages.push({ id: uid(), myopId: p.id, phone, brand: l.brand, dir: 'in', by: 'customer', text, at: Date.parse(p.created || ev.timestamp) || now(), status: 'received' });
+        console.log(`[whatsapp] …${String(phone).slice(-4)} is marked as spam / removed: no alerts, no reply`);
+        resolvePending(phone, null, 'marked as spam');
+        return save();
+      }
       // someone we approached first answers STOP / not interested: no more messages, no AI reply
       if ((require('./outreach').isOutreach(db.leads[phone]) || reach().isReach(db.leads[phone])) && require('./outreach').OPT_OUT.test(String(text))) {
         const l = db.leads[phone];
@@ -511,7 +520,7 @@ async function finalizeCall(c) {
     if (emp) humanTookOver(lead, emp.id);
     resolvePending(lead.phone, emp?.id, out ? 'call' : 'answered call');
   } else if (!out) {
-    if (lead.spam || lead.govRemoved) return; // marked as spam / removed on the dashboard: kept in the call log, no WhatsApp, no alerts
+    if (ignored(lead)) { resolvePending(lead.phone, null, 'marked as spam'); return; } // marked as spam / removed on the dashboard: kept in the call log, no WhatsApp, no alerts
     openPending(lead, 'missed_call', `Missed call (${c.status})`, c.startedAt || now());
     if (gov.isGov(lead)) {
       lead.govMissedAt = c.startedAt || now(); lead.govMissedCount = (lead.govMissedCount || 0) + 1;
@@ -930,7 +939,8 @@ function aiSweep() {
 async function reminderTick() {
   const r = db.settings.reminders;
   if (!r.enabled) return;
-  const open = Object.values(db.pending).filter((p) => p.status === 'open' && shouldAlert(db.leads[p.phone]) && !db.leads[p.phone]?.spam && !gov.needsCallback(db.leads[p.phone]));
+  for (const p of Object.values(db.pending)) if (p.status === 'open' && ignored(db.leads[p.phone])) resolvePending(p.phone, null, 'marked as spam'); // spam / test numbers: nothing left waiting
+  const open = Object.values(db.pending).filter((p) => p.status === 'open' && shouldAlert(db.leads[p.phone]) && !ignored(db.leads[p.phone]) && !gov.needsCallback(db.leads[p.phone]));
   const overdue = open.filter((p) => now() - p.firstAt >= r.firstAfterMin * MIN);
   if (!overdue.length) return;
 
@@ -1185,4 +1195,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
