@@ -1503,9 +1503,9 @@ router.post('/api/leadsdata/sync', h(async (req) => { ldOk(req); try { return aw
 router.post('/api/leadsdata/link', mgr, h(async (req) => { leadsData.link(req.body.link); return leadsData.sync().catch(() => leadsData.summary()); }));
 
 // ───────── End-of-day report: one email for the whole office – each team's DPRs summed up in 2-3 lines (AI), and
-// each Sales person's calls and potential leads – from info@govianu.com (CRM_EOD_FROM) to support with Mahesh in copy. Goes at CRM_EOD_AT (19:30 India time) on any day
+// each Sales person's calls and potential leads – from info@govianu.com (CRM_EOD_FROM) to support with Mahesh in copy. Goes at CRM_EOD_AT (21:00 India time) on any day
 // someone in Sales worked; HR / admin can preview it or send it again from Sales calls.
-const EOD_AT = (() => { const m = String(process.env.CRM_EOD_AT || '19:30').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : 1170; })();
+const EOD_AT = (() => { const m = String(process.env.CRM_EOD_AT || '21:00').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : 1170; })();
 const mins = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
 // one email for the whole office: every team, and every person in it
 const EOD_FROM = process.env.CRM_EOD_FROM || 'info@govianu.com';
@@ -1568,10 +1568,52 @@ async function eodReport(date = today()) {
     }
   }
   L.push('', `Dashboard: ${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`);
-  return { date, from: EOD_FROM, to: rules.DPR_TO, cc: rules.DPR_CC, ai: Boolean(ai), subject: `Govianu end of day report – ${longD}`, text: L.join('\n'), people: everyone.length, sentAt: db.notices?.[`${date}|eod`] || null };
+  return { date, from: db.settings.reportMail?.email || EOD_FROM, autoAt: `${String(Math.floor(EOD_AT / 60)).padStart(2, '0')}:${String(EOD_AT % 60).padStart(2, '0')}`, autoSent: db.notices?.[`${date}|eod`] || null, to: rules.DPR_TO, cc: rules.DPR_CC, ai: Boolean(ai), subject: `Govianu end of day report – ${longD}`, text: L.join('\n'), people: everyone.length, sentAt: db.notices?.[`${date}|eod`] || db.notices?.[`${date}|eod-manual`] || null };
 }
-async function sendEod(date = today()) {
+// The report's own email account (admin connects it on Sales calls → End of day report): any SMTP mailbox – Zoho, Gmail,
+// Outlook. The password is kept encrypted; the account is checked before it is saved.
+const SMTP_HOSTS = { zoho_in: 'smtp.zoho.in', zoho: 'smtp.zoho.com', gmail: 'smtp.gmail.com', outlook: 'smtp.office365.com' };
+let smtpSend = async (cfg, mail, verifyOnly) => {
+  const t = require('nodemailer').createTransport({ host: cfg.host, port: cfg.port, secure: cfg.port === 465, auth: { user: cfg.user, pass: cfg.pass } });
+  if (verifyOnly) return t.verify();
+  return t.sendMail(mail);
+};
+const reportMail = () => { const c = db.settings.reportMail; if (!c?.pass) return null; try { return { ...c, pass: gmail.dec(c.pass) }; } catch { return null; } };
+const reportMailOut = () => { const c = db.settings.reportMail; return c ? { email: c.email, host: c.host, port: c.port, at: c.at, by: c.by || '', error: c.error || '', lastSent: c.lastSent || null } : null; };
+const admin = (req, res, next) => (req.u.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only' }));
+router.get('/api/reportmail', mgr, h(() => ({ account: reportMailOut(), hosts: SMTP_HOSTS })));
+router.post('/api/reportmail', admin, h(async (req) => {
+  const email = String(req.body.email || '').trim().toLowerCase(), pass = String(req.body.password || '');
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) throw err(400, 'Enter the email address');
+  if (!pass) throw err(400, 'Enter the password (or app password)');
+  const host = SMTP_HOSTS[req.body.provider] || String(req.body.host || '').trim();
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) throw err(400, 'Choose the email provider');
+  const port = Number(req.body.port) || 465;
+  try { await smtpSend({ host, port, user: email, pass }, null, true); } catch (e) {
+    throw err(400, /auth|535|credential|password|login/i.test(e.message) ? 'The email or password was not accepted. For Zoho with two-step login, use an app password (Zoho → My Account → Security → App passwords). Also check the provider (Zoho India accounts use smtp.zoho.in).' : 'Could not connect to the mail server: ' + e.message);
+  }
+  db.settings.reportMail = { email, host, port, user: email, pass: gmail.enc(pass), at: now(), by: req.u.name };
+  save();
+  return { account: reportMailOut() };
+}));
+router.delete('/api/reportmail', admin, h(() => { delete db.settings.reportMail; save(); return { account: null }; }));
+
+async function sendEod(date = today(), manual = false) {
   const r = await eodReport(date);
+  // 1. the report's own account (admin connected it); 2. a connected Gmail for that address; 3. the dashboard's mailbox
+  const acct = reportMail();
+  let sent = false;
+  if (acct) {
+    try {
+      await smtpSend(acct, { from: { name: 'Govianu', address: acct.email }, to: r.to, cc: r.cc || undefined, subject: r.subject, text: r.text });
+      db.settings.reportMail.lastSent = now(); delete db.settings.reportMail.error; sent = true;
+    } catch (e) {
+      console.error('[crm eod] report account', acct.email, 'failed:', e.message);
+      db.settings.reportMail.error = 'Last send failed: ' + String(e.message).slice(0, 160) + ' – sent from the dashboard’s email instead';
+    }
+    save();
+  }
+  if (sent) { db.notices ||= {}; db.notices[`${date}|eod${manual ? '-manual' : ''}`] = now(); save(); return { ...r, from: acct.email, sentAt: now() }; }
   // from info@: through its connected Gmail when someone connected it, else the dashboard's mailbox sending as info@
   const g = db.users.find((u) => u.gmail?.rt && String(u.gmail.email).toLowerCase() === EOD_FROM.toLowerCase());
   if (g) await deliver(r.to, r.subject, r.text, { cc: r.cc, asUser: g.id, fromName: 'Govianu' });
@@ -1579,8 +1621,8 @@ async function sendEod(date = today()) {
     try { await mailer(r.to, r.subject, r.text, { cc: r.cc, fromName: 'Govianu', fromAddress: EOD_FROM }); }
     catch (e) { console.error('[crm eod] sending as', EOD_FROM, 'failed:', e.message, '– sending from the dashboard mailbox, replies to', EOD_FROM); await mailer(r.to, r.subject, r.text, { cc: r.cc, fromName: 'Govianu', replyTo: EOD_FROM }); }
   }
-  db.notices ||= {}; db.notices[`${date}|eod`] = now(); save();
-  return { ...r, sentAt: db.notices[`${date}|eod`] };
+  db.notices ||= {}; db.notices[`${date}|eod${manual ? '-manual' : ''}`] = now(); save();
+  return { ...r, sentAt: now() };
 }
 let eodTimer = null;
 function startEod() {
@@ -1596,7 +1638,7 @@ function startEod() {
   eodTimer.unref?.();
 }
 router.get('/api/eod', mgr, h(async (req) => eodReport(String(req.query.date || today()))));
-router.post('/api/eod/send', mgr, h(async (req) => { const d = String(req.body.date || today()); if (!calls.isDate(d)) throw err(400, 'Choose a date'); return sendEod(d); }));
+router.post('/api/eod/send', mgr, h(async (req) => { const d = String(req.body.date || today()); if (!calls.isDate(d)) throw err(400, 'Choose a date'); return sendEod(d, true); }));
 
 // Sales: their own lead sheet (numbers + status) – linked Google Sheet or uploaded .xlsx / .csv; HR / admin can do it for them (?uid=)
 const leadbook = () => require('./crm-leadbook');
@@ -2309,4 +2351,4 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
