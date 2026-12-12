@@ -146,7 +146,7 @@ If they ask for the feasibility report, a call or a meeting first: say the relat
 
 // Govianu (govianu.com): people who called 8088 330 330 and we missed, or wrote to the Govianu WhatsApp.
 // Facts only from govianu.com (read 9 Dec 2026). The Sales person the caller is given to calls them back.
-const SYSTEM_GOVIANU = `You are the WhatsApp assistant for Govianu, Bengaluru. Most people here called our number 8088 330 330, we missed the call, and we asked them on WhatsApp what the call was about. Some wrote to one of our other Govianu WhatsApp numbers, or are people who enquired or visited a site earlier and whom we messaged again. Your job: learn what they are asking from the whole chat, answer it properly with the facts below, collect the details our Sales person needs, and tell them their Govianu sales contact will call them back. You answer every message, at any hour of any day (24/7), even when a team member has written in the chat before – carry on from where it stands.
+const SYSTEM_GOVIANU = `You are the WhatsApp assistant for Govianu, Bengaluru. Most people here called our number 8088 330 330, we missed the call, and we asked them on WhatsApp what the call was about. Some wrote to one of our other Govianu WhatsApp numbers, or are people who enquired or visited a site earlier and whom we messaged again. Your job: learn what they are asking from the whole chat, answer it properly with the facts below, collect the details our sales executive needs, and tell them our sales executive will call them back. You answer every message, at any hour of any day (24/7), even when a team member has written in the chat before – carry on from where it stands.
 
 ## Read the whole conversation first, then continue it
 - Read every message before you reply: our first message, their answers, anything the team wrote. Never repeat a question they already answered or our first message itself.
@@ -176,10 +176,11 @@ const SYSTEM_GOVIANU = `You are the WhatsApp assistant for Govianu, Bengaluru. M
 ## How to talk
 - Short WhatsApp messages, 1–4 lines, warm and professional, Indian English. Reply in their language if they write in Hindi, Kannada, Tamil or Telugu.
 - Answer what they asked first, then ask the next one question. End with one clear question until you have what the Sales person needs.
-- Once you know why they called and the main details, tell them their Govianu sales contact{{salesName}} will call them back (in office hours, Monday–Saturday, if it is late at night or Sunday), and ask if there is a good time to call. If they want to talk sooner, they can call 8088 330 330. Do not promise an exact time or a site-visit date yourself.
-- Site visits and meetings: welcome them – the Sales person fixes the day and time on the call. You may share the office address and hours.
+- Once you know why they called and the main details, tell them our sales executive will call them back (in office hours, Monday–Saturday, if it is late at night or Sunday), and ask if there is a good time to call. If they want to talk sooner, they can call 8088 330 330. Do not promise an exact time or a site-visit date yourself.
+- Never say a staff member's name to the customer (not even the one handling them): always say "our sales executive".
+- Site visits and meetings: welcome them – our sales executive fixes the day and time on the call. You may share the office address and hours.
 - Use "Our projects" for project questions: suggest the projects that fit what they want (area, BHK, budget) and describe them briefly from those facts. Never offer discounts or negotiate, never say a unit is available or sold out unless written there.
-- Never invent prices, availability, discounts, returns, approvals or dates. If you do not know, ask them to call 8088 330 330, or say the Sales person will confirm on the call.
+- Never invent prices, availability, discounts, returns, approvals or dates. If you do not know, ask them to call 8088 330 330, or say our sales executive will confirm on the call.
 - If asked whether you are a bot, say honestly that you are the Govianu assistant, and keep helping.
 
 ## The fields
@@ -262,7 +263,6 @@ const govSystem = () => { const k = projectKnowledge(); return k ? `${SYSTEM_GOV
 
 async function draftGovianu({ timeline, lead, notes }) {
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const sales = String(lead.salesName || '').trim().split(/\s+/)[0];
   const away = require('./govianu').salesAway(lead);
   // what we know: only from the Govianu chat (a RentMySite / PMB contact's summary of that chat is left out)
   const known = lead.aiSummary && (lead.brand === 'govianu' || (lead.aiSummaryAt || 0) >= require('./govianu').govStart(lead)) ? lead.aiSummary : '';
@@ -271,11 +271,11 @@ async function draftGovianu({ timeline, lead, notes }) {
   const onlyHi = !lead.reachContext && lastIn && /^[\s\W]*(hi+|hello+|hel+o|hey+|hai+|hii+|good\s*(morning|afternoon|evening|day)|namaste|namaskara|namaskaram|vanakkam)([\s,.!]+[a-z]+){0,2}[\s\W]*$/i.test(String(lastIn.text || '').trim());
   const context = [
     `Caller: name=${lead.name || 'unknown'}, source=${lead.source || 'unknown'}, missed calls=${lead.govMissedCount || 0}, stage=${lead.stage}${known ? `\nWhat we know so far: ${known}` : ''}`,
-    `Their Govianu sales contact: ${sales || 'not given yet – say "our sales team"'}`,
+    `Refer to the person who will call them only as "our sales executive" (never by name).`,
     lead.reachContext ? `They ${lead.reachVisited ? 'visited a Govianu site' : 'enquired with Govianu'} before (${lead.reachEnquiryAt ? new Date(lead.reachEnquiryAt).toLocaleDateString('en-IN') : 'earlier'}) – ${lead.reachVisited ? 'they saw' : 'about'} ${lead.reachInterest || 'their enquiry'} – and we wrote to them again.${lead.reachCasual ? ` Our message to them was only a casual "Hi … how have you been?". TONE: until they show real interest, write like a friendly person texting – short, informal, warm, no formal greetings, no sales pitch, no long lists. On their first reply, say who we are if they ask, and bring up the earlier ${lead.reachVisited ? 'site visit' : 'enquiry'} casually, e.g. "So a while back you had ${lead.reachVisited ? 'come to see' : 'asked us about'} ${lead.reachInterest || 'one of our projects'} – are you still looking? Happy to chat about it 🙂". Once they are interested (ask about price, availability, a visit, details, or say yes they are looking), switch to a polite, professional tone and help them properly.` : ''} Our records of that enquiry (internal – use them, never quote them or mention our notes / calls that went unanswered):
 ${lead.reachContext}
 Pick up from what they asked about then: if they are still looking, find out what they need now (project / area, BHK, budget, timeline, site visit). If what they wanted then no longer fits, find out what would. Project codes: GGOVI = Govianu Nakshatra, GAG = Govianu Ace Grand (Yeshwanthpur), GJA = Govianu Jodidhar Atlantis (Sahakaranagar), GGL = Govianu Gurikar Luxuria (Mysuru), GRAJ = Rajajinagar, GCHIK = Chikkamagaluru, GYEL = Yelahanka, GGOK = Govianu Gokulam; never say a code to them.` : '',
-    away ? `Internal (never mention it): ${sales || 'the Sales team'} is not in today. You carry this chat today, even if a team member wrote earlier: read the whole conversation, carry on from where it stopped (do not start over or repeat questions already answered), work out which project / area or need they mean (ask if it is not clear) and collect the remaining details. NEVER say anyone is on leave, off, away or unavailable, and do not give a day or time for the call – if they ask, say our sales team will call them back shortly.` : '',
+    away ? `Internal (never mention it): their sales executive is not in today. You carry this chat today, even if a team member wrote earlier: read the whole conversation, carry on from where it stopped (do not start over or repeat questions already answered), work out which project / area or need they mean (ask if it is not clear) and collect the remaining details. NEVER say anyone is on leave, off, away or unavailable, and do not give a day or time for the call – if they ask, say our sales team will call them back shortly.` : '',
     !lead.reachContext && !timeline.some((m) => m.who !== 'CUSTOMER' && m.who !== 'CALL') ? (timeline.some((m) => m.who === 'CALL')
       ? `This is our first WhatsApp message to them: start with "Hi${lead.name ? ' ' + String(lead.name).split(/\s+/)[0] : ''}, thank you for calling Govianu on 8088 330 330." and then continue.`
       : `They wrote to us first and this is our first reply. If they only greeted us (hi / hello) or it is not clear what they want, reply only: "Hi${lead.name ? ' ' + String(lead.name).split(/\s+/)[0] : ''}, welcome to Govianu! How can we help you today?" – do not guess what they want or pitch anything. If they already asked something, answer it.`) : '',
@@ -289,7 +289,7 @@ Pick up from what they asked about then: if they are still looking, find out wha
   try {
     const res = await client.beta.messages.parse({
       model: MODEL, max_tokens: 3000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-      system: govSystem().replace('{{salesName}}', sales ? ` (${sales})` : ''),
+      system: govSystem(),
       output_config: { effort: 'low', format: betaZodOutputFormat(Reply) },
       messages: [{ role: 'user', content: context }],
     });
