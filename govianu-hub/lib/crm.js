@@ -1469,6 +1469,7 @@ router.post('/api/govreach/run', mgr, h((req) => reachOf().setOn(Boolean(req.bod
 const reachAdmin = (req, res, next) => (req.u.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only' }));
 router.post('/api/govreach/numbers', reachAdmin, h(async (req) => { try { const r = await reachOf().addNumber(req.body || {}, req.u.name); return { ...r, ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.delete('/api/govreach/numbers/:n', reachAdmin, h((req) => { try { reachOf().removeNumber(req.params.n); return reachOf().stats(); } catch (e) { throw err(400, e.message); } }));
+router.post('/api/govreach/ai-on', mgr, h((req) => ({ turnedOn: reachOf().aiOnAll(req.u.name), ...reachOf().stats() })));
 router.post('/api/govreach/sync', mgr, h(async () => { try { await reachOf().syncSheet(); return reachOf().stats(); } catch (e) { throw err(400, e.message); } }));
 // HR / admin: make the WhatsApp template the first message uses (Meta approves it, usually within minutes)
 router.post('/api/govcalls/alert-template', mgr, h(async () => { try { return await govOf().createAlertTemplate(); } catch (e) { throw err(400, e.message); } }));

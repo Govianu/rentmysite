@@ -802,7 +802,7 @@ async function aiReply(phone) {
   const pend = db.pending[phone];
   const lead = db.leads[phone];
   if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || aiStopped(lead)) {
-    const why = !lead ? 'no such contact' : !pend || pend.status !== 'open' ? 'a team member already answered' : !windowOpen(lead) ? 'their 24-hour WhatsApp window is closed' : lead.aiPausedManual ? 'the assistant was switched off for them by hand' : 'a team member took over the chat';
+    const why = !lead ? 'no such contact' : !pend || pend.status !== 'open' ? 'a team member already answered' : !windowOpen(lead) ? 'their 24-hour WhatsApp window is closed' : lead.spam ? 'marked as spam / wrong number' + (lead.spamBy ? ' by ' + lead.spamBy : '') : lead.govRemoved ? 'removed from the Sales list' + (lead.govRemovedBy ? ' by ' + lead.govRemovedBy : '') + ' (turn it back on: Re-approach → Turn the assistant back on)' : lead.aiPausedManual ? 'the assistant was switched off for them by hand' + ' (turn it back on in their chat, or Re-approach → Turn the assistant back on)' : 'a team member took over the chat';
     console.log(`[ai] not answering …${String(phone).slice(-4)}: ${why}`);
     return;
   }

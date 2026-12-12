@@ -1088,6 +1088,7 @@ function numbersBox(d){
   var ns = d.numbers || [], admin = S.me.me.role === "admin";
   return '<div class="gdesk" style="margin-top:.8rem"><b>Govianu WhatsApp numbers (' + ns.length + ')</b> <span class="pill ok">The assistant replies on all of them, 24/7</span>' +
     '<p class="meta" style="margin:.35rem 0 .5rem">Every message on these numbers is answered by the assistant at any hour: it reads the whole chat first, answers what they ask, and asks them to call 8088 330 330 when it is not sure. Switch it off for one person from their chat.</p>' +
+    (d.aiOff ? '<p style="margin:0 0 .5rem"><span class="pill warn">Switched off in ' + plural(d.aiOff, "chat") + '</span> – someone stopped the assistant there or removed them from the Sales list. <button class="btn sm" id="aion">Turn the assistant back on for all of them</button> <span class="meta">(spam / wrong numbers stay off)</span></p>' : "") +
     '<div class="tw"><table class="ptable"><tbody>' + ns.map(function(n){
       return "<tr><td><b>" + esc(n.number) + "</b>" + (n.from === "main" ? ' <span class="meta">main Govianu number</span>' : "") + '</td><td class="meta">' + (n.from === "main" ? "" : n.ready ? "WhatsApp id " + esc(n.id) : '<span style="color:var(--warn)">waiting for its WhatsApp id – add it again with the id</span>') + '</td><td class="meta">' + (n.from === "dashboard" ? "added here" : n.from === "server" ? "server settings" : "") + "</td><td>" + (admin && n.from === "dashboard" ? '<button class="linkbtn" data-rmnum="' + esc(n.number) + '">Remove</button>' : "") + "</td></tr>";
     }).join("") + "</tbody></table></div>" +
@@ -1101,6 +1102,11 @@ function numbersBox(d){
       '<p class="meta" style="margin:.4rem 0 0">New numbers send the re-approach "Hi" too once their template is approved (Create / check above), and their chats appear here like the others. MyOperator must send this number\'s WhatsApp messages to the dashboard\'s webhook.</p></details>' : "") + "</div>";
 }
 function wireNumbers(el, again){
+  var on = el.querySelector("#aion");
+  if (on) on.onclick = function(){
+    if (!confirm("Turn the assistant back on in every Govianu chat where it was switched off? Spam / wrong numbers stay off.")) return;
+    on.disabled = true; api("/govreach/ai-on", {method: "POST"}).then(function(r){ toast("Assistant on again in " + plural(r.turnedOn, "chat")); again(); }).catch(function(e){ on.disabled = false; fail(e); });
+  };
   var a = el.querySelector("#nadd");
   if (a) a.onclick = function(){
     var v = function(id){ return (el.querySelector("#" + id) || {}).value || ""; };

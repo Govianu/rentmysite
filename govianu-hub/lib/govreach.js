@@ -465,7 +465,7 @@ function stats() {
   const s = st();
   return { settings: settings(), counts: counts(), total: Object.keys(s.rows).length, sentToday: s.day.date === today() ? s.day.n : 0, importedAt: s.importedAt || null, lastImport: s.lastImport || null,
     senders: senders().map((x) => ({ ...x, today: s.day.date === today() ? (s.day.by || {})[x.key] || 0 : 0 })), opener: HI_TEXT, oldTemplate: TEMPLATE_NAME,
-    numbers: numbersList(), unlinkedIds: unlinkedIds(),
+    numbers: numbersList(), unlinkedIds: unlinkedIds(), aiOff: aiOff().length,
     sync: s.sync, sheet: sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '', source: Boolean(sourceId()), serviceEmail: serviceEmail(), template: HI_NAME, sent: sentList(), failReasons: failReasons() };
 }
 // ── WhatsApp numbers added in the dashboard (db.settings.reachNumbers) ──
@@ -515,6 +515,14 @@ function removeNumber(number) {
   if (db.settings.reachNumbers.length === before) throw new Error('Only numbers added here can be removed here (the others are in the server settings)');
   save();
 }
+// Govianu chats where the assistant was switched off by hand (stopped in the chat, or removed from the Sales list) – not spam
+const aiOff = () => Object.values(db.leads).filter((l) => require('./govianu').everGov(l) && l.aiPausedManual && !l.spam);
+function aiOnAll(by) {
+  const list = aiOff();
+  for (const l of list) Object.assign(l, { aiPaused: false, aiPausedManual: false, aiPausedAt: now(), aiPausedBy: null });
+  if (list.length) { logActivity(null, 'ai_resumed', null, (by || 'Someone') + ' turned the assistant back on for ' + list.length + ' Govianu chats'); save(); }
+  return list.length;
+}
 function setOn(on, perDay, numbers) {
   const set = settings();
   set.on = Boolean(on);
@@ -538,4 +546,4 @@ function start() {
   setInterval(() => { if (sourceId() && now() - (st().importedAt || 0) > 20 * 3600_000) importLeads().catch((e) => console.error('[re-approach import]', e.message)); }, 60 * 60_000).unref();
 }
 
-module.exports = { addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
+module.exports = { aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
