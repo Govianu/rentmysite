@@ -1269,7 +1269,8 @@ router.get('/api/calls', h((req) => {
 router.get('/api/calls/team', mgr, h((req) => {
   const date = String(req.query.date || today());
   const people = db.users.filter((u) => u.active !== false && u.role !== 'admin' && isSales(u)); // only the Sales team is monitored
-  const rows = people.map((u) => { const s = calls.summary(u, date); return { sheet: s.sheet.linked, id: u.id, name: u.name, email: u.email || '', phone: u.phone || '', departments: deptsOf(u).map((k) => DEPT[k].name), linked: s.linked, ...s.totals, dpr: db.dprs.some((x) => x.uid === u.id && x.date === date) }; })
+  const missedIds = new Set(), openIds = new Set(); // a call that rang on several phones is one missed call in the team total
+  const rows = people.map((u) => { const s = calls.summary(u, date); for (const c of s.calls) if (c.part === 'missed') { missedIds.add(c.id); if (!c.calledBack) openIds.add(c.id); } return { sheet: s.sheet.linked, id: u.id, name: u.name, email: u.email || '', phone: u.phone || '', departments: deptsOf(u).map((k) => DEPT[k].name), linked: s.linked, ...s.totals, dpr: db.dprs.some((x) => x.uid === u.id && x.date === date) }; })
     .sort((a, b) => b.calls - a.calls || b.missed - a.missed || a.name.localeCompare(b.name));
   // two accounts with the same number see the same calls: flag them, and count those calls once in the team total
   const np = require('./store').normPhone, seenPh = new Set();
@@ -1279,7 +1280,9 @@ router.get('/api/calls/team', mgr, h((req) => {
     r.counted = !(p && seenPh.has(p)); if (p) seenPh.add(p);
   }
   const sum = (k) => rows.reduce((n, r) => n + (r.counted ? r[k] || 0 : 0), 0);
-  return { date, rows, totals: Object.fromEntries(['calls', 'callsOut', 'callsIn', 'connected', 'notPicked', 'missed', 'missedNotCalledBack', 'talkSec', 'recordings', 'leadsApproached', 'newLeads', 'potential', 'potentialMatched', 'potentialFollowUps'].map((k) => [k, sum(k)])) };
+  const totals = Object.fromEntries(['calls', 'callsOut', 'callsIn', 'connected', 'notPicked', 'missed', 'missedNotCalledBack', 'talkSec', 'recordings', 'leadsApproached', 'newLeads', 'potential', 'potentialMatched', 'potentialFollowUps'].map((k) => [k, sum(k)]));
+  Object.assign(totals, { missed: missedIds.size, missedNotCalledBack: openIds.size });
+  return { date, rows, totals };
 }));
 // ▶ a call recording: MyOperator's link (only for your own calls, or HR / admin)
 router.get('/api/calls/:id/recording', h(async (req, res) => {

@@ -32,6 +32,9 @@ function partIn(c, me) {
   const mine = (l) => (l.agent?.contact && me.phones.has(normPhone(l.agent.contact))) || (l.phone && me.phones.has(normPhone(l.phone)));
   if (me.ids.has(c.employeeId) || legs.some((l) => mine(l) && l.result === 'answered')) return 'talked';
   if (c.direction === 'outgoing' && legs.some(mine)) return 'talked';
+  // The line rings on several phones at once: if anyone picked it up, it is not a missed call for the others
+  const answered = c.status === 'bridged' || legs.some((l) => l.result === 'answered');
+  if (answered) return null;
   if ((c.missedByIds || []).some((id) => me.ids.has(id)) || legs.some((l) => mine(l) && l.result !== 'answered')) return 'missed';
   return null;
 }
