@@ -802,8 +802,21 @@ function callsTab(){
 // HR / admin: everyone's calls for a day
 // HR / admin: re-approaching the Govianu enquiries (lib/govreach.js) on its own tab
 function reachTab(){
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Re-approach</h1><p class="meta">Govianu enquiries of the last months, messaged again from the Govianu WhatsApp – who replied, who is interested, and who they were given to in Sales.</p></div></div><div id="rqbox"></div>';
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Re-approach</h1><p class="meta">Govianu enquiries of the last months, messaged again from the Govianu WhatsApp – who replied, who is interested, and who they were given to in Sales.</p></div></div><div id="rqbox"></div><div id="kbbox" style="margin-top:1rem"></div>';
   reachCard(document.getElementById("rqbox"));
+  kbCard(document.getElementById("kbbox"));
+}
+// what the WhatsApp assistant knows about our projects (used for every Govianu chat)
+function kbCard(el){
+  if (!el) return;
+  api("/govknowledge").then(function(d){
+    el.innerHTML = '<section class="card"><div class="sechead"><h2>What the assistant knows about our projects</h2></div>' +
+      '<p class="meta" style="margin:0 0 .5rem">The WhatsApp assistant answers every Govianu chat (re-approach and new callers) from this – location, sizes, price, amenities. Only customer-facing facts: it may share anything written here, so never put internal notes, staff numbers or legal matters in it. Update a price or add a project here and the assistant uses it from the next message.</p>' +
+      '<textarea id="kbtx" rows="18" style="width:100%;font:13px/1.5 ui-monospace,Consolas,monospace">' + esc(d.text || "") + "</textarea>" +
+      '<div class="row" style="gap:.5rem;margin-top:.5rem;align-items:center"><button class="btn sm" id="kbsave">Save</button>' + (d.own ? '<button class="btn ghost sm" id="kbreset">Back to the default</button><span class="meta">Edited by the team</span>' : '<span class="meta">The default, from the project sales kits</span>') + "</div></section>";
+    document.getElementById("kbsave").onclick = function(){ api("/govknowledge", {method: "POST", body: {text: document.getElementById("kbtx").value}}).then(function(){ toast("Saved – the assistant uses it from the next message"); kbCard(el); }).catch(fail); };
+    var rs = document.getElementById("kbreset"); if (rs) rs.onclick = function(){ if (!confirm("Go back to the default project facts? Your edits here are removed.")) return; api("/govknowledge", {method: "POST", body: {text: ""}}).then(function(){ toast("Back to the default"); kbCard(el); }).catch(fail); };
+  }).catch(function(e){ el.innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
 function salesCalls(){
   var date = S.callDate || S.me.today;

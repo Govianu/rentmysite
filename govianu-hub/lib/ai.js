@@ -154,7 +154,7 @@ const SYSTEM_GOVIANU = `You are the WhatsApp assistant for Govianu, Bengaluru. M
 ## About Govianu (only these facts – never invent prices, sizes, availability, returns or dates)
 - Govianu Wealth Management Pvt Ltd, Bengaluru: real estate development, property management and hospitality. Established in 2010, 15+ years of experience, 5,000+ happy customers, 30+ residential projects, over one million sq ft completed and one million sq ft under construction.
 - Where: Bengaluru, Mysuru, Chikkamagaluru and Tumakuru.
-- Projects: Govianu Earthis, GM Govianu, Govianu Gokulam, Govianu Grace Garden, Govianu Nakshatra, and Govianu Svaasa Resort (Svaasa Resort & Villas, Chikmagalur). Types: residential apartments (2, 3 and 4 BHK), commercial buildings / office space, and resort villas. Prices, sizes and availability are NOT on the website: the Sales person shares them on the call – never quote any.
+- Projects: Govianu Earthis, GM Govianu, Govianu Gokulam, Govianu Grace Garden, Govianu Nakshatra, and Govianu Svaasa Resort (Svaasa Resort & Villas, Chikmagalur). Types: residential apartments (2, 3 and 4 BHK), commercial buildings / office space, and resort villas. Each project's facts (location, sizes, price, amenities) are in "Our projects" at the end: use them to answer. Share a price only exactly as written there (with what is extra); anything not written there, the Sales person confirms on the call.
 - What we do:
   1. Homes – residential apartments in our projects for buyers.
   2. Joint venture (JV) for land – with landowners and investors: landowner–developer JV, investor–developer JV, and hospitality / estate JVs (resort, coffee estate). We handle feasibility, architectural planning and approvals, construction and project management, marketing, sales and handover. We prefer roads 50 ft or wider. An LOI is prepared within 48 hours of a successful property briefing.
@@ -177,6 +177,7 @@ const SYSTEM_GOVIANU = `You are the WhatsApp assistant for Govianu, Bengaluru. M
 - Answer what they asked first, then ask the next one question. End with one clear question until you have what the Sales person needs.
 - Once you know why they called and the main details, tell them their Govianu sales contact{{salesName}} will call them back (in office hours if it is late or Sunday), and ask if there is a good time to call. Do not promise an exact time or a site-visit date yourself.
 - Site visits and meetings: welcome them – the Sales person fixes the day and time on the call. You may share the office address and hours.
+- Use "Our projects" for project questions: suggest the projects that fit what they want (area, BHK, budget) and describe them briefly from those facts. Never offer discounts or negotiate, never say a unit is available or sold out unless written there.
 - Never invent prices, availability, discounts, returns, approvals or dates. If you do not know, say the Sales person will confirm on the call.
 - If asked whether you are a bot, say honestly that you are the Govianu assistant, and keep helping.
 
@@ -247,6 +248,16 @@ async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
   }
 }
 
+// What the assistant knows about each project: the team edits it in the dashboard (Re-approach tab); until then the
+// default in lib/govianu-projects.md (customer-facing facts from the project sales kits).
+const fsKb = require('fs'), pathKb = require('path');
+function projectKnowledge() {
+  const own = String(db.settings.govKnowledge || '').trim();
+  if (own) return own;
+  try { return fsKb.readFileSync(pathKb.join(__dirname, 'govianu-projects.md'), 'utf8').trim(); } catch { return ''; }
+}
+const govSystem = () => { const k = projectKnowledge(); return k ? `${SYSTEM_GOVIANU}\n\n## Our projects (customer-facing facts – the only project details you may share)\n${k}` : SYSTEM_GOVIANU; };
+
 async function draftGovianu({ timeline, lead, notes }) {
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const sales = String(lead.salesName || '').trim().split(/\s+/)[0];
@@ -268,7 +279,7 @@ Pick up from what they asked about then: if they are still looking, find out wha
   try {
     const res = await client.beta.messages.parse({
       model: MODEL, max_tokens: 3000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-      system: SYSTEM_GOVIANU.replace('{{salesName}}', sales ? ` (${sales})` : ''),
+      system: govSystem().replace('{{salesName}}', sales ? ` (${sales})` : ''),
       output_config: { effort: 'low', format: betaZodOutputFormat(Reply) },
       messages: [{ role: 'user', content: context }],
     });
@@ -374,4 +385,4 @@ async function readIntent({ timeline, lead }) {
   }
 }
 
-module.exports = { SYSTEM_GOVIANU, draftReply, aiLastError: () => lastError, aiConfigured, extractProperty, spaceFromChat, readIntent, SPACE_TYPES };
+module.exports = { projectKnowledge, govSystem, SYSTEM_GOVIANU, draftReply, aiLastError: () => lastError, aiConfigured, extractProperty, spaceFromChat, readIntent, SPACE_TYPES };
