@@ -29,6 +29,13 @@ const reachNumbers = () => {
     const e = (k) => String(process.env[`GOV_REACH_${i}_${k}`] || '').trim();
     if (e('WA_PHONE_NUMBER_ID')) out.push({ number: ten(e('NUMBER')), id: e('WA_PHONE_NUMBER_ID'), company: e('MYOP_COMPANY_ID'), key: e('MYOP_API_KEY'), waba: e('WABA_ID') });
   }
+  // added by an admin in the employee dashboard (Re-approach → Add a WhatsApp number); the API key is stored encrypted
+  for (const n of db.settings?.reachNumbers || []) {
+    if (!n.id || out.some((x) => x.id === n.id)) continue;
+    const acct = n.account === 'main' && process.env.GOVIANU_MYOP_COMPANY_ID ? { company: process.env.MYOP_COMPANY_ID, key: process.env.MYOP_API_KEY }
+      : n.company && n.keyEnc ? { company: n.company, key: (() => { try { return require('./gmail').dec(n.keyEnc); } catch { return ''; } })() } : {};
+    out.push({ number: ten(n.number), id: n.id, company: acct.company, key: acct.key, waba: n.waba || '', added: true });
+  }
   return out.filter((x) => x.id);
 };
 const reachOf = (brand) => { const id = String(brand || '').split('@')[1] || ''; return id ? reachNumbers().find((x) => x.id === id) || null : null; };

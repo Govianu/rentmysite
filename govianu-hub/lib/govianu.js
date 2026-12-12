@@ -187,7 +187,9 @@ function salesAway(lead) {
 // the assistant answers this Govianu chat even though a person took it over: their Sales person is away today
 // (not if someone switched the assistant off for this chat by hand)
 // (and not if someone took the chat over today – they are covering it themselves)
-const aiCovers = (lead) => Boolean(isGov(lead) && lead.aiPaused && !lead.aiPausedManual && (lead.aiPausedAt || 0) < Date.parse(today() + 'T00:00:00+05:30') && salesAway(lead));
+// Govianu chats (8088 missed calls and every Govianu WhatsApp number): the assistant answers every message, 24/7, even after
+// a team member wrote – it reads the whole chat first. Only switching it off for that person by hand stops it.
+const aiCovers = (lead) => Boolean(isGov(lead) && lead.aiPaused && !lead.aiPausedManual);
 
 async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   if (!isGov(lead)) return null;

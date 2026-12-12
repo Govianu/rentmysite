@@ -1077,6 +1077,37 @@ function govQueue(el, mgr){
   }).catch(function(e){ el.innerHTML = '<section class="card"><h2>Missed calls on 8088 330 330 (Govianu)</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
 /* ───────── Re-approach: Govianu enquiries of the last months, messaged again from 806 (HR / admin) ───────── */
+// the Govianu WhatsApp numbers: the assistant answers on all of them, 24/7; admins add more here
+function numbersBox(d){
+  var ns = d.numbers || [], admin = S.me.me.role === "admin";
+  return '<div class="gdesk" style="margin-top:.8rem"><b>Govianu WhatsApp numbers (' + ns.length + ')</b> <span class="pill ok">The assistant replies on all of them, 24/7</span>' +
+    '<p class="meta" style="margin:.35rem 0 .5rem">Every message on these numbers is answered by the assistant at any hour: it reads the whole chat first, answers what they ask, and asks them to call 8088 330 330 when it is not sure. Switch it off for one person from their chat.</p>' +
+    '<div class="tw"><table class="ptable"><tbody>' + ns.map(function(n){
+      return "<tr><td><b>" + esc(n.number) + "</b>" + (n.from === "main" ? ' <span class="meta">main Govianu number</span>' : "") + '</td><td class="meta">' + (n.from === "main" ? "" : n.ready ? "WhatsApp id " + esc(n.id) : '<span style="color:var(--warn)">waiting for its WhatsApp id – add it again with the id</span>') + '</td><td class="meta">' + (n.from === "dashboard" ? "added here" : n.from === "server" ? "server settings" : "") + "</td><td>" + (admin && n.from === "dashboard" ? '<button class="linkbtn" data-rmnum="' + esc(n.number) + '">Remove</button>' : "") + "</td></tr>";
+    }).join("") + "</tbody></table></div>" +
+    (admin ? '<details style="margin-top:.5rem"><summary style="cursor:pointer"><b>Add a WhatsApp number</b></summary><div class="row" style="gap:.5rem;flex-wrap:wrap;align-items:flex-end;margin-top:.5rem">' +
+      '<label>Number<input id="nnum" placeholder="80 4713 7344" style="width:11rem"></label>' +
+      '<label>WhatsApp phone number id <span class="meta">(optional – found by itself if it is in the Govianu MyOperator account)</span><input id="nid" style="width:14rem"' + ((d.unlinkedIds || []).length ? ' list="nids"' : "") + '></label>' +
+      ((d.unlinkedIds || []).length ? '<datalist id="nids">' + d.unlinkedIds.map(function(x){ return '<option value="' + esc(x) + '">'; }).join("") + "</datalist>" : "") +
+      '<label>Own MyOperator account? Company id <span class="meta">(optional)</span><input id="nco" style="width:10rem"></label><label>API key<input id="nkey" type="password" autocomplete="off" style="width:12rem"></label>' +
+      '<button class="btn sm" id="nadd">Add</button></div>' +
+      ((d.unlinkedIds || []).length ? '<p class="meta" style="margin:.4rem 0 0">WhatsApp ids we got messages on that are not linked to a number yet: ' + d.unlinkedIds.map(esc).join(", ") + "</p>" : "") +
+      '<p class="meta" style="margin:.4rem 0 0">New numbers send the re-approach "Hi" too once their template is approved (Create / check above), and their chats appear here like the others. MyOperator must send this number\'s WhatsApp messages to the dashboard\'s webhook.</p></details>' : "") + "</div>";
+}
+function wireNumbers(el, again){
+  var a = el.querySelector("#nadd");
+  if (a) a.onclick = function(){
+    var v = function(id){ return (el.querySelector("#" + id) || {}).value || ""; };
+    a.disabled = true; a.textContent = "Adding…";
+    api("/govreach/numbers", {method: "POST", body: {number: v("nnum"), id: v("nid"), company: v("nco"), key: v("nkey")}}).then(function(r){
+      toast(r.found ? r.number + " added" : r.number + " added – its WhatsApp id was not found; add it again with the id"); again();
+    }).catch(function(e){ a.disabled = false; a.textContent = "Add"; fail(e); });
+  };
+  el.querySelectorAll("[data-rmnum]").forEach(function(b){ b.onclick = function(){
+    if (!confirm("Remove " + b.dataset.rmnum + " from the Govianu numbers? Nothing more is sent from it.")) return;
+    api("/govreach/numbers/" + encodeURIComponent(b.dataset.rmnum), {method: "DELETE"}).then(function(){ toast("Removed"); again(); }).catch(fail);
+  }; });
+}
 function reachCard(el){
   if (!el) return;
   api("/govreach").then(function(d){
@@ -1090,14 +1121,16 @@ function reachCard(el){
       '<p class="meta" style="margin:0 0 .6rem">Casual "Hi" template <b>' + esc(d.template) + "</b> (until it is approved, the older one is used): " + (d.templateStatus === "approved" && !Object.keys(d.templates || {}).some(function(k){ return d.templates[k] !== "approved"; }) ? '<span class="pill ok">approved</span>' : '<span class="pill warn">' + esc(d.templateStatus || "unknown") + '</span> <button class="linkbtn" id="rtpl">Create / check</button>') + "</p>" +
       '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap"><button class="btn ghost sm" id="rimp">Import from the Enquiry and Visit tabs</button><button class="btn ghost sm" id="rsync">Update the sheet now</button>' +
         '<label for="rpd" style="margin:0 0 0 .5rem">Per day, each number</label><input id="rpd" type="number" min="1" max="500" value="' + (s.perDay || 100) + '" style="width:5.5rem">' +
-        (on ? '<button class="btn sm bad" id="rrun" data-on="0">Pause sending</button><span class="pill ok">Sending, 10 am – 7 pm</span>' : '<button class="btn sm" id="rrun" data-on="1">Start sending</button>' + (s.pausedReason ? '<span class="pill bad">' + esc(s.pausedReason) + "</span>" : '<span class="pill">Not sending</span>')) + "</div>" +
+        (on ? '<button class="btn sm bad" id="rrun" data-on="0">Pause sending</button><span class="pill ok">Sending "Hi" messages, 10 am – 7 pm</span>' : '<button class="btn sm" id="rrun" data-on="1">Start sending</button>' + (s.pausedReason ? '<span class="pill bad">' + esc(s.pausedReason) + "</span>" : '<span class="pill">Not sending</span>')) + "</div>" +
       ((d.senders || []).length ? '<div class="gdesk" style="margin-top:.7rem"><b>Send from:</b><div class="gdesk-list">' + d.senders.map(function(x){ return '<label><input type="checkbox" data-rnum="' + esc(x.key) + '"' + (x.on ? " checked" : "") + "> " + esc(x.number) + ' <span class="meta">· ' + x.today + " today</span>" + (d.templates && d.templates[x.key] && d.templates[x.key] !== "approved" ? ' <span class="pill warn" title="Its own WhatsApp account needs the Hi template approved – press Create / check">template ' + esc(d.templates[x.key]) + "</span>" : "") + (x.paused ? ' <span class="pill bad">' + esc(x.paused) + "</span>" : "") + "</label>"; }).join("") + '<button class="btn sm ghost" id="rnums" type="button">Save</button></div><p class="meta" style="margin:.3rem 0 0">Extra numbers come from GOV_REACH_NUMBERS in the hub .env. Each ticked number sends up to the per-day number; replies are answered from the number that wrote to them.</p></div>' : "") +
+      numbersBox(d) +
       (d.sync && d.sync.error ? '<p class="meta" style="color:var(--bad)">Sheet: ' + esc(d.sync.error) + "</p>" : d.sync && d.sync.at ? '<p class="meta">Sheet updated ' + when(d.sync.at) + " – tab <b>Re-approach</b> (totals in <b>Re-approach Summary</b>)</p>" : "") +
       (d.failReasons && Object.keys(d.failReasons).length ? '<p class="meta" style="margin:.6rem 0 .2rem"><b>Why some failed</b> (from WhatsApp):</p><ul class="meta" style="margin:0 0 .6rem 1.1rem;padding:0">' + Object.keys(d.failReasons).map(function(k){ return "<li>" + d.failReasons[k] + " – " + esc(k) + "</li>"; }).join("") + "</ul>" : "") +
       (d.sent && d.sent.length ? '<details' + (d.sent.some(function(x){ return x.lastIn; }) ? " open" : "") + ' style="margin-top:.6rem"><summary style="cursor:pointer"><b>Messaged so far (' + d.sent.length + ")</b> – " + d.sent.filter(function(x){ return x.lastIn; }).length + ' replied</summary><div class="tw"><table class="ptable"><thead><tr><th></th><th>Person</th><th>Sent</th><th>Status</th><th>Last reply</th></tr></thead><tbody>' +
         d.sent.map(function(x){ var bad = /^Failed|Opted|Not interested/.test(x.status), good = /^Potential|^Called|^Replied/.test(x.status);
           return '<tr><td style="white-space:nowrap">' + (x.sentAt ? '<button class="btn sm" data-rchat="' + esc(x.phone) + '">Chat</button>' : "") + "</td><td><b>" + esc(x.name || showPhone(x.phone)) + '</b><div class="meta">' + (x.name ? esc(showPhone(x.phone)) + " · " : "") + (x.kind && x.kind !== "Enquiry" ? esc(x.kind) + ": " : "") + esc(x.interest || "") + (x.from ? " · from " + esc(x.from) : "") + "</div></td><td>" + (x.sentAt ? when(x.sentAt) : "—") + '</td><td><span class="pill ' + (bad ? "bad" : good ? "ok" : "") + '" title="' + esc(x.status) + '">' + esc(x.status.length > 45 ? x.status.slice(0, 45) + "…" : x.status) + "</span></td><td>" + (x.lastIn ? esc(x.lastIn.text) + '<div class="meta">' + when(x.lastIn.at) + "</div>" : '<span class="meta">—</span>') + "</td></tr>"; }).join("") + "</tbody></table></div></details>" : "") + "</section>";
     var again = function(){ reachCard(el); };
+    wireNumbers(el, again);
     el.querySelectorAll("[data-rchat]").forEach(function(b){ b.onclick = function(){ govChat(b.dataset.rchat, d.team || null, again); }; });
     var b = document.getElementById("rimp"); if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Importing…"; api("/govreach/import", {method: "POST"}).then(function(r){ toast(plural(r.added, "new person", "new people") + " added (" + (r.visits ? r.visits + " from site visits, " : "") + r.found + " found, " + r.notInterested + " not interested / DND skipped)"); again(); }).catch(function(e){ b.disabled = false; b.textContent = "Import from the Enquiry tab"; fail(e); }); };
     var y = document.getElementById("rsync"); if (y) y.onclick = function(){ y.disabled = true; api("/govreach/sync", {method: "POST"}).then(function(){ toast("Sheet updated"); again(); }).catch(function(e){ y.disabled = false; fail(e); }); };

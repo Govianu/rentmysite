@@ -465,7 +465,55 @@ function stats() {
   const s = st();
   return { settings: settings(), counts: counts(), total: Object.keys(s.rows).length, sentToday: s.day.date === today() ? s.day.n : 0, importedAt: s.importedAt || null, lastImport: s.lastImport || null,
     senders: senders().map((x) => ({ ...x, today: s.day.date === today() ? (s.day.by || {})[x.key] || 0 : 0 })), opener: HI_TEXT, oldTemplate: TEMPLATE_NAME,
+    numbers: numbersList(), unlinkedIds: unlinkedIds(),
     sync: s.sync, sheet: sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '', source: Boolean(sourceId()), serviceEmail: serviceEmail(), template: HI_NAME, sent: sentList(), failReasons: failReasons() };
+}
+// ── WhatsApp numbers added in the dashboard (db.settings.reachNumbers) ──
+const digits10 = (s) => String(s || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
+// MyOperator lists the WhatsApp numbers of an account (/chat/phonenumbers); the row that carries this number gives its id
+function idIn(rows, ten) {
+  const has = (o, d = 0) => o && typeof o === 'object' && d < 4 && Object.values(o).some((v) => (typeof v === 'string' || typeof v === 'number') ? String(v).replace(/\D/g, '').endsWith(ten) && String(v).replace(/\D/g, '').length <= 13 : has(v, d + 1));
+  for (const r of rows || []) if (has(r)) { const id = r.phone_number_id || r.phoneNumberId || r.wa_phone_number_id || r.id; if (id) return String(id); }
+  return '';
+}
+async function findWaId(number) {
+  const ten = digits10(number);
+  const tries = [['govianu', 'govianu'], ['', 'main']];
+  for (const [b, account] of tries) {
+    const p = await myop.waRequest('GET', '/chat/phonenumbers?limit=50&offset=0', undefined, b).catch(() => null);
+    const id = idIn(p?.data?.results || p?.data || [], ten);
+    if (id) return { id, account };
+  }
+  return null;
+}
+// WhatsApp number ids that messages arrived on but that are not linked to any number yet (to pick from)
+const unlinkedIds = () => (db.settings.waSeenIds || []).filter((x) => !x.includes(':')).filter((id) => id !== db.settings.waPhoneNumberId && !myop.reachNumbers().some((n) => n.id === id));
+function numbersList() {
+  const env = new Set(String(process.env.GOV_REACH_NUMBERS || '').split(',').map((s) => s.split(':')[1]).filter(Boolean).map((s) => s.trim()));
+  for (let i = 1; i <= 9; i++) if (process.env['GOV_REACH_' + i + '_WA_PHONE_NUMBER_ID']) env.add(String(process.env['GOV_REACH_' + i + '_WA_PHONE_NUMBER_ID']).trim());
+  return [{ number: MAIN_NUMBER(), id: '', from: 'main', ready: true },
+    ...myop.reachNumbers().map((n) => ({ number: n.number, id: n.id, from: env.has(n.id) ? 'server' : 'dashboard', ready: true })),
+    ...(db.settings.reachNumbers || []).filter((n) => !n.id).map((n) => ({ number: digits10(n.number), id: '', from: 'dashboard', ready: false }))];
+}
+async function addNumber({ number, id, company, key, waba } = {}, by = '') {
+  const ten = digits10(number);
+  if (!/^\d{10}$/.test(ten)) throw new Error('Enter the 10-digit WhatsApp number');
+  if (ten === MAIN_NUMBER() || myop.reachNumbers().some((n) => n.number === ten)) throw new Error(ten + ' is already one of the numbers');
+  id = String(id || '').trim(); company = String(company || '').trim(); key = String(key || '').trim();
+  if ((company && !key) || (key && !company)) throw new Error('For a number in its own MyOperator account, give both the company id and the API key');
+  let account = company ? 'own' : '';
+  if (!id && !company) { const f = await findWaId(ten).catch(() => null); if (f) { id = f.id; account = f.account; } }
+  if (id && myop.reachNumbers().some((n) => n.id === id)) throw new Error('That WhatsApp number id is already used by another number');
+  const list = (db.settings.reachNumbers ||= []).filter((n) => digits10(n.number) !== ten);
+  list.push({ number: ten, id, account, company: company || undefined, keyEnc: key ? require('./gmail').enc(key) : undefined, waba: String(waba || '').trim() || undefined, at: now(), by });
+  db.settings.reachNumbers = list; save();
+  return { number: ten, id, found: Boolean(id) };
+}
+function removeNumber(number) {
+  const ten = digits10(number), before = (db.settings.reachNumbers || []).length;
+  db.settings.reachNumbers = (db.settings.reachNumbers || []).filter((n) => digits10(n.number) !== ten);
+  if (db.settings.reachNumbers.length === before) throw new Error('Only numbers added here can be removed here (the others are in the server settings)');
+  save();
 }
 function setOn(on, perDay, numbers) {
   const set = settings();
@@ -490,4 +538,4 @@ function start() {
   setInterval(() => { if (sourceId() && now() - (st().importedAt || 0) > 20 * 3600_000) importLeads().catch((e) => console.error('[re-approach import]', e.message)); }, 60 * 60_000).unref();
 }
 
-module.exports = { templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
+module.exports = { addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
