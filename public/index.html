@@ -341,6 +341,7 @@ footer .brand{color:#fff}
 @media (min-width:520px){.f2{grid-template-columns:1fr 1fr}}
 .finder .field{margin-bottom:.7rem}
 .finder input,.finder select{width:100%;font:inherit;font-size:16px;padding:.6rem .7rem;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.ticks{border:0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem}.ticks legend{font-weight:700;font-size:.92rem;margin-bottom:.4rem;padding:0}.ticks legend small{font-weight:400;color:var(--muted)}.ticks label{position:relative}.ticks input{position:absolute;opacity:0;inset:0}.ticks span{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:.4rem .8rem;font-size:.86rem;font-weight:600;cursor:pointer;background:var(--paper)}.ticks span:before{content:"";display:inline-block;width:.8rem;height:.8rem;border:1.5px solid currentColor;border-radius:3px;margin-right:.4rem;vertical-align:-.08rem}.ticks input:checked+span{background:var(--green);border-color:var(--green);color:#fff}.ticks input:checked+span:before{content:"✓";border-color:#fff;font-size:.65rem;line-height:.8rem;text-align:center}.ticks input:focus-visible+span{outline:2px solid var(--sun);outline-offset:2px}.span2{grid-column:1/-1}[data-for][hidden]{display:none!important}
 .consent{display:flex;gap:.5rem;align-items:flex-start;font-size:.85rem;color:var(--muted);margin:.2rem 0 .8rem}
 .consent input{width:auto !important;margin-top:.2rem}
 .ferr{color:#B42318;font-size:.88rem;margin:0 0 .6rem}
@@ -447,32 +448,44 @@ html{scroll-padding-top:80px}
     </div>
 
     <form class="finder" id="finder" aria-label="See businesses for my location" novalidate>
-      <h2>See businesses for my location</h2>
+      <h2 id="fHead">See businesses for my location</h2>
       <fieldset class="roles"><legend>I am</legend>
         <label><input type="radio" name="frole" value="owner" checked><span>Space owner</span></label>
         <label><input type="radio" name="frole" value="business"><span>Business</span></label>
         <label><input type="radio" name="frole" value="infra"><span>Infrastructure partner</span></label>
         <label><input type="radio" name="frole" value="investor"><span>Investor or lender</span></label>
       </fieldset>
-      <div class="field pick-loc"><label for="exLoc">Locality and city</label>
+      <div class="field pick-loc"><label for="exLoc" id="fLocLbl">Locality and city</label>
         <input id="exLoc" autocomplete="off" maxlength="200" placeholder="e.g. Hennur Road, Bengaluru" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="exLocList">
         <ul class="loc-list" id="exLocList" role="listbox" hidden></ul></div>
-      <div class="field"><label for="fMap">Google Maps link <span style="font-weight:400;color:var(--muted)">(optional)</span></label><input id="fMap" inputmode="url" maxlength="300" placeholder="Paste the pin link"></div>
+      <div class="field" data-for="owner"><label for="fMap">Google Maps link <span style="font-weight:400;color:var(--muted)">(optional)</span></label><input id="fMap" inputmode="url" maxlength="300" placeholder="Paste the pin link"></div>
       <div class="f2">
-        <div class="field"><label for="fAround">What is around it</label><select id="fAround"><option value="street">Busy commercial street</option><option value="resi">Residential neighbourhood</option><option value="it">IT park or office area</option><option value="hwy">Highway or ring road</option><option value="ind">Industrial area</option></select></div>
-        <div class="field"><label for="fSpace">Type of space</label><select id="fSpace"><option value="plot">Small vacant plot</option><option value="prime">Prime commercial land</option><option value="hwy">Highway land</option><option value="apt">Apartment terrace</option><option value="corp">Corporate terrace</option><option value="school">School terrace or playground</option><option value="office">Unused office</option><option value="godown">Godown or industrial land</option><option value="front">Commercial frontage</option><option value="farm">Farmhouse or resort land</option></select></div>
-        <div class="field"><label for="fArea">Available area (sq ft)</label><input id="fArea" type="number" min="100" step="100" value="10000" inputmode="numeric"></div>
-        <div class="field"><label for="fCond">Condition</label><select id="fCond"><option>Ready</option><option>Needs cleaning</option><option>Needs repairs</option><option>Major works</option></select></div>
-        <div class="field"><label for="fPower">Electricity</label><select id="fPower"><option>Available</option><option>Nearby</option><option>Unknown</option></select></div>
-        <div class="field"><label for="fLease">Lease preference</label><select id="fLease"><option>8 years</option><option>5 years</option><option>Open to discussion</option></select></div>
+        <div class="field" data-for="owner"><label for="fAround">What is around it</label><select id="fAround"><option value="street">Busy commercial street</option><option value="resi">Residential neighbourhood</option><option value="it">IT park or office area</option><option value="hwy">Highway or ring road</option><option value="ind">Industrial area</option></select></div>
+        <div class="field" data-for="owner"><label for="fSpace">Type of space</label><select id="fSpace"><option value="plot">Small vacant plot</option><option value="prime">Prime commercial land</option><option value="hwy">Highway land</option><option value="apt">Apartment terrace</option><option value="corp">Corporate terrace</option><option value="school">School terrace or playground</option><option value="office">Unused office</option><option value="godown">Godown or industrial land</option><option value="front">Commercial frontage</option><option value="farm">Farmhouse or resort land</option></select></div>
+        <div class="field" data-for="owner"><label for="fArea">Available area (sq ft)</label><input id="fArea" type="number" min="100" step="100" value="10000" inputmode="numeric"></div>
+        <div class="field" data-for="owner"><label for="fLease">Lease preference</label><select id="fLease"><option>8 years</option><option>5 years</option><option>Open to discussion</option></select></div>
+        <fieldset class="field ticks span2" data-for="owner"><legend>Site condition <small>(tick what the site has)</small></legend><label><input type="checkbox" name="fCond" value="Electricity"><span>Electricity</span></label><label><input type="checkbox" name="fCond" value="Compound"><span>Compound</span></label><label><input type="checkbox" name="fCond" value="Washroom"><span>Washroom</span></label><label><input type="checkbox" name="fCond" value="Concrete"><span>Concrete</span></label><label><input type="checkbox" name="fCond" value="none" data-none><span>Nothing available yet</span></label></fieldset>
+        <div class="field" data-for="business" hidden><label for="bSector">Your business</label><select id="bSector"></select></div>
+        <div class="field" data-for="business" hidden><label for="bArea">Space needed (sq ft)</label><input id="bArea" type="number" min="50" step="50" inputmode="numeric" placeholder="e.g. 500"></div>
+        <div class="field" data-for="business" hidden><label for="bKind">Kind of space</label><select id="bKind"><option>Open plot or land</option><option>Terrace</option><option>Road frontage or kiosk spot</option><option>Indoor or office space</option><option>Godown or industrial</option><option>Any that fits</option></select></div>
+        <div class="field" data-for="business" hidden><label for="bWhen">When do you need it?</label><select id="bWhen"><option>Immediately</option><option>In 1–3 months</option><option>In 3–6 months</option><option>Just exploring</option></select></div>
+        <fieldset class="field ticks span2" data-for="business" hidden><legend>Must have at the site</legend><label><input type="checkbox" name="bNeed" value="Electricity"><span>Electricity</span></label><label><input type="checkbox" name="bNeed" value="Compound"><span>Compound</span></label><label><input type="checkbox" name="bNeed" value="Washroom"><span>Washroom</span></label><label><input type="checkbox" name="bNeed" value="Concrete"><span>Concrete</span></label><label><input type="checkbox" name="bNeed" value="Parking"><span>Parking</span></label><label><input type="checkbox" name="bNeed" value="Road frontage"><span>Road frontage</span></label></fieldset>
+        <fieldset class="field ticks span2" data-for="infra" hidden><legend>Work you do <small>(tick all that apply)</small></legend><label><input type="checkbox" name="iDo" value="Cleaning and levelling"><span>Cleaning and levelling</span></label><label><input type="checkbox" name="iDo" value="Fencing and compound"><span>Fencing and compound</span></label><label><input type="checkbox" name="iDo" value="Electrical and power"><span>Electrical and power</span></label><label><input type="checkbox" name="iDo" value="Civil and concrete"><span>Civil and concrete</span></label><label><input type="checkbox" name="iDo" value="Washrooms"><span>Washrooms</span></label><label><input type="checkbox" name="iDo" value="Containers and movable structures"><span>Containers and movable structures</span></label><label><input type="checkbox" name="iDo" value="Solar"><span>Solar</span></label><label><input type="checkbox" name="iDo" value="Signage and lighting"><span>Signage and lighting</span></label></fieldset>
+        <div class="field" data-for="infra" hidden><label for="iJobs">Projects done so far</label><select id="iJobs"><option>1–5</option><option>6–20</option><option>21–100</option><option>More than 100</option><option>Just starting</option></select></div>
+        <div class="field" data-for="infra" hidden><label for="iTeam">Team size</label><select id="iTeam"><option>Just me</option><option>2–10</option><option>11–50</option><option>More than 50</option></select></div>
+        <div class="field" data-for="investor" hidden><label for="vType">You are</label><select id="vType"><option>Individual investor</option><option>Family office or fund</option><option>Bank or NBFC</option><option>Company</option></select></div>
+        <div class="field" data-for="investor" hidden><label for="vAmt">Amount you could put in</label><select id="vAmt"><option>Under ₹10 lakh</option><option>₹10–50 lakh</option><option>₹50 lakh – ₹2 crore</option><option>Above ₹2 crore</option></select></div>
+        <div class="field" data-for="investor" hidden><label for="vTerm">For how long</label><select id="vTerm"><option>1–3 years</option><option>3–5 years</option><option>5 years or more</option><option>Flexible</option></select></div>
+        <div class="field" data-for="investor" hidden><label for="vRet">Return you look for</label><select id="vRet"><option>Fixed interest</option><option>Share of site revenue</option><option>Either</option></select></div>
+        <fieldset class="field ticks span2" data-for="investor" hidden><legend>Interested in</legend><label><input type="checkbox" name="vWant" value="Funding site set-up"><span>Funding site set-up</span></label><label><input type="checkbox" name="vWant" value="Lending to businesses on sites"><span>Lending to businesses on sites</span></label><label><input type="checkbox" name="vWant" value="A share in a site project"><span>A share in a site project</span></label></fieldset>
         <div class="field"><label for="exName">Name or organisation</label><input id="exName" autocomplete="name" maxlength="80"></div>
         <div class="field"><label for="fReach">Email or phone</label><input id="fReach" autocomplete="tel" maxlength="120"></div>
       </div>
       <input type="hidden" id="exSel">
-      <label class="consent"><input type="checkbox" id="fOk"> <span>I agree to prepare a non-binding expression of interest using these details.</span></label>
+      <label class="consent"><input type="checkbox" id="fOk"> <span id="fOkTxt">I agree to prepare a non-binding expression of interest using these details.</span></label>
       <p class="ferr" id="fErr" role="alert" hidden></p>
       <button class="btn sun finder-go" type="button" id="finderGo">Show businesses and projected revenue</button>
-      <p class="fine">Free. A preliminary report opens below; nothing is sent until you accept it.</p>
+      <p class="fine" id="fFine">Free. A preliminary report opens below; nothing is sent until you accept it.</p>
     </form>
     <div class="trust">
       <div><b>~3,000</b><span>sites across India</span></div>
@@ -1403,21 +1416,21 @@ html{scroll-padding-top:80px}
   /* the report: the businesses that fit this kind of space and size, the ones the surroundings favour first; as many
      as the area holds (each keeps its own footprint) */
   function build(){
-    var sp = $("fSpace").value, area = Math.max(0, +$("fArea").value || 0), ar = $("fAround").value, power = $("fPower").value;
-    var list = B2B.filter(function(b){ return fits(b[5], sp) && b[4] <= area && !(b[6] && power === "Unknown" && b[4] > 3000); })
+    var sp = $("fSpace").value, area = Math.max(0, +$("fArea").value || 0), ar = $("fAround").value, has = ticked("fCond").filter(function(x){ return x !== "none"; }), power = has.indexOf("Electricity") >= 0 ? "Available" : "Not available";
+    var list = B2B.filter(function(b){ return fits(b[5], sp) && b[4] <= area && !(b[6] && power !== "Available" && b[4] > 3000); })
       .map(function(b){ return { b: b, score: (AROUND[ar].indexOf(b[1]) >= 0 ? 1000 : 0) + (b[2] + b[3]) / 2 }; })
       .sort(function(x, y){ return y.score - x.score; });
     var used = 0, pick = [];
     list.forEach(function(x){ if (pick.length < 8 && used + x.b[4] <= area) { pick.push(x.b); used += x.b[4]; } });
     var b2c = B2C.filter(function(c){ return fits(c[3], sp); }).slice(0, 4);
     var lo = pick.reduce(function(s, b){ return s + b[2]; }, 0), hi = pick.reduce(function(s, b){ return s + b[3]; }, 0);
-    return { sp: sp, area: area, pick: pick, b2c: b2c, lo: lo, hi: hi, used: used, cond: $("fCond").value, power: power, lease: $("fLease").value,
+    return { sp: sp, area: area, pick: pick, b2c: b2c, lo: lo, hi: hi, used: used, has: has, cond: has.length ? "has " + has.join(", ").toLowerCase() : "nothing available yet", power: power, lease: $("fLease").value,
       where: $("exLoc").value.trim(), map: $("fMap").value.trim(), around: $("fAround").options[$("fAround").selectedIndex].text,
       role: (document.querySelector('input[name="frole"]:checked') || {}).value || "owner", name: $("exName").value.trim(), reach: $("fReach").value.trim() };
   }
   function text(r){
     return ["RentMySite.ai preliminary report", (r.name ? r.name + " · " : "") + (r.reach || ""), "Location: " + (r.where || "not given") + (r.map ? " (" + r.map + ")" : "") + " · " + r.around,
-      "Space: " + NAMES[r.sp] + ", " + r.area.toLocaleString("en-IN") + " sq ft · " + r.cond + " · electricity " + r.power.toLowerCase() + " · lease " + r.lease.toLowerCase(), "",
+      "Space: " + NAMES[r.sp] + ", " + r.area.toLocaleString("en-IN") + " sq ft · " + r.cond + " · lease " + r.lease.toLowerCase(), "",
       "Businesses that fit (indicative revenue to the site a month):"].concat(r.pick.map(function(b){ return "- " + b[0] + " (" + b[1] + "): " + range(b[2], b[3]); }),
       ["", "Total: " + range(r.lo, r.hi) + " a month, on revenue share (no fixed rent; ratio agreed for the site).",
        r.b2c.length ? "B2C for the customer-facing part: " + r.b2c.map(function(c){ return c[0]; }).join(", ") + "." : "",
@@ -1432,10 +1445,55 @@ html{scroll-padding-top:80px}
     }).join("") : '<li><b>We need a closer look</b><small>Nothing in the catalogue fits this size and kind of space on paper. Send it anyway: our team checks every site.</small></li>';
     $("repB2c").textContent = r.b2c.length ? "For the customer-facing part: " + r.b2c.map(function(c){ return c[0] + " (" + range(c[1], c[2]) + ")"; }).join(", ") + "." : "";
     $("repTotal").textContent = r.pick.length ? range(r.lo, r.hi) : "On survey";
-    $("repShare").textContent = "On revenue share: no fixed rent, and the ratio is agreed for your site. " + (r.cond === "Ready" ? "Ready sites can start the quick uses in the first week." : "The setup for a site that " + r.cond.toLowerCase().replace("needs", "needs") + " is agreed before any work.");
+    $("repShare").textContent = "On revenue share: no fixed rent, and the ratio is agreed for your site. " + (r.has.length === 4 ? "Ready sites can start the quick uses in the first week." : "What the site still needs (" + ["Electricity", "Compound", "Washroom", "Concrete"].filter(function(x){ return r.has.indexOf(x) < 0; }).join(", ").toLowerCase() + ") is set up as agreed before any work.");
     $("repMsg").textContent = "";
     sec.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  function ticked(n){ return [].slice.call(document.querySelectorAll('#finder input[name="' + n + '"]:checked')).map(function(x){ return x.value; }); }
+  $("bSector").innerHTML = SECTORS.map(function(x){ return "<option>" + esc(x) + "</option>"; }).join("") + "<option>Other</option>";
+  // "Nothing available yet" clears the other ticks, and any other tick clears it
+  $("finder").addEventListener("change", function(e){
+    var t = e.target; if (t.name !== "fCond" || !t.checked) return;
+    document.querySelectorAll('#finder input[name="fCond"]').forEach(function(x){ if (x !== t && (t.hasAttribute("data-none") || x.hasAttribute("data-none"))) x.checked = false; });
+  });
+  var ROLE = {
+    owner: ["See businesses for my location", "Locality and city", "Show businesses and projected revenue", "I agree to prepare a non-binding expression of interest using these details.", "Free. A preliminary report opens below; nothing is sent until you accept it."],
+    business: ["Find a space for my business", "Where you want the space", "Send my requirement", "I agree to be contacted by RentMySite.ai about this.", "Free. Our team shares matching sites within 48 hours."],
+    infra: ["Set up sites with us", "Cities or areas you work in", "Send my details", "I agree to be contacted by RentMySite.ai about this.", "Free. Our team calls you within one working day."],
+    investor: ["Invest in site projects", "Cities you prefer (optional)", "Send my details", "I agree to be contacted by RentMySite.ai about this.", "Our team calls you within one working day. Nothing is binding."]
+  };
+  function frole(){ return (document.querySelector('input[name="frole"]:checked') || {}).value || "owner"; }
+  function syncF(){
+    var r = frole(), t = ROLE[r] || ROLE.owner;
+    document.querySelectorAll("#finder [data-for]").forEach(function(el){ el.hidden = el.getAttribute("data-for") !== r; });
+    $("fHead").textContent = t[0]; $("fLocLbl").textContent = t[1]; $("finderGo").textContent = t[2]; $("fOkTxt").textContent = t[3]; $("fFine").textContent = t[4];
+    $("fErr").hidden = true;
+  }
+  document.querySelectorAll('#finder input[name="frole"]').forEach(function(x){ x.addEventListener("change", syncF); }); syncF();
+  function sel(id){ var e = $(id); return e.options[e.selectedIndex].text; }
+  // business, infrastructure partner and investor: their answers go into the enquiry form below, ready to send
+  $("finderGo").addEventListener("click", function(e){
+    var r = frole(); if (r === "owner") return;
+    e.stopImmediatePropagation();
+    var err = $("fErr"), name = $("exName").value.trim(), reach = $("fReach").value.trim(), where = $("exLoc").value.trim();
+    var bad = r !== "investor" && !where ? "Enter " + (r === "business" ? "where you want the space." : "the cities or areas you work in.")
+      : r === "business" && !(+$("bArea").value > 0) ? "Enter the space you need in sq ft."
+      : r === "infra" && !ticked("iDo").length ? "Tick the work you do."
+      : !name ? "Enter your name or organisation." : !reach ? "Enter your email or phone." : !$("fOk").checked ? "Please tick the box so we can contact you." : "";
+    if (bad) { err.textContent = bad; err.hidden = false; return; }
+    err.hidden = true;
+    var lines = r === "business" ? ["Business looking for a space", "Business: " + sel("bSector"), "Where: " + where, "Space needed: " + (+$("bArea").value).toLocaleString("en-IN") + " sq ft · " + sel("bKind"), "Must have: " + (ticked("bNeed").join(", ") || "nothing specific"), "When: " + sel("bWhen")]
+      : r === "infra" ? ["Infrastructure partner", "Work: " + ticked("iDo").join(", "), "Areas: " + where, "Projects done: " + sel("iJobs") + " · team " + sel("iTeam").toLowerCase()]
+      : ["Investor or lender", "Type: " + sel("vType"), "Amount: " + sel("vAmt") + " · for " + sel("vTerm").toLowerCase() + " · return: " + sel("vRet").toLowerCase(), "Interested in: " + (ticked("vWant").join(", ") || "open"), "Cities: " + (where || "any")];
+    var role = r === "business" ? "brand" : "partner";
+    var radio = document.querySelector('#enqForm input[name="role"][value="' + role + '"]'); if (radio) { radio.checked = true; radio.dispatchEvent(new Event("change", { bubbles: true })); }
+    var set = function(id, v){ var el = $(id); if (el && v) el.value = v; };
+    set("fName", name); set("fLoc", where || "Any"); set("fMsg", lines.join("\n"));
+    if (r === "business") set("fSize", String(+$("bArea").value));
+    if (/@/.test(reach)) set("fEmail", reach); else set("fPhone", reach);
+    $("fFine").textContent = "Your details are in the form below. Add what is missing and send it.";
+    $("list").scrollIntoView({ behavior: "smooth", block: "start" });
+  }, true);
   // runs before the older handler on the same button, so the revenue-ideas carousel also gets the kind of space
   $("finderGo").addEventListener("click", function(){
     var err = $("fErr");
