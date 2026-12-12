@@ -484,11 +484,12 @@ nav.tabs button[aria-selected=true]{background:#fff;color:#0b5d63;box-shadow:0 2
 .kpi{border-radius:14px;padding:.8rem 1rem;color:#fff;box-shadow:0 8px 20px -14px rgba(0,0,0,.5)}
 .kpi span{display:block;font-size:.8rem;font-weight:600;opacity:.9}.kpi b{display:block;font-size:1.6rem;line-height:1.2}.kpi small{opacity:.8}
 .kpi.k1{background:linear-gradient(135deg,#0b5d63,#14898a)}.kpi.k2{background:linear-gradient(135deg,#1d6b45,#38a169)}.kpi.k3{background:linear-gradient(135deg,#6a4fd0,#8f7cf0)}.kpi.k4{background:linear-gradient(135deg,#c2412d,#e8775f)}.kpi.k5{background:linear-gradient(135deg,#b07700,#e0a72e)}.kpi.k6{background:linear-gradient(135deg,#334155,#64748b)}
-.ldgroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.7rem;margin:.4rem 0 1rem}
-.ldgroups button{display:flex;align-items:center;gap:.6rem;border:2px solid transparent;border-radius:14px;padding:.85rem 1rem;font-weight:700;font-size:1rem;cursor:pointer;color:var(--c1);background:linear-gradient(135deg,color-mix(in srgb,var(--c1) 10%,#fff),color-mix(in srgb,var(--c2) 14%,#fff));transition:transform .15s,box-shadow .15s}
-.ldgroups button .ic{display:inline-grid;place-items:center;width:2.2rem;height:2.2rem;border-radius:10px;background:#fff;font-size:1.1rem;box-shadow:0 2px 6px rgba(0,0,0,.08)}
-.ldgroups button:hover{transform:translateY(-2px);box-shadow:0 10px 22px -14px var(--c1)}
-.ldgroups button[aria-selected=true]{color:#fff;background:linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 12px 26px -14px var(--c1)}
+.ldgroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.8rem;margin:.4rem 0 1.1rem}
+.ldgroups button{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:.2rem;min-height:96px;border:0;border-radius:14px;padding:1rem 1.1rem;color:#fff;text-align:left;cursor:pointer;background:linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 8px 20px -14px rgba(0,0,0,.5);opacity:.72;transition:transform .15s,box-shadow .15s,opacity .15s}
+.ldgroups button b{font-size:1.35rem;line-height:1.2;font-weight:700}
+.ldgroups button small{font-size:.8rem;opacity:.85;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ldgroups button:hover{opacity:.95;transform:translateY(-2px)}
+.ldgroups button[aria-selected=true]{opacity:1;transform:translateY(-3px);box-shadow:0 0 0 3px #fff,0 0 0 5px var(--c1),0 16px 30px -16px var(--c1)}
 .ldtabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem}
 .ldtabs button{border:1.5px solid color-mix(in srgb,var(--c1) 25%,transparent);background:var(--card);color:var(--c1);border-radius:999px;padding:.32rem .85rem;font-size:.88rem;font-weight:600;cursor:pointer;transition:background .12s}
 .ldtabs button:hover{background:color-mix(in srgb,var(--c1) 8%,transparent)}
@@ -916,8 +917,8 @@ function reportMailBox(el){
     if (off) off.onclick = function(){ if (confirm("Disconnect " + a.email + "? The report will go from the dashboard’s own email.")) api("/reportmail", {method: "DELETE"}).then(function(){ reportMailBox(el); }).catch(fail); };
   }).catch(function(){ el.innerHTML = ""; });
 }
-// group colours: start, end, icon
-var LDG = {"Leads": ["#0b5d63", "#14a38f", "📞"], "Projects": ["#5b3fc4", "#8f7cf0", "🏢"], "Re-approach": ["#c2412d", "#f08a5d", "🔁"], "Lists & info": ["#a86a00", "#e0a72e", "📋"]};
+// group colours: gradient start, end
+var LDG = {"Leads": ["#0b5d63", "#14898a"], "Projects": ["#6a4fd0", "#8f7cf0"], "Re-approach": ["#c2412d", "#e8775f"], "Lists & info": ["#b07700", "#e0a72e"]};
 // Leads data: every tab of the Govianu leads workbook, grouped, searchable, newest first
 function leadsTab(){
   S.ld = S.ld || {group: "", tab: "", q: "", page: 1};
@@ -931,7 +932,7 @@ function leadsTab(){
     V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">All leads</h1><p class="meta">Every Govianu lead – enquiries, site visits, each project, re-approach – updated by itself every 15 minutes' +
         (d.at ? " (last updated <b>" + esc(agoShort(d.at)) + "</b>)" : "") + "." + (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a>' : "") + '</p></div>' + (d.connected && S.me.manager ? '<button class="btn ghost sm" id="ldsync">Sync now</button>' : "") + "</div>" +
       (d.error && S.me.manager ? '<p class="meta" style="color:var(--bad)">Last sync failed: ' + esc(d.error) + "</p>" : "") +
-      (tabs.length ? '<div class="ldgroups" role="tablist" aria-label="Groups">' + groups.map(function(g){ var c = LDG[g] || LDG.Leads; return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><span class="ic">' + c[2] + "</span>" + esc(g) + "</button>"; }).join("") + "</div>" +
+      (tabs.length ? '<div class="ldgroups" role="tablist" aria-label="Groups">' + groups.map(function(g){ var c = LDG[g] || LDG.Leads; var names = tabs.filter(function(t){ return t.group === g; }).map(function(t){ return t.title.trim(); }); return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><b>' + esc(g) + "</b><small>" + esc(names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : "")) + "</small></button>"; }).join("") + "</div>" +
         '<div class="ldtabs" style="--c1:' + (LDG[st.group] || LDG.Leads)[0] + '">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + "</button>"; }).join("") + "</div>" +
         '<section class="card" id="ldbox"><p class="empty">Loading…</p></section><dialog id="ldd" class="pd" aria-label="Row"></dialog>'
       : '<section class="card empty">' + (d.connected ? (S.me.manager ? "The sheet has not been read yet – press <b>Sync now</b>." : "The leads are being loaded – check back in a few minutes.") : S.me.manager ? "Connect the leads sheet below." : "HR / admin has not connected the leads sheet yet.") + "</section>") +
