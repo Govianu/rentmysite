@@ -1472,6 +1472,9 @@ router.delete('/api/govreach/numbers/:n', reachAdmin, h((req) => { try { reachOf
 router.post('/api/govreach/test', mgr, h((req) => { try { return { ...reachOf().makeTest(String(req.body.phone || ''), req.u.name), ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/bring-back', mgr, h((req) => { try { return { ...reachOf().bringBack(String(req.body.phone || ''), req.u.name), ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/ai-on', mgr, h((req) => ({ turnedOn: reachOf().aiOnAll(req.u.name), ...reachOf().stats() })));
+// what the assistant knows about our projects (HR / admin edit it; empty = the default file)
+router.get('/api/govknowledge', mgr, h(() => { const ai = require('./ai'); return { text: ai.projectKnowledge(), own: Boolean(String(require('./store').db.settings.govKnowledge || '').trim()) }; }));
+router.post('/api/govknowledge', mgr, h((req) => { const st = require('./store'); st.db.settings.govKnowledge = String(req.body.text || '').slice(0, 60000); st.save(); return { ok: true, text: require('./ai').projectKnowledge() }; }));
 router.post('/api/govreach/sync', mgr, h(async () => { try { await reachOf().syncSheet(); return reachOf().stats(); } catch (e) { throw err(400, e.message); } }));
 // HR / admin: make the WhatsApp template the first message uses (Meta approves it, usually within minutes)
 router.post('/api/govcalls/alert-template', mgr, h(async () => { try { return await govOf().createAlertTemplate(); } catch (e) { throw err(400, e.message); } }));

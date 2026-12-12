@@ -25,7 +25,9 @@ const MAIN_NUMBER = () => String(process.env.GOVIANU_WA_NUMBER || '8069156374').
 const PROJECT_NAMES = {
   GAG: 'Govianu Ace Grand, Yeshwanthpur', GGOVI: 'Govianu Nakshatra', GJA: 'Govianu Jodidhar Atlantis, Sahakaranagar',
   GGL: 'Govianu Gurikar Luxuria, Mysuru', GRAJ: 'our Rajajinagar project', GCHIK: 'our Chikkamagaluru estate project',
-  GYEL: 'our Yelahanka project', GGOK: 'Govianu Gokulam',
+  GYEL: 'Govianu Parkview, Yelahanka', GGOK: 'Govianu Gokulam, Sanjaynagar', GBOUG: 'Govianu Bougainvilla, Dollars Colony', GSANG: 'Govianu Sangam, Yelahanka',
+  GDPRO: 'Govianu Design Pro, Yeshwanthpur', GPALANI: 'our Sahakar Nagar commercial project', GD21: 'Govianu GD21, Dollars Colony', GHMT: 'Govianu Earthis, HMT Main Road',
+  GSAMP: 'Govianu Sampigehalli, Yelahanka', GSESH: 'one of our projects',
 };
 const SKIP_STATUS = /booking\s*(done|confirmed)|token\s*(paid|received|advance)|registration\s*done|not\s*interested|\bdnd\b|do not (call|disturb)|wrong\s*(no|number)|invalid|booked|already (bought|purchased)|purchased|spam/i;
 
