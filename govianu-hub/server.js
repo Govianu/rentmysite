@@ -63,6 +63,11 @@ r.post('/api/site-event', h(async (req) => {
 const crm = require('./lib/crm');
 r.use('/crm', crm.router);
 
+// ───── public project pages (the Govianu assistant sends these links to customers) ─────
+const projects = require('./lib/govprojects');
+r.get('/projects', (req, res) => res.set('Cache-Control', 'no-store').type('html').send(projects.index()));
+r.get('/projects/:slug', (req, res) => { const html = projects.page(String(req.params.slug)); res.set('Cache-Control', 'no-store').status(html ? 200 : 404).type('html').send(html || projects.index()); });
+
 // ───── hub.govianu.com website: off unless HUB_WEB=on ─────
 // The team works in WhatsApp & Calls inside the RentMySite and PartnerMyBusiness dashboards. The engine keeps running
 // for them (MyOperator webhook, website events and the sites' server-to-server calls with X-Hub-Key); only the hub's
