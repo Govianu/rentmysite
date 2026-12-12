@@ -252,8 +252,13 @@ async function draftGovianu({ timeline, lead, notes }) {
   const fmt = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const sales = String(lead.salesName || '').trim().split(/\s+/)[0];
   const away = require('./govianu').salesAway(lead);
+  // what we know: only from the Govianu chat (a RentMySite / PMB contact's summary of that chat is left out)
+  const known = lead.aiSummary && (lead.brand === 'govianu' || (lead.aiSummaryAt || 0) >= require('./govianu').govStart(lead)) ? lead.aiSummary : '';
+  // their latest message is only a greeting: just greet back and ask how we can help
+  const lastIn = [...timeline].reverse().find((m) => m.who === 'CUSTOMER');
+  const onlyHi = !lead.reachContext && lastIn && /^[\s\W]*(hi+|hello+|hel+o|hey+|hai+|hii+|good\s*(morning|afternoon|evening|day)|namaste|namaskara|namaskaram|vanakkam)[\s\W]*(there|sir|madam|mam|ma'am|team)?[\s\W]*$/i.test(String(lastIn.text || ''));
   const context = [
-    `Caller: name=${lead.name || 'unknown'}, source=${lead.source || 'unknown'}, missed calls=${lead.govMissedCount || 0}, stage=${lead.stage}${lead.aiSummary ? `\nWhat we know so far: ${lead.aiSummary}` : ''}`,
+    `Caller: name=${lead.name || 'unknown'}, source=${lead.source || 'unknown'}, missed calls=${lead.govMissedCount || 0}, stage=${lead.stage}${known ? `\nWhat we know so far: ${known}` : ''}`,
     `Their Govianu sales contact: ${sales || 'not given yet – say "our sales team"'}`,
     lead.reachContext ? `They ${lead.reachVisited ? 'visited a Govianu site' : 'enquired with Govianu'} before (${lead.reachEnquiryAt ? new Date(lead.reachEnquiryAt).toLocaleDateString('en-IN') : 'earlier'}) – ${lead.reachVisited ? 'they saw' : 'about'} ${lead.reachInterest || 'their enquiry'} – and we wrote to them again.${lead.reachCasual ? ` Our message to them was only a casual "Hi … how have you been?". TONE: until they show real interest, write like a friendly person texting – short, informal, warm, no formal greetings, no sales pitch, no long lists. On their first reply, say who we are if they ask, and bring up the earlier ${lead.reachVisited ? 'site visit' : 'enquiry'} casually, e.g. "So a while back you had ${lead.reachVisited ? 'come to see' : 'asked us about'} ${lead.reachInterest || 'one of our projects'} – are you still looking? Happy to chat about it 🙂". Once they are interested (ask about price, availability, a visit, details, or say yes they are looking), switch to a polite, professional tone and help them properly.` : ''} Our records of that enquiry (internal – use them, never quote them or mention our notes / calls that went unanswered):
 ${lead.reachContext}
@@ -262,6 +267,7 @@ Pick up from what they asked about then: if they are still looking, find out wha
     !lead.reachContext && !timeline.some((m) => m.who !== 'CUSTOMER' && m.who !== 'CALL') ? (timeline.some((m) => m.who === 'CALL')
       ? `This is our first WhatsApp message to them: start with "Hi${lead.name ? ' ' + String(lead.name).split(/\s+/)[0] : ''}, thank you for calling Govianu on 8088 330 330." and then continue.`
       : `They wrote to us first and this is our first reply. If they only greeted us (hi / hello) or it is not clear what they want, reply only: "Hi${lead.name ? ' ' + String(lead.name).split(/\s+/)[0] : ''}, welcome to Govianu! How can we help you today?" – do not guess what they want or pitch anything. If they already asked something, answer it.`) : '',
+    onlyHi ? `Their latest message is only a greeting. Reply ONLY with a short greeting and the question how we can help, e.g. "Hi${lead.name ? ' ' + String(lead.name).split(/\s+/)[0] : ''}, welcome to Govianu! How can we help you today?" – nothing else: do not bring up earlier topics, their property, RentMySite or anything you assume they want.` : '',
     notes.length ? `Team notes (internal – never quote them):\n${notes.map((n) => `- ${fmt(n.at)} ${n.by}: ${n.text}`).join('\n')}` : '',
     db.settings.ai.extraInstructions ? `Extra instructions from the team: ${db.settings.ai.extraInstructions}` : '',
     `Current time (India): ${fmt(Date.now())}`,
