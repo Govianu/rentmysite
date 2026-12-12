@@ -447,6 +447,56 @@ dialog.pd::backdrop{background:rgba(12,18,18,.3)}
 .hstep .hic{background:var(--brand);color:#fff;font-weight:700;font-size:.9rem;width:1.9rem;height:1.9rem;flex-basis:1.9rem;border-radius:50%}
 .hstep .hic:empty{background:var(--line);width:.5rem;height:.5rem;flex-basis:.5rem;margin:.5rem .7rem 0}
 .aptiles,.dviews{display:none}
+/* ── livelier look: colour header band, pill tabs, colour KPI tiles, chips, card lift ── */
+header.top{background:linear-gradient(120deg,#0b5d63 0%,#0e7a74 45%,#2c8f6e 100%);border-bottom:0;box-shadow:0 6px 24px -14px rgba(11,93,99,.7)}
+header.top,header.top .logo,header.top .logo span,header.top .who{color:#fff}
+header.top .logo .mark{background:#fff!important;color:#0b5d63!important}
+header.top .pill{color:#fff!important;background:rgba(255,255,255,.14)!important;border-color:rgba(255,255,255,.35)!important}
+header.top .who .av{background:rgba(255,255,255,.2);color:#fff}
+header.top .btn.ghost{color:#fff;border-color:rgba(255,255,255,.45);background:rgba(255,255,255,.06)}
+header.top .btn.ghost:hover{background:rgba(255,255,255,.16)}
+nav.tabs{gap:.35rem;padding:.35rem 0 .6rem}
+nav.tabs button{border:0;border-radius:999px;padding:.38rem .9rem;color:rgba(255,255,255,.82);font-weight:600;transition:background .15s,color .15s}
+nav.tabs button:hover{color:#fff;background:rgba(255,255,255,.12)}
+nav.tabs button[aria-selected=true]{background:#fff;color:#0b5d63;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.card{border-radius:14px;box-shadow:0 1px 2px rgba(16,24,40,.04);transition:box-shadow .18s,transform .18s}
+.card:hover{box-shadow:0 10px 28px -16px rgba(16,24,40,.35)}
+.mystats>div,.ctiles>div{border-radius:14px!important;position:relative;overflow:hidden;transition:transform .15s}
+.mystats>div:hover{transform:translateY(-2px)}
+.mystats>div:nth-child(5n+1){background:linear-gradient(135deg,#e3f4f4,#f3fbfa)!important}
+.mystats>div:nth-child(5n+2){background:linear-gradient(135deg,#e6f6ec,#f4fbf6)!important}
+.mystats>div:nth-child(5n+3){background:linear-gradient(135deg,#fdeee9,#fff7f4)!important}
+.mystats>div:nth-child(5n+4){background:linear-gradient(135deg,#efeafd,#f8f6ff)!important}
+.mystats>div:nth-child(5n+5){background:linear-gradient(135deg,#fdf3dd,#fffaf0)!important}
+.mystats>div::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--brand);opacity:.55}
+.mystats>div:nth-child(5n+2)::before{background:#1d6b45}.mystats>div:nth-child(5n+3)::before{background:#c2412d}.mystats>div:nth-child(5n+4)::before{background:#6a4fd0}.mystats>div:nth-child(5n+5)::before{background:#c48a00}
+.subtabs{gap:.4rem;border-bottom:0}
+.subtabs button{border:1px solid var(--line);border-radius:999px;padding:.32rem .85rem;margin:0;background:var(--card)}
+.subtabs button[aria-selected=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+.dchips{display:flex;flex-wrap:wrap;gap:.5rem;margin:.2rem 0 1rem}
+.dchips button{--hue:175;display:inline-flex;align-items:center;gap:.45rem;border:1.5px solid hsl(var(--hue) 45% 80%);background:hsl(var(--hue) 60% 97%);color:hsl(var(--hue) 55% 25%);border-radius:12px;padding:.5rem .95rem;font-weight:700;cursor:pointer;transition:transform .12s,box-shadow .12s}
+.dchips button small{font-weight:600;opacity:.65}
+.dchips button .dot{width:9px;height:9px;border-radius:50%;background:hsl(var(--hue) 60% 42%)}
+.dchips button:hover{transform:translateY(-1px);box-shadow:0 6px 16px -10px hsl(var(--hue) 60% 30%)}
+.dchips button[aria-selected=true]{background:hsl(var(--hue) 55% 34%);border-color:hsl(var(--hue) 55% 34%);color:#fff}
+.dchips button[aria-selected=true] .dot{background:#fff}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem;margin:0 0 1rem}
+.kpi{border-radius:14px;padding:.8rem 1rem;color:#fff;box-shadow:0 8px 20px -14px rgba(0,0,0,.5)}
+.kpi span{display:block;font-size:.8rem;font-weight:600;opacity:.9}.kpi b{display:block;font-size:1.6rem;line-height:1.2}.kpi small{opacity:.8}
+.kpi.k1{background:linear-gradient(135deg,#0b5d63,#14898a)}.kpi.k2{background:linear-gradient(135deg,#1d6b45,#38a169)}.kpi.k3{background:linear-gradient(135deg,#6a4fd0,#8f7cf0)}.kpi.k4{background:linear-gradient(135deg,#c2412d,#e8775f)}.kpi.k5{background:linear-gradient(135deg,#b07700,#e0a72e)}.kpi.k6{background:linear-gradient(135deg,#334155,#64748b)}
+.ldtabs{display:flex;flex-wrap:wrap;gap:.35rem;margin:0 0 1rem}
+.ldtabs button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:.3rem .65rem;font-size:.86rem;cursor:pointer}
+.ldtabs button span{color:var(--muted);font-size:.78rem}
+.ldtabs button[aria-pressed=true]{border-color:var(--brand);background:var(--brand-soft);color:var(--brand);font-weight:600}
+.ldtw{max-height:68vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.ldt th{position:sticky;top:0;background:var(--wash);z-index:1;white-space:nowrap}
+.ldt td{white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;font-size:.86rem}
+.ldt tbody tr{cursor:pointer}.ldt tbody tr:hover{background:var(--brand-soft)}
+.pager{display:flex;justify-content:center;align-items:center;gap:1rem;margin-top:.8rem}
+.lddl{display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:.35rem 1rem;margin:0}.lddl dt{color:var(--muted);font-size:.84rem}.lddl dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.eopre{white-space:pre-wrap;background:var(--wash);border-radius:10px;padding:1rem;font-size:.84rem;max-height:60vh;overflow:auto;margin:.8rem 0 0}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .mystats>div{background:var(--wash)!important}}
+:root[data-theme=dark] .mystats>div{background:var(--wash)!important}
 </style>
 </head>
 <body>
@@ -586,7 +636,8 @@ function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catc
 function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["projects", "Projects"], ["mydrive", "My drive"], ["leave", "Leave & permission"], ["attendance", "My attendance"], ["help", "How the dashboard works"]];
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
-  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Sales calls"], ["reach", "Re-approach"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
+  if (S.me.manager) t = [["hr", "Overview"], ["calls", "Sales calls"], ["reach", "Re-approach"], ["leads", "Leads data"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
+  if (!S.me.manager && S.me.leadsData) t.splice(2, 0, ["leads", "Leads data"]);
   return t;
 }
 // India time, minutes since midnight
@@ -609,7 +660,7 @@ function render(){
   document.getElementById("pw").onclick = profile;
   document.getElementById("acc").onclick = accountsMenu;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 // the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
 function needsDayIn(m){ var a = m.attendance; return m.me.role !== "admin" && m.workingDay && !m.onLeave && !(a && a.in); }
@@ -819,10 +870,74 @@ function salesCalls(){
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
+    var eo = document.createElement("section"); eo.className = "card eodcard"; eo.style.marginTop = "1rem"; V().appendChild(eo); eodCard(eo, date);
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     document.getElementById("cwho").onchange = function(e){ S.callWho = e.target.value; salesCalls(); };
     V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });
   }).catch(fail);
+}
+// The end-of-day Sales report (calls, potential leads, DPRs of the day) – goes by itself in the evening; preview / send now
+function eodCard(el, date){
+  api("/eod?date=" + date).then(function(r){
+    el.innerHTML = '<div class="row" style="align-items:center;justify-content:space-between"><div style="flex:1 1 320px"><h2 style="margin:0">End of day report</h2><p class="meta" style="margin:.2rem 0 0">Each Sales person’s calls, potential leads and DPR, plus the major tasks from every DPR of the day – one email to <b>' + esc(r.to) + "</b>" + (r.cc ? " (copy " + esc(r.cc) + ")" : "") + ". It goes by itself every evening. " + (r.sentAt ? '<span class="pill ok">Sent ' + esc(agoShort(r.sentAt)) + "</span>" : '<span class="pill warn">Not sent yet for this day</span>') + '</p></div><div style="flex:0 0 auto;display:flex;gap:.5rem"><button class="btn ghost sm" id="eopv">Preview</button><button class="btn sm" id="eosend">' + (r.sentAt ? "Send again" : "Send now") + '</button></div></div><pre class="eopre hidden" id="eotext"></pre>';
+    document.getElementById("eopv").onclick = function(){ var p = document.getElementById("eotext"); p.textContent = "Subject: " + r.subject + "\n\n" + r.text; p.classList.toggle("hidden"); };
+    document.getElementById("eosend").onclick = function(e){
+      if (!confirm("Email the end of day report for " + date + " to " + r.to + (r.cc ? " and " + r.cc : "") + "?")) return;
+      e.target.disabled = true;
+      api("/eod/send", {method: "POST", body: {date: date}}).then(function(){ toast("Report sent"); eodCard(el, date); }).catch(function(x){ e.target.disabled = false; fail(x); });
+    };
+  }).catch(function(){ el.remove(); });
+}
+// Leads data: every tab of the Govianu leads workbook, grouped, searchable, newest first
+function leadsTab(){
+  S.ld = S.ld || {group: "", tab: "", q: "", page: 1};
+  var st = S.ld;
+  api("/leadsdata").then(function(d){
+    var tabs = d.tabs || [], groups = (d.groups || []).filter(function(g){ return tabs.some(function(t){ return t.group === g; }); });
+    if (!groups.length) st.group = "";
+    else if (groups.indexOf(st.group) < 0) st.group = groups[0];
+    var inGroup = tabs.filter(function(t){ return t.group === st.group; });
+    if (!inGroup.some(function(t){ return t.title === st.tab; })) { st.tab = inGroup.length ? inGroup.slice().sort(function(a, b){ return b.total - a.total; })[0].title : ""; st.page = 1; st.q = ""; }
+    var rowsAll = tabs.reduce(function(n, t){ return n + (t.total || 0); }, 0);
+    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Leads data</h1><p class="meta">Every tab of the Govianu leads sheet – enquiries, site visits, each project, re-approach – kept up to date by itself (read again every 15 minutes). ' +
+        (d.at ? "Last read <b>" + esc(agoShort(d.at)) + "</b>." : "Not read yet.") + (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a>' : "") + '</p></div><div style="display:flex;gap:.5rem;align-items:center">' + (d.connected ? '<button class="btn sm" id="ldsync">Sync now</button>' : "") + "</div></div>" +
+      (d.error ? '<p class="note bad-note" style="color:var(--bad)">Last sync failed: ' + esc(d.error) + "</p>" : "") +
+      (S.me.manager ? '<details class="lsform"' + (d.connected ? "" : " open") + '><summary class="linkbtn">' + (d.connected ? "Change the sheet" : "Connect the leads sheet") + '</summary><form class="row" id="ldlink" style="align-items:flex-end;margin:.5rem 0 1rem"><div style="flex:1 1 320px"><label>Google Sheet link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" required></div><div style="flex:0 0 auto"><button class="btn">Connect and sync</button></div></form><p class="meta">Share the sheet with the dashboard’s Google service account as a Viewer first. Tabs named like credentials or passwords are never read.</p></details>' : "") +
+      (tabs.length ? '<div class="kpis">' + '<div class="kpi k1"><span>Tabs</span><b>' + tabs.length + "</b></div>" + groups.map(function(g, i){ var n = tabs.filter(function(t){ return t.group === g; }).reduce(function(s, t){ return s + t.total; }, 0); return '<div class="kpi k' + (i + 2) + '"><span>' + esc(g) + "</span><b>" + n.toLocaleString("en-IN") + '</b><small>rows</small></div>'; }).join("") + '<div class="kpi k6"><span>All rows</span><b>' + rowsAll.toLocaleString("en-IN") + "</b></div></div>" +
+        '<div class="dchips" role="tablist" aria-label="Groups">' + groups.map(function(g, i){ var c = tabs.filter(function(t){ return t.group === g; }).length; return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--hue:' + ((i * 70 + 175) % 360) + '"><span class="dot"></span>' + esc(g) + " <small>" + c + "</small></button>"; }).join("") + "</div>" +
+        '<div class="ldtabs">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + " <span>" + (t.error ? "!" : t.total.toLocaleString("en-IN")) + "</span></button>"; }).join("") + "</div>" +
+        '<section class="card" id="ldbox"><p class="empty">Loading…</p></section><dialog id="ldd" class="pd" aria-label="Row"></dialog>'
+      : '<section class="card empty">' + (d.connected ? "The sheet has not been read yet – press <b>Sync now</b>." : S.me.manager ? "Connect the leads sheet above." : "HR / admin has not connected the leads sheet yet.") + "</section>");
+    var sy = document.getElementById("ldsync"); if (sy) sy.onclick = function(){ sy.disabled = true; sy.textContent = "Reading the sheet…"; api("/leadsdata/sync", {method: "POST"}).then(function(){ toast("Leads data is up to date"); leadsTab(); }).catch(function(e){ fail(e); leadsTab(); }); };
+    var lf = document.getElementById("ldlink"); if (lf) lf.onsubmit = function(e){ e.preventDefault(); var b = lf.querySelector("button"); b.disabled = true; b.textContent = "Reading…"; api("/leadsdata/link", {method: "POST", body: {link: lf.link.value}}).then(function(){ toast("Connected"); leadsTab(); }).catch(function(x){ b.disabled = false; b.textContent = "Connect and sync"; fail(x); }); };
+    V().querySelectorAll("[data-ldg]").forEach(function(b){ b.onclick = function(){ st.group = b.dataset.ldg; st.tab = ""; leadsTab(); }; });
+    V().querySelectorAll("[data-ldt]").forEach(function(b){ b.onclick = function(){ st.tab = b.dataset.ldt; st.page = 1; st.q = ""; leadsTab(); }; });
+    if (st.tab) ldTable();
+  }).catch(fail);
+}
+function ldCell(c){
+  c = String(c || "");
+  if (/^https?:\/\//.test(c)) return '<a href="' + esc(c) + '" target="_blank" rel="noopener">open ↗</a>';
+  var dg = c.replace(/[\s+-]/g, "");
+  if (/^\d{10,12}$/.test(dg)) return '<a href="tel:+' + (dg.length === 10 ? "91" + dg : dg) + '">' + esc(c) + "</a>";
+  return esc(c.length > 90 ? c.slice(0, 88) + "…" : c);
+}
+function ldTable(){
+  var st = S.ld, box = document.getElementById("ldbox");
+  if (!box) return;
+  api("/leadsdata/tab?title=" + encodeURIComponent(st.tab) + "&q=" + encodeURIComponent(st.q || "") + "&page=" + st.page + "&per=50").then(function(t){
+    st.page = t.page;
+    box.innerHTML = '<div class="row" style="align-items:center;margin-bottom:.6rem"><div style="flex:1 1 260px"><h2 style="margin:0">' + esc(t.title) + '</h2><p class="meta" style="margin:0">' + (st.q ? t.found.toLocaleString("en-IN") + " found of " : "") + t.total.toLocaleString("en-IN") + " rows" + (t.dateCol >= 0 ? " · newest first" : "") + '</p></div><form id="ldq" style="flex:0 1 320px;margin:0"><input name="q" type="search" placeholder="Search name, number, project, status…" value="' + esc(st.q || "") + '"></form></div>' +
+      '<div class="tw ldtw"><table class="ldt"><thead><tr>' + t.head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      (t.rows.map(function(r, i){ return '<tr data-ldr="' + i + '">' + r.map(function(c){ return "<td>" + ldCell(c) + "</td>"; }).join("") + "</tr>"; }).join("") || '<tr><td colspan="' + Math.max(1, t.head.length) + '" class="empty">Nothing here' + (st.q ? " for this search" : "") + "</td></tr>") +
+      "</tbody></table></div>" +
+      (t.pages > 1 ? '<div class="pager"><button class="btn ghost sm" data-pg="' + (t.page - 1) + '"' + (t.page <= 1 ? " disabled" : "") + '>‹ Newer</button><span class="meta">Page ' + t.page + " of " + t.pages + '</span><button class="btn ghost sm" data-pg="' + (t.page + 1) + '"' + (t.page >= t.pages ? " disabled" : "") + ">Older ›</button></div>" : "");
+    var q = document.getElementById("ldq"); q.onsubmit = function(e){ e.preventDefault(); st.q = q.q.value.trim(); st.page = 1; ldTable(); };
+    box.querySelectorAll("[data-pg]").forEach(function(b){ b.onclick = function(){ st.page = +b.dataset.pg; ldTable(); box.scrollIntoView({block: "start"}); }; });
+    box.querySelectorAll("[data-ldr]").forEach(function(tr){ tr.onclick = function(e){ if (e.target.closest("a")) return; var r = t.rows[+tr.dataset.ldr], dl = document.getElementById("ldd");
+      dl.innerHTML = '<div class="pd-head"><h2>' + esc(t.title) + '</h2><button class="btn ghost sm" id="lddx">Close</button></div><dl class="lddl">' + t.head.map(function(h, i){ return r[i] ? "<dt>" + esc(h) + "</dt><dd>" + (/^https?:\/\//.test(r[i]) ? ldCell(r[i]) : esc(r[i])) + "</dd>" : ""; }).join("") + "</dl>";
+      document.getElementById("lddx").onclick = function(){ dl.close(); }; dl.showModal(); }; });
+  }).catch(function(e){ box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
 }
 // A Sales person's own lead sheet: link a Google Sheet or upload .xlsx / .csv; potential leads are matched from it
 function leadSheetCard(el, uid){
@@ -1329,11 +1444,11 @@ function dept(){
     if (!views.some(function(v){ return v[0] === S.deptView; })) S.deptView = "overview";
     V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">' + esc(d.name) + '</h1><p class="meta">' +
         (emp ? (key === "sales" ? "Your calls, leads, JVs, tasks and reports – only the ones with your name." : "Your tasks and reports, and the department’s trackers.") : "Team: " + (d.members.map(function(x){ return esc(x.name); }).join(", ") || "nobody yet")) + "</p></div>" +
-        (choices.length > 1 ? '<div class="dsel"><label for="dk">Department</label><select id="dk">' + choices.map(function(c){ return '<option value="' + c.key + '"' + (c.key === key ? " selected" : "") + ">" + esc(c.name) + "</option>"; }).join("") + "</select></div>" : "") + "</div>" +
+        "</div>" + (choices.length > 1 ? '<div class="dchips" role="tablist" aria-label="Departments">' + choices.map(function(c, i){ return '<button role="tab" data-dk="' + esc(c.key) + '" aria-selected="' + (c.key === key) + '" style="--hue:' + ((i * 47 + 175) % 360) + '"><span class="dot"></span>' + esc(c.name) + "</button>"; }).join("") + "</div>" : "") +
       '<div class="subtabs" role="tablist">' + views.map(function(v){ return '<button role="tab" data-view="' + esc(v[0]) + '" aria-selected="' + (S.deptView === v[0]) + '">' + esc(v[1]) + (v[2] !== "" ? " <span>" + v[2] + "</span>" : "") + "</button>"; }).join("") + "</div>" +
       '<select class="vsel" id="vsel" aria-label="Section">' + views.map(function(v){ return '<option value="' + esc(v[0]) + '"' + (S.deptView === v[0] ? " selected" : "") + ">" + esc(v[1]) + (v[2] !== "" ? " (" + v[2] + ")" : "") + "</option>"; }).join("") + "</select>" +
       '<div id="dv"></div><dialog id="pd" class="pd" aria-label="Details"></dialog>';
-    var dk = document.getElementById("dk"); if (dk) dk.onchange = function(){ S.deptKey = dk.value; S.deptView = ""; dept(); };
+    V().querySelectorAll("[data-dk]").forEach(function(b){ b.onclick = function(){ S.deptKey = b.dataset.dk; S.deptView = ""; dept(); }; });
     var go = function(v){ S.deptView = v; S.tvQ = ""; S.df = null; dept(); };
     V().querySelectorAll("[data-view]").forEach(function(b){ b.onclick = function(){ go(b.dataset.view); }; });
     document.getElementById("vsel").onchange = function(e){ go(e.target.value); };
