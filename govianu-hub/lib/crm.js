@@ -1378,7 +1378,7 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.staffChat && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr, desk: !req.mgr && onDesk(req.u) };
   if (req.mgr) {

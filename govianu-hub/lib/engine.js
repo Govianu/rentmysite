@@ -248,8 +248,10 @@ async function handleWhatsApp(ev) {
 
   switch (ev.event_type) {
     case 'message.received': {
-      if (lineBrand) console.log(`[${lineBrand}] WhatsApp received on the ${lineBrand} number from …${String(phone).slice(-4)}${isStaff ? ' – a staff phone, so not added as a lead' : ''}`);
-      if (isStaff) return; // staff replying to an alert
+      const staffChat = isStaff && lineBrand === gov.BRAND; // a colleague writing to a Govianu number: the assistant answers them too
+      if (lineBrand) console.log(`[${lineBrand}] WhatsApp received on the ${lineBrand} number${p.phone_number_id ? ' (id ' + p.phone_number_id + ')' : ''} from …${String(phone).slice(-4)}${staffChat ? ' – a staff phone: the assistant answers, not given to Sales' : isStaff ? ' – a staff phone, so not added as a lead' : ''}`);
+      else console.log(`[whatsapp] received on number id ${p.phone_number_id || ev.system_identifier || '?'} (not a Govianu / PMB number in the settings) from …${String(phone).slice(-4)}`);
+      if (isStaff && !staffChat) return; // staff replying to an alert on the main number
       const text = textOf(p.data);
       // someone we approached first answers STOP / not interested: no more messages, no AI reply
       if ((require('./outreach').isOutreach(db.leads[phone]) || reach().isReach(db.leads[phone])) && require('./outreach').OPT_OUT.test(String(text))) {
@@ -268,8 +270,9 @@ async function handleWhatsApp(ev) {
       if (lead.brand !== gov.BRAND) gov.setActive(lead, lineBrand === gov.BRAND);
       // WhatsApp's 24-hour window belongs to the number they wrote to, so replies go from that number
       if (myop.extraWaIds()) lead.waVia = myop.viaOfWaId(p.phone_number_id || ev.system_identifier) || 'main';
-      autoAssign(lead);
-      if (gov.isGov(lead) && !gov.salesOf(lead) && !reach().quiet(lead)) await gov.assign(lead, { why: 'WhatsApp message' });
+      if (staffChat) lead.staffChat = true;
+      if (!staffChat) autoAssign(lead);
+      if (!staffChat && gov.isGov(lead) && !gov.salesOf(lead) && !reach().quiet(lead)) await gov.assign(lead, { why: 'WhatsApp message' });
       lead.lastInboundAt = at;
       const pin = String(text).match(/https?:\/\/(?:maps\.google\.[a-z.]+\/\S*|(?:www\.)?google\.[a-z.]+\/maps\S*|maps\.app\.goo\.gl\/\S+|goo\.gl\/maps\/\S+)/i);
       if (pin) { lead.mapPin = pin[0]; lead.mapPinAt = at; }
@@ -282,7 +285,8 @@ async function handleWhatsApp(ev) {
       const pend = openPending(lead, 'message', text, at);
       const emp = employee(lead.assignedTo);
       if (pin) await markHot(lead);
-      if (pend.count === 1 && shouldAlert(lead) && gov.isGov(lead)) await gov.alertSales(lead, `💬 ${lead.name || fmtPhone(phone)} messaged the Govianu WhatsApp: "${text.slice(0, 120)}"`);
+      if (staffChat) { /* a colleague: no alerts */ }
+      else if (pend.count === 1 && shouldAlert(lead) && gov.isGov(lead)) await gov.alertSales(lead, `💬 ${lead.name || fmtPhone(phone)} messaged the Govianu WhatsApp: "${text.slice(0, 120)}"`);
       else if (pend.count === 1 && shouldAlert(lead)) {
         const who = emp && !isShared(emp) ? [emp] : alertTeam(lead.brand);
         const head = emp && !isShared(emp) ? '💬' : '💬 NEW – first to reply gets this lead:';
@@ -648,7 +652,7 @@ Reply: ${opts.join(' / ')}`;
 // ───────────────────────── AI meanwhile-reply ─────────────────────────
 const aiTimers = new Map();
 function scheduleAi(phone) {
-  if (!db.settings.ai.enabled || !aiConfigured()) return;
+  if (!db.settings.ai.enabled || !aiConfigured()) { console.log(`[ai] not answering …${String(phone).slice(-4)}: ${!db.settings.ai.enabled ? 'AI replies are switched off in the Hub settings' : 'no ANTHROPIC_API_KEY in the hub .env'}`); return; }
   clearTimeout(aiTimers.get(phone));
   aiTimers.set(phone, setTimeout(() => aiReply(phone).catch((e) => console.error('[ai]', e.message)), db.settings.ai.delaySec * 1000));
 }
@@ -797,7 +801,11 @@ async function aiNudge(phone, { send = false, instruction = '', text = '' } = {}
 async function aiReply(phone) {
   const pend = db.pending[phone];
   const lead = db.leads[phone];
-  if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || aiStopped(lead)) return;
+  if (!pend || pend.status !== 'open' || !lead || !windowOpen(lead) || aiStopped(lead)) {
+    const why = !lead ? 'no such contact' : !pend || pend.status !== 'open' ? 'a team member already answered' : !windowOpen(lead) ? 'their 24-hour WhatsApp window is closed' : lead.aiPausedManual ? 'the assistant was switched off for them by hand' : 'a team member took over the chat';
+    console.log(`[ai] not answering …${String(phone).slice(-4)}: ${why}`);
+    return;
+  }
   // remembered, so the sweep below can try again if this attempt is lost (restart) or fails (AI error)
   pend.aiTriedAt = now(); pend.aiTries = (pend.aiTriedFor === lead.lastInboundAt ? pend.aiTries || 0 : 0) + 1; pend.aiTriedFor = lead.lastInboundAt;
   // an RMS / PMB contact talking to Govianu: the Govianu assistant reads only the Govianu part of the chat
@@ -806,7 +814,7 @@ async function aiReply(phone) {
   const feasibility = lead.brand === 'pmb' || gov.isGov(lead) ? '' : await feasibilityText(lead, timeline).catch((e) => { console.error('[ai] feasibility:', e.message); return ''; });
   const out = await draftReply({ timeline, lead, notes, feasibility });
   const hl = (db.aiHealth ||= { fails: 0 });
-  if (!out) { hl.fails++; hl.lastFailAt = now(); hl.lastError = require('./ai').aiLastError() || 'the AI did not answer'; pend.aiError = hl.lastError; save(); return; }
+  if (!out) { console.log(`[ai] no reply for …${String(phone).slice(-4)}: ${require('./ai').aiLastError() || 'the AI did not answer'}`); hl.fails++; hl.lastFailAt = now(); hl.lastError = require('./ai').aiLastError() || 'the AI did not answer'; pend.aiError = hl.lastError; save(); return; }
   Object.assign(hl, { fails: 0, lastOkAt: now() });
   delete pend.aiError;
   pend.aiRepliedFor = lead.lastInboundAt; // handled (a reply, or the AI decided none is needed)
@@ -816,7 +824,9 @@ async function aiReply(phone) {
   lead.aiSummary = out.summary; lead.aiSummaryAt = now();
   if (isGov) {
     if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
-    if (out.reply.trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; }
+    if (out.reply.trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; console.log(`[ai] answered …${String(phone).slice(-4)} from ${lead.waVia || 'govianu'}`); }
+    else console.log(`[ai] …${String(phone).slice(-4)}: no reply needed (${out.stage})`);
+    if (lead.staffChat) return save(); // a colleague testing: never given to Sales
     // a re-approached lead who looks like a buyer: given to a Sales person now (then on the dashboard, alerted)
     if (reach().quiet(lead) && (['qualified', 'needs_human'].includes(out.stage) || out.rating >= 4)) {
       await gov.assign(lead, { why: 're-approach – interested' });
