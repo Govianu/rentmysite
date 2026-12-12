@@ -1092,6 +1092,8 @@ function numbersBox(d){
     '<div class="tw"><table class="ptable"><tbody>' + ns.map(function(n){
       return "<tr><td><b>" + esc(n.number) + "</b>" + (n.from === "main" ? ' <span class="meta">main Govianu number</span>' : "") + '</td><td class="meta">' + (n.from === "main" ? "" : n.ready ? "WhatsApp id " + esc(n.id) : '<span style="color:var(--warn)">waiting for its WhatsApp id – add it again with the id</span>') + '</td><td class="meta">' + (n.from === "dashboard" ? "added here" : n.from === "server" ? "server settings" : "") + "</td><td>" + (admin && n.from === "dashboard" ? '<button class="linkbtn" data-rmnum="' + esc(n.number) + '">Remove</button>' : "") + "</td></tr>";
     }).join("") + "</tbody></table></div>" +
+    ((d.spamList || []).length ? '<details style="margin-top:.5rem"><summary style="cursor:pointer"><b>Spam and removed contacts (' + d.spamList.length + ')</b> <span class="meta">– the assistant does not answer them; bring back anyone who is not spam</span></summary><div class="tw"><table class="ptable"><tbody>' +
+      d.spamList.map(function(x){ return "<tr><td><b>" + esc(x.name || showPhone(x.phone)) + '</b><div class="meta">' + (x.name ? esc(showPhone(x.phone)) : "") + '</div></td><td class="meta">' + (x.spam ? "Spam" : "Removed") + (x.by ? " by " + esc(x.by) : "") + (x.at ? " · " + when(x.at) : "") + '</td><td class="meta">' + (x.lastIn ? "last wrote " + when(x.lastIn) : "") + '</td><td><button class="btn sm" data-bringback="' + esc(x.phone) + '">Not spam – bring back</button></td></tr>'; }).join("") + "</tbody></table></div></details>" : "") +
     (admin ? '<details style="margin-top:.5rem"><summary style="cursor:pointer"><b>Add a WhatsApp number</b></summary><div class="row" style="gap:.5rem;flex-wrap:wrap;align-items:flex-end;margin-top:.5rem">' +
       '<label>Number<input id="nnum" placeholder="80 4713 7344" style="width:11rem"></label>' +
       '<label>WhatsApp phone number id <span class="meta">(optional – found by itself if it is in the Govianu MyOperator account)</span><input id="nid" style="width:14rem"' + ((d.unlinkedIds || []).length ? ' list="nids"' : "") + '></label>' +
@@ -1102,6 +1104,9 @@ function numbersBox(d){
       '<p class="meta" style="margin:.4rem 0 0">New numbers send the re-approach "Hi" too once their template is approved (Create / check above), and their chats appear here like the others. MyOperator must send this number\'s WhatsApp messages to the dashboard\'s webhook.</p></details>' : "") + "</div>";
 }
 function wireNumbers(el, again){
+  el.querySelectorAll("[data-bringback]").forEach(function(b){ b.onclick = function(){
+    b.disabled = true; api("/govreach/bring-back", {method: "POST", body: {phone: b.dataset.bringback}}).then(function(r){ toast((r.name || showPhone(r.phone)) + " brought back – the assistant answers them again"); again(); }).catch(function(e){ b.disabled = false; fail(e); });
+  }; });
   var on = el.querySelector("#aion");
   if (on) on.onclick = function(){
     if (!confirm("Turn the assistant back on in every Govianu chat where it was switched off? Spam / wrong numbers stay off.")) return;

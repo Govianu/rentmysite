@@ -465,7 +465,7 @@ function stats() {
   const s = st();
   return { settings: settings(), counts: counts(), total: Object.keys(s.rows).length, sentToday: s.day.date === today() ? s.day.n : 0, importedAt: s.importedAt || null, lastImport: s.lastImport || null,
     senders: senders().map((x) => ({ ...x, today: s.day.date === today() ? (s.day.by || {})[x.key] || 0 : 0 })), opener: HI_TEXT, oldTemplate: TEMPLATE_NAME,
-    numbers: numbersList(), unlinkedIds: unlinkedIds(), aiOff: aiOff().length,
+    numbers: numbersList(), unlinkedIds: unlinkedIds(), aiOff: aiOff().length, spamList: spamList(),
     sync: s.sync, sheet: sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '', source: Boolean(sourceId()), serviceEmail: serviceEmail(), template: HI_NAME, sent: sentList(), failReasons: failReasons() };
 }
 // ── WhatsApp numbers added in the dashboard (db.settings.reachNumbers) ──
@@ -517,6 +517,18 @@ function removeNumber(number) {
 }
 // Govianu chats where the assistant was switched off by hand (stopped in the chat, or removed from the Sales list) – not spam
 const aiOff = () => Object.values(db.leads).filter((l) => require('./govianu').everGov(l) && l.aiPausedManual && !l.spam);
+// Govianu contacts marked as spam or removed from the Sales list – shown so they can be brought back
+const spamList = () => Object.values(db.leads).filter((l) => require('./govianu').everGov(l) && (l.spam || l.govRemoved))
+  .sort((a, b) => (b.lastInboundAt || b.spamAt || b.govRemovedAt || 0) - (a.lastInboundAt || a.spamAt || a.govRemovedAt || 0)).slice(0, 200)
+  .map((l) => ({ phone: l.phone, name: l.name || '', spam: Boolean(l.spam), by: l.spamBy || l.govRemovedBy || '', at: l.spamAt || l.govRemovedAt || null, lastIn: l.lastInboundAt || null }));
+function bringBack(phone, by) {
+  const l = db.leads[normPhone(phone) || phone];
+  if (!l || !(l.spam || l.govRemoved)) throw new Error('Not in the spam / removed list');
+  Object.assign(l, { spam: false, spamBy: '', spamAt: null, govRemoved: false, govRemovedBy: '', govRemovedAt: null, aiPaused: false, aiPausedManual: false, aiPausedBy: null });
+  logActivity(null, 'ai_resumed', l, (by || 'Someone') + ' brought this contact back (not spam) – the assistant answers them again');
+  save();
+  return { phone: l.phone, name: l.name || '' };
+}
 function aiOnAll(by) {
   const list = aiOff();
   for (const l of list) Object.assign(l, { aiPaused: false, aiPausedManual: false, aiPausedAt: now(), aiPausedBy: null });
@@ -546,4 +558,4 @@ function start() {
   setInterval(() => { if (sourceId() && now() - (st().importedAt || 0) > 20 * 3600_000) importLeads().catch((e) => console.error('[re-approach import]', e.message)); }, 60 * 60_000).unref();
 }
 
-module.exports = { aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
+module.exports = { spamList, bringBack, aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
