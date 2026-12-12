@@ -860,7 +860,7 @@ router.get('/api/me', h((req) => ({
   // calls show for Sales and for anyone whose phone number is linked to MyOperator
   // My calls shows only for people whose calls come through the company MyOperator number (810); own-SIM phones are not visible to us
   calls: { show: isSales(req.u) && calls.linked(req.u), linked: isSales(req.u) && calls.linked(req.u), sales: isSales(req.u) },
-  leadsData: Boolean(req.mgr || isSales(req.u)),
+  leadsData: true,
 })));
 router.post('/api/password', h((req) => {
   if (!checkPw(req.body.old, req.u.pw)) throw err(400, 'Current password is wrong');
@@ -1496,10 +1496,10 @@ router.post('/api/sheet/sync', mgr, h(async () => {
 
 // ───────── Leads data: the whole Govianu leads workbook (every tab), read-only, for HR / admin and Sales
 const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save, now });
-const ldOk = (req) => { if (!req.mgr && !isSales(req.u)) throw err(403, 'Leads data is for the Sales team and HR / admin'); };
+const ldOk = () => {}; // everyone signed in sees All leads
 router.get('/api/leadsdata', h((req) => { ldOk(req); return leadsData.summary(); }));
 router.get('/api/leadsdata/tab', h((req) => { ldOk(req); return leadsData.page(String(req.query.title || ''), { q: req.query.q, page: req.query.page, per: req.query.per }); }));
-router.post('/api/leadsdata/sync', h(async (req) => { ldOk(req); try { return await leadsData.sync(); } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));
+router.post('/api/leadsdata/sync', mgr, h(async (req) => { ldOk(req); try { return await leadsData.sync(); } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));
 router.post('/api/leadsdata/link', mgr, h(async (req) => { leadsData.link(req.body.link); return leadsData.sync().catch(() => leadsData.summary()); }));
 
 // ───────── End-of-day report: one email for the whole office – each team's DPRs summed up in 2-3 lines (AI), and
