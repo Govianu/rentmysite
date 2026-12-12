@@ -484,10 +484,15 @@ nav.tabs button[aria-selected=true]{background:#fff;color:#0b5d63;box-shadow:0 2
 .kpi{border-radius:14px;padding:.8rem 1rem;color:#fff;box-shadow:0 8px 20px -14px rgba(0,0,0,.5)}
 .kpi span{display:block;font-size:.8rem;font-weight:600;opacity:.9}.kpi b{display:block;font-size:1.6rem;line-height:1.2}.kpi small{opacity:.8}
 .kpi.k1{background:linear-gradient(135deg,#0b5d63,#14898a)}.kpi.k2{background:linear-gradient(135deg,#1d6b45,#38a169)}.kpi.k3{background:linear-gradient(135deg,#6a4fd0,#8f7cf0)}.kpi.k4{background:linear-gradient(135deg,#c2412d,#e8775f)}.kpi.k5{background:linear-gradient(135deg,#b07700,#e0a72e)}.kpi.k6{background:linear-gradient(135deg,#334155,#64748b)}
-.ldtabs{display:flex;flex-wrap:wrap;gap:.35rem;margin:0 0 1rem}
-.ldtabs button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:.3rem .65rem;font-size:.86rem;cursor:pointer}
-.ldtabs button span{color:var(--muted);font-size:.78rem}
-.ldtabs button[aria-pressed=true]{border-color:var(--brand);background:var(--brand-soft);color:var(--brand);font-weight:600}
+.ldgroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.7rem;margin:.4rem 0 1rem}
+.ldgroups button{display:flex;align-items:center;gap:.6rem;border:2px solid transparent;border-radius:14px;padding:.85rem 1rem;font-weight:700;font-size:1rem;cursor:pointer;color:var(--c1);background:linear-gradient(135deg,color-mix(in srgb,var(--c1) 10%,#fff),color-mix(in srgb,var(--c2) 14%,#fff));transition:transform .15s,box-shadow .15s}
+.ldgroups button .ic{display:inline-grid;place-items:center;width:2.2rem;height:2.2rem;border-radius:10px;background:#fff;font-size:1.1rem;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+.ldgroups button:hover{transform:translateY(-2px);box-shadow:0 10px 22px -14px var(--c1)}
+.ldgroups button[aria-selected=true]{color:#fff;background:linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 12px 26px -14px var(--c1)}
+.ldtabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem}
+.ldtabs button{border:1.5px solid color-mix(in srgb,var(--c1) 25%,transparent);background:var(--card);color:var(--c1);border-radius:999px;padding:.32rem .85rem;font-size:.88rem;font-weight:600;cursor:pointer;transition:background .12s}
+.ldtabs button:hover{background:color-mix(in srgb,var(--c1) 8%,transparent)}
+.ldtabs button[aria-pressed=true]{background:var(--c1);border-color:var(--c1);color:#fff}
 .ldtw{max-height:68vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
 .ldt th{position:sticky;top:0;background:var(--wash);z-index:1;white-space:nowrap}
 .ldt td{white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;font-size:.86rem}
@@ -911,6 +916,8 @@ function reportMailBox(el){
     if (off) off.onclick = function(){ if (confirm("Disconnect " + a.email + "? The report will go from the dashboard’s own email.")) api("/reportmail", {method: "DELETE"}).then(function(){ reportMailBox(el); }).catch(fail); };
   }).catch(function(){ el.innerHTML = ""; });
 }
+// group colours: start, end, icon
+var LDG = {"Leads": ["#0b5d63", "#14a38f", "📞"], "Projects": ["#5b3fc4", "#8f7cf0", "🏢"], "Re-approach": ["#c2412d", "#f08a5d", "🔁"], "Lists & info": ["#a86a00", "#e0a72e", "📋"]};
 // Leads data: every tab of the Govianu leads workbook, grouped, searchable, newest first
 function leadsTab(){
   S.ld = S.ld || {group: "", tab: "", q: "", page: 1};
@@ -924,8 +931,8 @@ function leadsTab(){
     V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">All leads</h1><p class="meta">Every Govianu lead – enquiries, site visits, each project, re-approach – updated by itself every 15 minutes' +
         (d.at ? " (last updated <b>" + esc(agoShort(d.at)) + "</b>)" : "") + "." + (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a>' : "") + '</p></div>' + (d.connected && S.me.manager ? '<button class="btn ghost sm" id="ldsync">Sync now</button>' : "") + "</div>" +
       (d.error && S.me.manager ? '<p class="meta" style="color:var(--bad)">Last sync failed: ' + esc(d.error) + "</p>" : "") +
-      (tabs.length ? '<div class="subtabs keep" role="tablist" aria-label="Groups">' + groups.map(function(g){ return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '">' + esc(g) + "</button>"; }).join("") + "</div>" +
-        '<div class="ldtabs">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + "</button>"; }).join("") + "</div>" +
+      (tabs.length ? '<div class="ldgroups" role="tablist" aria-label="Groups">' + groups.map(function(g){ var c = LDG[g] || LDG.Leads; return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><span class="ic">' + c[2] + "</span>" + esc(g) + "</button>"; }).join("") + "</div>" +
+        '<div class="ldtabs" style="--c1:' + (LDG[st.group] || LDG.Leads)[0] + '">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + "</button>"; }).join("") + "</div>" +
         '<section class="card" id="ldbox"><p class="empty">Loading…</p></section><dialog id="ldd" class="pd" aria-label="Row"></dialog>'
       : '<section class="card empty">' + (d.connected ? (S.me.manager ? "The sheet has not been read yet – press <b>Sync now</b>." : "The leads are being loaded – check back in a few minutes.") : S.me.manager ? "Connect the leads sheet below." : "HR / admin has not connected the leads sheet yet.") + "</section>") +
       (S.me.manager ? '<details class="lsform" style="margin-top:1rem"' + (d.connected ? "" : " open") + '><summary class="linkbtn">' + (d.connected ? "Change the sheet" : "Connect the leads sheet") + '</summary><form class="row" id="ldlink" style="align-items:flex-end;margin:.5rem 0 1rem"><div style="flex:1 1 320px"><label>Google Sheet link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" required></div><div style="flex:0 0 auto"><button class="btn">Connect and sync</button></div></form><p class="meta">Share the sheet with the dashboard’s Google service account as a Viewer first. Tabs named like credentials or passwords are never read.</p></details>' : "");
