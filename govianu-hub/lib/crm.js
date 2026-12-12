@@ -1300,8 +1300,33 @@ router.get('/api/calls/:id/recording', h(async (req, res) => {
 
 // Callyzer (Sales phones): status for HR, and "Sync now"
 const salesPhones = () => new Set(db.users.filter((u) => u.active !== false && isSales(u)).flatMap(phonesOf));
-router.get('/api/callyzer', mgr, h(() => callyzer.status(salesPhones())));
-router.post('/api/callyzer/sync', mgr, h(async () => ({ ...(await callyzer.pull()), ...callyzer.status(salesPhones()) })));
+// One person, two phones in Callyzer ("sujesh" and "Sujesh", "pooja" and "Pooja"): a Callyzer phone nobody has yet joins
+// the person who already has a Callyzer phone of the same name (capitals and spaces ignored) – or, if none of that name is
+// linked yet, the one active employee with exactly that name. It becomes an extra number on their profile, so all their
+// calls (past ones too) show under one name.
+const czKey = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+function linkCallyzerTwins() {
+  const owner = (p) => db.users.find((u) => u.active !== false && phonesOf(u).includes(p));
+  const groups = {};
+  for (const e of callyzer.employees()) if (e.phone && czKey(e.name)) (groups[czKey(e.name)] ||= []).push(e.phone);
+  const added = [];
+  for (const [k, phones] of Object.entries(groups)) {
+    const owners = [...new Set(phones.map(owner).filter(Boolean))];
+    let u = owners.length === 1 ? owners[0] : null;
+    if (!owners.length) { const same = db.users.filter((x) => x.active !== false && czKey(x.name) === k); if (same.length === 1) u = same[0]; }
+    if (!u) continue;
+    for (const p of phones) {
+      if (owner(p) || phonesOf(u).length >= 6) continue;
+      u.phones = [...(u.phones || []), p]; (u.phonesAuto ||= []).push({ phone: p, at: Date.now(), why: 'Callyzer: same name' });
+      added.push(u.name + ' ' + fmtPhone(p));
+    }
+  }
+  if (added.length) { save(); console.log('[callyzer] linked second numbers:', added.join(', ')); }
+  return added;
+}
+setInterval(() => { try { linkCallyzerTwins(); } catch (e) { console.error('[callyzer link]', e.message); } }, 10 * 60_000).unref();
+router.get('/api/callyzer', mgr, h(() => { linkCallyzerTwins(); return callyzer.status(salesPhones()); }));
+router.post('/api/callyzer/sync', mgr, h(async () => { const r = await callyzer.pull(); const linked = linkCallyzerTwins(); return { ...r, linked, ...callyzer.status(salesPhones()) }; }));
 
 // ───────── Govianu missed calls (8088 330 330): the caller, who has them, and the WhatsApp chat ─────────
 // Sales sees the callers given to them; HR / admin see all and can move one to someone else.
@@ -2363,4 +2388,4 @@ router.post('/api/google-key', mgr, h((req) => {
 router.post('/api/expected', mgr, h((req) => { const r = addExpected(req.body || {}); if (r.status !== 'has-account') syncSoon(); return r; }));
 router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected || []).filter((x) => x.id !== req.params.id); if (db.sheetRows?.byUser) delete db.sheetRows.byUser['x:' + req.params.id]; save(); return { ok: true }; }));
 
-module.exports = { router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { linkCallyzerTwins, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };

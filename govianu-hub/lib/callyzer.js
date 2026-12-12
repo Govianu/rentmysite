@@ -161,4 +161,5 @@ function status(knownPhones) {
     unmatched: knownPhones ? emps.filter((e) => !knownPhones.has(e.phone)).map((e) => ({ name: e.name, phone: e.phone })) : [],
   };
 }
-module.exports = { pull, start, fromWebhook, toCall, list, get, status, flush };
+const employees = () => Object.values(st.employees);
+module.exports = { employees, pull, start, fromWebhook, toCall, list, get, status, flush };
