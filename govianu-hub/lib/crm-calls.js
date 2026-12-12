@@ -27,7 +27,7 @@ function partIn(c, me) {
   // A missed call on the Govianu number (8088) belongs to the Sales person it was given to, not to everyone whose
   // phone it rang on. Whoever answers a Govianu call still gets it as theirs (below).
   const lead = db.leads[c.phone];
-  const skipMiss = Boolean(lead?.spam || lead?.govRemoved); // spam / test numbers removed on the dashboard: never a missed call
+  const skipMiss = Boolean(lead?.spam || lead?.govRemoved || lead?.testNumber); // spam / test numbers removed on the dashboard: never a missed call
   const govMiss = c.lineBrand === 'govianu' && c.direction !== 'outgoing' && c.status !== 'bridged';
   if (govMiss) return !skipMiss && lead?.salesId === me.uid ? 'missed' : null;
   const legs = (c.legs || []).filter((l) => l.type === 'agent');

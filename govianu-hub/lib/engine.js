@@ -87,7 +87,8 @@ const aiStopped = (lead) => Boolean(lead.aiPaused && !gov.aiCovers(lead));
 const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && lead && !aiStopped(lead));
 // re-approached leads nobody has been given yet: no alerts (they come once the assistant finds them interested)
 // marked as spam or removed from the Sales list on the dashboard (test numbers): never a missed call, alert or reminder
-const ignored = (lead) => Boolean(lead?.spam || lead?.govRemoved);
+// test numbers: the assistant still answers them
+const ignored = (lead) => Boolean(lead?.spam || lead?.govRemoved || lead?.testNumber);
 const shouldAlert = (lead) => !ignored(lead) && !reach().quiet(lead) && (isHot(lead) || !aiHandles(lead));
 const reach = () => require('./govreach');
 async function alertLeadTeam(lead, text) {
@@ -254,12 +255,13 @@ async function handleWhatsApp(ev) {
 
   switch (ev.event_type) {
     case 'message.received': {
-      const staffChat = isStaff && lineBrand === gov.BRAND; // a colleague writing to a Govianu number: the assistant answers them too
+      try { reach().fixTestNumbers(); } catch (e) { console.error('[govianu] test numbers', e.message); }
+      const staffChat = (isStaff || Boolean(db.leads[phone]?.testNumber)) && lineBrand === gov.BRAND; // a colleague writing to a Govianu number: the assistant answers them too
       if (lineBrand) console.log(`[${lineBrand}] WhatsApp received on the ${lineBrand} number${p.phone_number_id ? ' (id ' + p.phone_number_id + ')' : ''} from …${String(phone).slice(-4)}${staffChat ? ' – a staff phone: the assistant answers, not given to Sales' : isStaff ? ' – a staff phone, so not added as a lead' : ''}`);
       else console.log(`[whatsapp] received on number id ${p.phone_number_id || ev.system_identifier || '?'} (not a Govianu / PMB number in the settings) from …${String(phone).slice(-4)}`);
       if (isStaff && !staffChat) return; // staff replying to an alert on the main number
       const text = textOf(p.data);
-      if (ignored(db.leads[phone])) { // spam / removed: the message is kept, nothing else happens
+      if (db.leads[phone]?.spam || db.leads[phone]?.govRemoved) { // spam / removed: the message is kept, nothing else happens
         const l = db.leads[phone];
         db.messages.push({ id: uid(), myopId: p.id, phone, brand: l.brand, dir: 'in', by: 'customer', text, at: Date.parse(p.created || ev.timestamp) || now(), status: 'received' });
         console.log(`[whatsapp] …${String(phone).slice(-4)} is marked as spam / removed: no alerts, no reply`);

@@ -1378,7 +1378,7 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.staffChat && !staffPhones().has(l.phone) && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staffPhones().has(l.phone) && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr, desk: !req.mgr && onDesk(req.u) };
   if (req.mgr) {
@@ -1469,6 +1469,7 @@ router.post('/api/govreach/run', mgr, h((req) => reachOf().setOn(Boolean(req.bod
 const reachAdmin = (req, res, next) => (req.u.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only' }));
 router.post('/api/govreach/numbers', reachAdmin, h(async (req) => { try { const r = await reachOf().addNumber(req.body || {}, req.u.name); return { ...r, ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.delete('/api/govreach/numbers/:n', reachAdmin, h((req) => { try { reachOf().removeNumber(req.params.n); return reachOf().stats(); } catch (e) { throw err(400, e.message); } }));
+router.post('/api/govreach/test', mgr, h((req) => { try { return { ...reachOf().makeTest(String(req.body.phone || ''), req.u.name), ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/bring-back', mgr, h((req) => { try { return { ...reachOf().bringBack(String(req.body.phone || ''), req.u.name), ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/ai-on', mgr, h((req) => ({ turnedOn: reachOf().aiOnAll(req.u.name), ...reachOf().stats() })));
 router.post('/api/govreach/sync', mgr, h(async () => { try { await reachOf().syncSheet(); return reachOf().stats(); } catch (e) { throw err(400, e.message); } }));

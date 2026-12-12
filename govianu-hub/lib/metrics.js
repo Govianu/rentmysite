@@ -73,7 +73,7 @@ function team(brand, range = 'today') {
         callsIn: myCalls.filter((c) => c.direction !== 'outgoing').length,
         connected: myCalls.filter((c) => c.status === 'bridged').length,
         talkSec: myCalls.reduce((s, c) => s + (Number(c.talk) || 0), 0),
-        missedAssigned: calls.filter((c) => c.direction !== 'outgoing' && c.status !== 'bridged' && db.leads[c.phone]?.assignedTo === e.id && !db.leads[c.phone]?.spam && !db.leads[c.phone]?.govRemoved).length,
+        missedAssigned: calls.filter((c) => c.direction !== 'outgoing' && c.status !== 'bridged' && db.leads[c.phone]?.assignedTo === e.id && !db.leads[c.phone]?.spam && !db.leads[c.phone]?.govRemoved && !db.leads[c.phone]?.testNumber).length,
         waSent: msgs.filter((m) => m.by === e.id && m.channel !== 'email').length,
         emailsSent: msgs.filter((m) => m.by === e.id && m.channel === 'email').length,
         replied: replies.length,
@@ -160,7 +160,7 @@ function report(brand, range = 'today') {
       const stages = {};
       for (const l of mine) stages[l.stage] = (stages[l.stage] || 0) + 1;
       const answered = calls.filter((c) => c.employeeId === e.id && c.status === 'bridged');
-      const missedCalls = calls.filter((c) => !db.leads[c.phone]?.spam && !db.leads[c.phone]?.govRemoved && (c.missedByIds || []).includes(e.id) || (!c.missedByIds && (c.missedBy || []).includes(e.name)));
+      const missedCalls = calls.filter((c) => !db.leads[c.phone]?.spam && !db.leads[c.phone]?.govRemoved && !db.leads[c.phone]?.testNumber && (c.missedByIds || []).includes(e.id) || (!c.missedByIds && (c.missedBy || []).includes(e.name)));
       const attended = episodes.filter((p) => p.resolvedBy === e.id);
       const missedMsgs = episodes.filter((p) => p.assignedTo === e.id && (p.resolvedBy !== e.id || p.escalated)).length
         + openNow.filter((p) => p.kind === 'message' && (db.leads[p.phone]?.assignedTo || p.assignedTo) === e.id && Date.now() - p.firstAt >= late).length;
