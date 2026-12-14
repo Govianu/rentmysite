@@ -39,6 +39,8 @@ router.post('/submit', rateLimit(10, 60 * 60 * 1000), async (req, res) => {
   }
   u.kyc.submittedAt = new Date().toISOString();
   await u.save();
+  // the Hub: KYC sent is one of the three steps (site ready, CTA signed, KYC) before an owner is a potential lead
+  if (u.phone) require('../utils/hubNotify').notifyHub({ type: 'kyc', phone: u.phone, name: u.name, email: u.email });
   res.json({ kyc: kyc.kycSummary(u) });
 });
 

@@ -78,7 +78,12 @@ const teamDash = (phone) => {
 // or agreed): the AI keeps asking them to sign, and the readiness / opportunity messages go to them.
 const isInterested = (lead) => Boolean(lead && lead.potential !== false && (['self', 'investor'].includes(lead.funding) || lead.agreedAt));
 // PMB institutions we approached: no investment involved, so agreeing to go ahead makes them a potential lead
-const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true || lead.ctaSignedAt || (lead.brand === 'pmb' && ['self', 'investor'].includes(lead.funding)) || (lead.brand === 'pmb' && lead.segment && lead.agreedAt)));
+// RentMySite: potential only when all three are done – the site is ready (site readiness is mandatory; with plan 2 our
+// investing partner does it), the CTA is signed and the KYC (Aadhaar + PAN) is sent
+const rmsSteps = (lead) => ({ ready: Boolean(lead.siteReadyAt || lead.funding === 'investor'), cta: Boolean(lead.ctaSignedAt), kyc: Boolean(lead.kycAt) });
+const rmsDone = (lead) => { const s = rmsSteps(lead); return s.ready && s.cta && s.kyc; };
+const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true
+  || (lead.brand === 'pmb' ? (lead.ctaSignedAt || ['self', 'investor'].includes(lead.funding) || (lead.segment && lead.agreedAt)) : rmsDone(lead))));
 // Interested: send the readiness + investment message (once) shortly after
 const nurture = () => setTimeout(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 30_000);
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
@@ -102,7 +107,7 @@ async function markHot(lead, { quiet = false } = {}) {
   lead.hot = true;
   lead.hotAt = now();
   advance(lead, 'qualified');
-  const how = lead.ctaSignedAt ? 'signed the agreement (CTA)' : lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
+  const how = lead.brand !== 'pmb' && rmsDone(lead) ? 'site ready, signed the agreement (CTA) and sent the KYC' : lead.ctaSignedAt ? 'signed the agreement (CTA)' : lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
     : lead.funding === 'self' ? 'is ready to invest' : lead.funding === 'investor' ? 'is looking for a partner / investor – prepare the investment & infrastructure plan' : 'is ready to go ahead';
   lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Potential lead: ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}` }];
   logActivity(null, 'note', lead, `🔴 Potential lead${lead.funding ? ` (${lead.funding === 'self' ? 'will invest' : 'investor-funded'})` : ''}`);
@@ -864,6 +869,13 @@ async function aiReply(phone) {
     logActivity(null, 'note', lead, what);
     nurture();
   }
+  // Site readiness is mandatory: they confirmed the site is ready (washroom, power, clean and level, gate)
+  if (out.siteReady && !lead.siteReadyAt) {
+    lead.siteReadyAt = now();
+    const what = '🏗️ Site ready – confirmed the site readiness basics in the chat';
+    lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: what }];
+    logActivity(null, 'note', lead, what);
+  }
   if (lead.ctaSignedAt && !lead.groupStatus && lead.brand !== 'pmb') await requestGroup(lead).catch((e) => console.error('[group]', e.message));
   // They want our investing partner to fund the setup: the team prepares the investment + infrastructure plan
   if (out.funding && out.funding !== 'undecided' && lead.funding !== out.funding && !(lead.brand === 'pmb' && lead.segment)) {
@@ -1197,4 +1209,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { rmsSteps, ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

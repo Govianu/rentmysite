@@ -114,16 +114,31 @@ async function handleSiteEvent(ev) {
     const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
     if (!lead.brand) lead.brand = brand;
     lead.ctaSignedAt = now();
-    lead.potential = true;
+    // PartnerMyBusiness: signing makes them potential. RentMySite: only once the site is ready AND the KYC is sent too
+    if (lead.brand === 'pmb') lead.potential = true;
     if (lead.stage !== 'lost') lead.stage = 'signed';
     const what = `✅ Signed the CTA on the website${ev.signedAs ? ` (as ${ev.signedAs})` : ''} – take it forward`;
     lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
     logActivity(null, 'note', lead, what);
     const engine = require('./engine');
-    // RentMySite: signing makes them a potential lead and starts the CRM WhatsApp group
-    if (lead.brand !== 'pmb') { await engine.requestGroup(lead, 'website'); save(); return { ok: true, phone }; }
+    // RentMySite: signing starts the CRM WhatsApp group; potential once the site is ready and the KYC is sent as well
+    if (lead.brand !== 'pmb') { await engine.requestGroup(lead, 'website'); await engine.markHot(lead); save(); return { ok: true, phone }; }
     await engine.markHot(lead, { quiet: true });
     await engine.alertLeadTeam(lead, `✅ CTA SIGNED: ${lead.name || '+' + phone} (${lead.brand}) signed the CTA. Site readiness: ${lead.aiSummary || 'see the chat'}\nTake it forward now.`);
+    save();
+    return { ok: true, phone };
+  }
+  // The owner sent their KYC (Aadhaar + PAN) from the Profile of their dashboard
+  if (ev.type === 'kyc') {
+    const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
+    if (!lead.brand) lead.brand = brand;
+    if (!lead.kycAt) {
+      lead.kycAt = now();
+      const what = '🪪 Sent the KYC (Aadhaar + PAN) from the dashboard';
+      lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
+      logActivity(null, 'note', lead, what);
+    }
+    await require('./engine').markHot(lead);
     save();
     return { ok: true, phone };
   }
