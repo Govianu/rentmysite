@@ -1088,6 +1088,10 @@ function syncPanel(el){
       (s.serviceEmail ? '<p class="meta" style="margin:.2rem 0">The project-wise sheet must be shared with <b>' + esc(s.serviceEmail) + "</b> as an <b>Editor</b>; each person’s own sheet as a Viewer.</p>" : "") +
       '<div class="row" style="gap:.5rem;margin-top:.6rem;flex-wrap:wrap"><button class="btn ghost sm" id="ssprev">Check now (preview)</button>' +
       (admin ? (s.write ? '<button class="btn sm" id="ssnow">Sync now</button><button class="btn ghost sm" id="ssstop">Stop automatic updates</button>' : '<button class="btn sm" id="ssstart">Start automatic updates</button>') : (s.write ? '<button class="btn ghost sm" id="ssstop">Stop automatic updates</button>' : '<span class="meta">Only an admin can start it.</span>')) + "</div></div>" +
+      "<h3>Whose sheets are synced</h3><p class=\"meta\">Only the ticked people’s sheets are read. Tick one person first, check the result in the sheet, then add the others.</p>" +
+      '<div id="sspeople" style="display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;margin:.3rem 0 .6rem">' + s.people.map(function(x){ return '<label style="display:flex;align-items:center;gap:.35rem;margin:0;font-weight:400"><input type="checkbox" value="' + esc(x.id) + '"' + (x.on ? " checked" : "") + (admin ? "" : " disabled") + ' style="width:auto;margin:0"> ' + esc(x.name) + (x.linked ? "" : ' <span class="meta">(no Google Sheet linked)</span>') + "</label>"; }).join("") + "</div>" +
+      (admin ? '<button class="btn ghost sm" id="sspeoplesave">Save who is synced</button>' : "") +
+      '<div id="ssruns"><h3>Undo a sync</h3><p class="meta">Loading…</p></div>' +
       (p ? "<h3>What the next sync would do <span class=\"meta\">(checked " + when(p.at) + ")</span></h3>" +
         (p.problems.length ? '<p style="color:var(--bad)">' + p.problems.map(function(x){ return esc(x.who + ": " + x.why); }).join("<br>") + "</p>" : "") +
         "<h4>New leads to add (" + p.add.length + ")</h4>" + tbl(["Sales person", "Client", "Number", "Project", "Goes to tab", "Status"], p.add.map(function(x){ return [x.who, x.name, x.phoneRaw || x.phone, x.project, x.target, x.status]; })) +
@@ -1100,6 +1104,13 @@ function syncPanel(el){
       "<h3>History</h3>" + tbl(["When", "Who", "Client", "Number", "Project", "Change", "Was", "Now"], s.history.slice(0, 100).map(function(x){ return [when(x.at), x.who, x.name || "", x.phone || "", x.project || "", x.action, x.old || "", x.text || ""]; })) +
       "<h3>Backups (latest 20)</h3><p class=\"meta\">Saved on the server in data/sheet-backups before every write. Google Sheets’ own File → Version history has every version too.</p>" + tbl(["File", "Size"], s.backups.map(function(b){ return [b.file, Math.round(b.size / 1024) + " KB"]; }));
     var b = function(id, fn){ var x = document.getElementById(id); if (x) x.onclick = fn; };
+    b("sspeoplesave", function(){ var ids = [].slice.call(document.querySelectorAll("#sspeople input:checked")).map(function(x){ return x.value; }); go("people", {ids: ids}, "Saved"); });
+    api("/sheetsync/runs").then(function(rs){
+      var el2 = document.getElementById("ssruns"); if (!el2) return;
+      el2.innerHTML = "<h3>Undo a sync</h3><p class=\"meta\">Removes exactly the rows that one sync run added (only rows that still carry that run’s time and number). Everything else is left alone; a backup is taken first.</p>" +
+        (rs.length ? '<div class="tw ldtw"><table class="ldt"><thead><tr><th>When</th><th>Rows added</th><th>From</th><th>Tabs</th><th></th></tr></thead><tbody>' + rs.map(function(r){ return "<tr><td>" + esc(r.when) + "</td><td>" + r.added + "</td><td>" + esc(r.people.join(", ")) + "</td><td>" + esc(r.tabs.join(", ")) + "</td><td>" + (r.undone ? '<span class="pill">undone</span>' : admin ? '<button class="linkbtn ssundo" data-when="' + esc(r.when) + '" data-n="' + r.added + '">Undo</button>' : "") + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="meta">No runs have added rows yet.</p>');
+      [].forEach.call(el2.querySelectorAll(".ssundo"), function(x){ x.onclick = function(){ if (!confirm("Remove the " + x.getAttribute("data-n") + " rows the sync added at " + x.getAttribute("data-when") + "? A backup is taken first.")) return; toast("Removing…"); api("/sheetsync/undo", {method: "POST", body: {when: x.getAttribute("data-when")}}).then(function(r){ toast("Removed " + r.removed + " rows"); syncPanel(el); }).catch(function(e){ fail(e); syncPanel(el); }); }; });
+    }).catch(function(e){ var el2 = document.getElementById("ssruns"); if (el2) el2.innerHTML = "<h3>Undo a sync</h3><p class=\"meta\">" + esc(e.message) + "</p>"; });
     b("sstabsave", function(){ go("tabs", {text: document.getElementById("sstabs").value}, "Saved"); });
     b("ssprev", function(){ go("preview", null, "Preview ready"); });
     b("ssnow", function(){ go("now", null, "Synced"); });

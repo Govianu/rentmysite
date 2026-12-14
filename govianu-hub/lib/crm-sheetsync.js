@@ -179,8 +179,16 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     return teamLeads.team().map((m) => {
       const u = users().find((x) => x.id === m.id) || {};
       const b = lb[m.id] || {};
-      return { id: m.id, name: m.name, owner: String(u.sheetName || '').split(',')[0].trim() || m.name, sheetId: b.sheetId || '', file: b.file || '' };
+      return { id: m.id, name: m.name, owner: String(u.sheetName || '').split(',')[0].trim() || m.name, sheetId: b.sheetId || '', file: b.file || '', on: (cfg().people || []).includes(m.id) };
     });
+  }
+  // only the sheets an admin has ticked on the Sheet sync page are read (nobody until ticked)
+  const chosen = () => people().filter((p) => p.on);
+  function setPeople(ids, by) {
+    const all = new Set(people().map((p) => p.id));
+    cfg().people = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((x) => all.has(x)); save();
+    st.history.push({ at: now(), who: by, action: 'people', text: 'sheets synced: ' + (people().filter((p) => p.on).map((p) => p.name).join(', ') || 'nobody') }); keep();
+    return status();
   }
 
   // a tab of the project-wise sheet, fresh from Google
@@ -227,7 +235,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   async function readPeople() {
     const src = [], problems = [];
     const G = await g();
-    for (const p of people()) {
+    for (const p of chosen()) {
       if (!p.sheetId) { problems.push({ who: p.name, why: p.file ? 'uploaded a file, not a Google Sheet – cannot sync' : 'no sheet linked' }); continue; }
       try {
         const titles = (await G.meta(p.sheetId)).filter((x) => !x.hidden).map((x) => x.title);
@@ -239,6 +247,17 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const leads = leadT ? readPersonalTab(vals(leadT), 'lead').rows : [];
         const visits = visitT ? readPersonalTab(vals(visitT), 'visit').rows : [];
         const pots = potT ? readPersonalTab(vals(potT), 'lead').rows : [];
+        // columns in another order than the template (DATE, LEAD OWNER, CUSTOMER NAME, NUMBER, SOURCE, PROJECT…) would put
+        // every value in the wrong column of the project-wise sheet: such a tab is not synced at all
+        const odd = (rows, name) => {
+          const withP = rows.filter((r) => r.project);
+          if (withP.length >= 3 && withP.filter((r) => teamLeads.projectsIn(r.project).length).length < withP.length * 0.6) return `the PROJECT column of "${name}" mostly has no project code (e.g. "${withP.find((r) => !teamLeads.projectsIn(r.project).length).project}")`;
+          const owners = new Set(rows.map((r) => String(r.owner || '').toLowerCase()).filter(Boolean));
+          if (rows.length >= 10 && owners.size > Math.max(6, rows.length * 0.3)) return `the LEAD OWNER column of "${name}" has ${owners.size} different names – it looks like customer names`;
+          return '';
+        };
+        const bad = [leadT && odd(leads, leadT), potT && odd(pots, potT)].filter(Boolean);
+        if (bad.length) { problems.push({ who: p.name, error: true, why: bad.join('; ') + ' – the columns do not match the template, so this sheet is not synced. Put the columns in the template order.' }); continue; }
         const byPh = new Map(leads.map((l) => [l.phone, l]));
         const mine = new Map();
         const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
@@ -337,7 +356,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       }
       if (TT.get(ENQ)?.error) { if (write) { stopWriting(TT.get(ENQ).error); await alert('stopped – the Enquiry tab looks different', TT.get(ENQ).error); } throw new Error(TT.get(ENQ).error); }
       const P = plan(TT, src, { older });
-      const result = { at: now(), by, write, people: people().length, rows: src.length, add: P.add.length, upd: P.upd.length, olderMissing: P.olderMissing.length, skipped: P.skipped.length, problems, written: false };
+      const result = { at: now(), by, write, people: chosen().length, rows: src.length, add: P.add.length, upd: P.upd.length, olderMissing: P.olderMissing.length, skipped: P.skipped.length, problems, written: false };
       const slim = (x) => ({ who: x.who, name: x.name, phone: x.phone, phoneRaw: x.phoneRaw, project: x.project, kind: x.kind, target: x.target, status: x.status, field: x.field, old: x.old, value: x.value, why: x.why, date: x.date });
       st.preview = { at: now(), add: P.add.slice(0, 300).map(slim), upd: P.upd.slice(0, 300).map(slim), olderMissing: P.olderMissing.slice(0, 300).map(slim), olderTotal: P.olderMissing.length, skipped: P.skipped.slice(0, 200).map(slim), gone: P.gone.slice(0, 200).map(slim), problems };
       if (problems.some((p) => p.error)) await alert('some personal sheets could not be read', problems.filter((p) => p.error).map((p) => `${p.who}: ${p.why}`).join('\n'));
@@ -474,11 +493,68 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     return status();
   }
 
+  // the runs that added rows, from the "CRM Sync Log" tab (one read)
+  async function runs() {
+    const id = targetId(); if (!id) return [];
+    const G = await g();
+    if (!(await G.meta(id)).some((x) => x.title === LOG_TAB)) return [];
+    const log = await G.get(id, q(LOG_TAB));
+    const H = (log[0] || []).map(clean), c = (n) => H.indexOf(n);
+    const m = new Map();
+    for (const r of log.slice(1)) {
+      const w = clean(r[c('When')]), ch = clean(r[c('Change')]);
+      if (!w) continue;
+      const e = m.get(w) || { when: w, added: 0, undone: false, people: new Set(), tabs: new Set() };
+      if (/^new /.test(ch)) { e.added++; e.people.add(clean(r[c('Sales person')])); e.tabs.add(clean(r[c('Tab')])); }
+      if (/^removed \(undo of /.test(ch)) { const u = m.get(ch.replace(/^removed \(undo of |\)$/g, '')); if (u) u.undone = true; }
+      m.set(w, e);
+    }
+    return [...m.values()].filter((e) => e.added).reverse().slice(0, 30).map((e) => ({ ...e, people: [...e.people], tabs: [...e.tabs] }));
+  }
+  async function undo(when, by) {
+    when = clean(when);
+    const id = targetId();
+    const G = await g();
+    const meta = await G.meta(id);
+    const metaOf = (t) => meta.find((x) => same(x.title, t));
+    const log = await G.get(id, q(LOG_TAB));
+    const H = (log[0] || []).map(clean), c = (n) => H.indexOf(n);
+    const mine = log.slice(1).filter((r) => clean(r[c('When')]) === when && /^new /.test(clean(r[c('Change')])));
+    if (!mine.length) throw Object.assign(new Error(`No rows were added by the sync at ${when}`), { status: 400 });
+    const byTab = new Map();
+    for (const r of mine) { const t = clean(r[c('Tab')]); if (!byTab.has(t)) byTab.set(t, new Set()); for (const p of phones10(r[c('Number')])) byTab.get(t).add(p); }
+    const tabs = [...byTab.keys()].filter((t) => metaOf(t));
+    const vals = G.batchGet ? await G.batchGet(id, tabs.map((t) => q(metaOf(t).title))) : await Promise.all(tabs.map((t) => G.get(id, q(metaOf(t).title))));
+    const del = [], raw = {}, notes = [];
+    tabs.forEach((t, k) => {
+      const kind = same(t, POT) ? 'pot' : same(t, VISIT) || same(t, TUMKUR_VISIT) ? 'visit' : 'lead';
+      const T = readTarget(metaOf(t).title, kind, vals[k] || []);
+      if (T.error) { notes.push(T.error); return; }
+      const uc = T.head.indexOf(SYNC_COLS[3]);
+      if (uc < 0) return;
+      raw[t] = vals[k];
+      // only a row that carries this run's time stamp AND one of the numbers it added
+      for (let i = T.hi + 1; i < T.rows.length; i++) if (clean(T.rows[i][uc]) === when && phones10(T.rows[i][T.col.phone]).some((p) => byTab.get(t).has(p))) del.push({ t, sid: metaOf(t).sheetId, i, phone: phones10(T.rows[i][T.col.phone])[0] });
+    });
+    if (!del.length) throw Object.assign(new Error('Those rows are not in the sheet any more' + (notes.length ? ' (' + notes.join('; ') + ')' : '')), { status: 400 });
+    if (del.length > mine.length) throw Object.assign(new Error(`Found ${del.length} rows for ${mine.length} added – nothing removed, to be safe`), { status: 400 });
+    const file = backup(raw, `before undo of ${when}: removing ${del.length} rows`);
+    // bottom-up, so the row numbers do not move while deleting
+    const reqs = del.slice().sort((a, b) => b.i - a.i).map((d) => ({ deleteDimension: { range: { sheetId: d.sid, dimension: 'ROWS', startIndex: d.i, endIndex: d.i + 1 } } }));
+    await G.batch(id, reqs);
+    const w = stamp(now());
+    try { await G.append(id, q(LOG_TAB) + '!A1', del.map((d) => [w, by, '', d.phone, '', d.t, `removed (undo of ${when})`, '', '', 'undo on the dashboard'])); } catch (e) { console.error('[sheet sync] log tab', e.message); }
+    st.history.push({ at: now(), who: by, action: 'undo', text: `removed the ${del.length} rows added at ${when} (backup ${file})` }); keep();
+    leadsData.sync().catch(() => {});
+    const per = {}; for (const d of del) per[d.t] = (per[d.t] || 0) + 1;
+    return { removed: del.length, tabs: per, backup: file };
+  }
+
   function status() {
     return {
       write: Boolean(cfg().write), baselineAt: st.baselineAt || null, startedBy: cfg().startedBy || '', startedAt: cfg().startedAt || null, stoppedWhy: cfg().stoppedWhy || '', stoppedAt: cfg().stoppedAt || null,
       lastRun: st.lastRun || null, lastError: st.lastError || null, preview: st.preview || null, history: st.history.slice(-200).reverse(), backups: backups(),
-      serviceEmail: serviceEmail(), people: people().map((p) => ({ name: p.name, owner: p.owner, linked: Boolean(p.sheetId), file: p.file })), limits: { MAX_NEW, MAX_UPDATES }, cols: SYNC_COLS, logTab: LOG_TAB, tabsText: tabsText(),
+      serviceEmail: serviceEmail(), people: people().map((p) => ({ id: p.id, name: p.name, owner: p.owner, linked: Boolean(p.sheetId), file: p.file, on: p.on })), limits: { MAX_NEW, MAX_UPDATES }, cols: SYNC_COLS, logTab: LOG_TAB, tabsText: tabsText(),
     };
   }
 
@@ -491,7 +567,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     setTimeout(tick, 3 * 60_000).unref?.();
     setInterval(tick, min * 60_000).unref?.();
   }
-  return { run, startWriting, stop, addOlder, setTabs, status, start, setApi: (a) => { api = a; }, _state: () => st };
+  return { run, startWriting, stop, addOlder, setTabs, setPeople, runs, undo, status, start, setApi: (a) => { api = a; }, _state: () => st };
 }
 
 module.exports = { create, readPersonalTab, phones10, SYNC_COLS, DEFAULT_TABS };

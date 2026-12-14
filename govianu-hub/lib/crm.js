@@ -1540,6 +1540,9 @@ router.post('/api/sheetsync/preview', mgr, h(async (req) => { await sheetSync.ru
 router.post('/api/sheetsync/now', mgr, h(async (req) => { adminOnly(req); await sheetSync.run({ by: req.u.name }); return sheetSync.status(); }));
 router.post('/api/sheetsync/start', mgr, h(async (req) => { adminOnly(req); return sheetSync.startWriting(req.u.name); }));
 router.post('/api/sheetsync/tabs', mgr, h((req) => { adminOnly(req); return sheetSync.setTabs(req.body?.text, req.u.name); }));
+router.post('/api/sheetsync/people', mgr, h((req) => { adminOnly(req); return sheetSync.setPeople(req.body?.ids, req.u.name); }));
+router.get('/api/sheetsync/runs', mgr, h(() => sheetSync.runs()));
+router.post('/api/sheetsync/undo', mgr, h(async (req) => { adminOnly(req); return sheetSync.undo(req.body?.when, req.u.name); }));
 router.post('/api/sheetsync/stop', mgr, h((req) => sheetSync.stop(req.u.name)));
 router.post('/api/sheetsync/older', mgr, h(async (req) => { adminOnly(req); await sheetSync.addOlder(req.u.name, req.body?.count); return sheetSync.status(); }));
 const teamSees = (req) => Boolean(req.mgr || teamLeads.live()); // until it is switched live only HR / admin see it (preview)
