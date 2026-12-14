@@ -1225,6 +1225,7 @@ function startSheetSync() {
   setInterval(run, min * 60_000).unref();
   require('./crm-leadbook').start(); // Sales lead sheets (Google): read again every 30 min
   leadsData.start(); // the Govianu leads workbook (Leads data tab): read again every 15 min
+  sheetSync.start(); // Sales sheets → Enquiry tab every 15 min, only once an admin has pressed Start
   return true;
 }
 
@@ -1531,6 +1532,15 @@ router.post('/api/sheet/sync', mgr, h(async () => {
 const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save, now });
 const ldOk = () => {}; // everyone signed in sees All leads
 const teamLeads = require('./crm-teamleads').create({ leadsData, db, save, users: () => db.users });
+// individual Sales sheets → the project-wise sheet (Enquiry tab) → the CRM; preview until an admin presses Start
+const sheetSync = require('./crm-sheetsync').create({ DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
+const adminOnly = (req) => { if (req.u.role !== 'admin') throw err(403, 'Admins only'); };
+router.get('/api/sheetsync', mgr, h(() => sheetSync.status()));
+router.post('/api/sheetsync/preview', mgr, h(async (req) => { await sheetSync.run({ write: false, by: req.u.name }); return sheetSync.status(); }));
+router.post('/api/sheetsync/now', mgr, h(async (req) => { adminOnly(req); await sheetSync.run({ by: req.u.name }); return sheetSync.status(); }));
+router.post('/api/sheetsync/start', mgr, h(async (req) => { adminOnly(req); return sheetSync.startWriting(req.u.name); }));
+router.post('/api/sheetsync/stop', mgr, h((req) => sheetSync.stop(req.u.name)));
+router.post('/api/sheetsync/older', mgr, h(async (req) => { adminOnly(req); await sheetSync.addOlder(req.u.name, req.body?.count); return sheetSync.status(); }));
 const teamSees = (req) => Boolean(req.mgr || teamLeads.live()); // until it is switched live only HR / admin see it (preview)
 router.get('/api/leadsdata', h((req) => { ldOk(req); return { ...leadsData.summary(), team: { show: teamSees(req), live: teamLeads.live(), preview: Boolean(req.mgr && !teamLeads.live()), admin: req.u.role === 'admin' } }; }));
 router.get('/api/leadsdata/tab', h((req) => {
@@ -2419,4 +2429,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { leadsData, teamLeads, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };

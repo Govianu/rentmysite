@@ -950,7 +950,7 @@ function leadsTab(){
         (d.at ? " (last updated <b>" + esc(agoShort(d.at)) + "</b>)" : "") + "." + (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a>' : "") + '</p></div>' + (d.connected && S.me.manager ? '<button class="btn ghost sm" id="ldsync">Sync now</button>' : "") + "</div>" +
       (d.error && S.me.manager ? '<p class="meta" style="color:var(--bad)">Last sync failed: ' + esc(d.error) + "</p>" : "") +
       (tabs.length ? '<div class="ldgroups" role="tablist" aria-label="Groups">' + groups.map(function(g){ var c = LDG[g] || LDG.Leads; var names = tabs.filter(function(t){ return t.group === g; }).map(function(t){ return t.title.trim(); }); var sub = g === TEAMG ? (team.preview ? "Preview – only HR / admin see this" : "Each Sales person’s leads, potentials and visits") : names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : ""); return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><b>' + esc(g) + "</b><small>" + esc(sub) + "</small></button>"; }).join("") + "</div>" +
-        (S.me.manager ? '<p class="meta" style="margin:-.4rem 0 .9rem">HR / admin: <button class="linkbtn" data-ldg="__check">Data check (for approval)</button> · <button class="linkbtn" data-ldg="__plan">Sheet sync plan (for approval)</button></p>' : "") +
+        (S.me.manager ? '<p class="meta" style="margin:-.4rem 0 .9rem">HR / admin: <button class="linkbtn" data-ldg="__check">Data check (for approval)</button> · <button class="linkbtn" data-ldg="__plan">Sheet sync (automatic updates)</button></p>' : "") +
         (st.group === TEAMG ? '<div class="ldtabs tmembers" id="tmembers" style="--c1:' + LDG[TEAMG][0] + '"><span class="meta">Loading the team…</span></div><section class="card" id="ldbox"><p class="empty">Loading…</p></section>'
           : special ? '<section class="card" id="ldbox"><p class="empty">Loading…</p></section>'
           : '<div class="ldtabs" style="--c1:' + (LDG[st.group] || LDG.Leads)[0] + '">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + "</button>"; }).join("") + "</div>" +
@@ -1061,12 +1061,48 @@ function checkView(){
 function planView(){
   var box = document.getElementById("ldbox");
   api("/teamleads/sync-plan").then(function(p){
-    box.innerHTML = '<h2 style="margin-top:0">Sheet sync plan (for approval)</h2><p class="meta">The two-way sync (individual sheets → project-wise sheet → CRM) is <b>not connected yet</b>. These are the sheets and tabs it would connect. Nothing is read differently or written until you approve this list.</p>' +
+    box.innerHTML = '<div id="syncpanel"><p class="meta">Loading the sync…</p></div><h2>Sheets it connects</h2>' +
       '<h3>Project-wise leads sheet</h3><p class="meta">' + (p.workbook.url ? '<a href="' + esc(p.workbook.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a> · ' : "") + p.workbook.tabs.length + " tabs</p>" +
       '<div class="tw ldtw" style="max-height:360px"><table class="ldt"><thead><tr><th>Tab</th><th>Group</th><th>Rows</th></tr></thead><tbody>' + p.workbook.tabs.map(function(t){ return "<tr><td>" + esc(t.title) + "</td><td>" + esc(t.group) + "</td><td>" + t.rows.toLocaleString("en-IN") + "</td></tr>"; }).join("") + "</tbody></table></div>" +
       "<h3>Each Sales person’s own sheet</h3>" +
       '<div class="tw ldtw"><table class="ldt"><thead><tr><th>Person</th><th>Sheet</th><th>Tabs read</th></tr></thead><tbody>' + p.people.map(function(x){ return "<tr><td>" + esc(x.name) + "</td><td>" + (x.sheetUrl ? '<a href="' + esc(x.sheetUrl) + '" target="_blank" rel="noopener">Google Sheet ↗</a>' : x.file ? "Uploaded file: " + esc(x.file) + ' <span class="meta">(cannot sync – needs a Google Sheet)</span>' : '<span style="color:var(--bad)">No sheet linked</span>') + (x.error ? '<div class="meta" style="color:var(--bad)">' + esc(x.error) + "</div>" : "") + "</td><td>" + esc((x.tabs || []).join(", ")) + "</td></tr>"; }).join("") + "</tbody></table></div>";
+    syncPanel(document.getElementById("syncpanel"));
   }).catch(function(e){ box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
+}
+// HR / admin: individual sheets → Enquiry tab of the project-wise sheet (backup before every write, never deletes)
+function syncPanel(el){
+  if (!el) return;
+  var admin = S.me.me && S.me.me.role === "admin";
+  var tbl = function(head, rows){ return rows.length ? '<div class="tw ldtw" style="max-height:320px"><table class="ldt"><thead><tr>' + head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" + rows.map(function(r){ return "<tr>" + r.map(function(v){ return "<td>" + esc(v == null ? "" : v) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>" : '<p class="meta">None.</p>'; };
+  var go = function(path, body, msg, ask){ if (ask && !confirm(ask)) return; toast("Working… this reads every sheet, it can take a minute"); api("/sheetsync/" + path, {method: "POST", body: body || {}}).then(function(){ toast(msg); syncPanel(el); }).catch(function(e){ fail(e); syncPanel(el); }); };
+  api("/sheetsync").then(function(s){
+    var p = s.preview, lr = s.lastRun;
+    el.innerHTML = '<h2 style="margin-top:0">Sheet sync – individual sheets → project-wise sheet (' + esc(s.target) + ' tab) → CRM</h2>' +
+      '<div class="card" style="border-left:4px solid ' + (s.write ? "var(--ok)" : "var(--warn)") + '"><p style="margin:0 0 .4rem"><b>' + (s.write ? "Automatic updates are ON" : "Automatic updates are OFF (preview only – nothing is written)") + "</b>" + (s.write && s.startedBy ? ' <span class="meta">· started by ' + esc(s.startedBy) + " " + when(s.startedAt) + "</span>" : "") + "</p>" +
+      (s.stoppedWhy && !s.write ? '<p style="color:var(--bad);margin:.2rem 0">Stopped: ' + esc(s.stoppedWhy) + " (" + when(s.stoppedAt) + ")</p>" : "") +
+      (s.lastError ? '<p style="color:var(--bad);margin:.2rem 0">Last problem: ' + esc(s.lastError.text) + " (" + when(s.lastError.at) + ")</p>" : "") +
+      '<p class="meta" style="margin:.2rem 0">Last sync: ' + (lr ? when(lr.at) + " · " + lr.rows + " rows read from " + lr.people + " people · " + (lr.written ? lr.add + " new rows and " + lr.upd + " updates written (backup " + esc(lr.backup || "") + ")" : lr.write ? "nothing to write" : "preview") : "never") + ". Runs every 15 minutes while ON.</p>" +
+      '<p class="meta" style="margin:.2rem 0">How it stays safe: new leads are inserted under the header (newest on top), edits go only into its own columns at the far right (' + esc(s.cols.join(", ")) + "), nothing the team typed is overwritten, no row is ever deleted. The whole tab is backed up before every write. More than " + s.limits.MAX_NEW + " new rows or " + s.limits.MAX_UPDATES + " updates at once, or anything unexpected, stops it and emails the admins. Every change is listed in the <b>" + esc(s.logTab) + "</b> tab.</p>" +
+      (s.serviceEmail ? '<p class="meta" style="margin:.2rem 0">The project-wise sheet must be shared with <b>' + esc(s.serviceEmail) + "</b> as an <b>Editor</b>; each person’s own sheet as a Viewer.</p>" : "") +
+      '<div class="row" style="gap:.5rem;margin-top:.6rem;flex-wrap:wrap"><button class="btn ghost sm" id="ssprev">Check now (preview)</button>' +
+      (admin ? (s.write ? '<button class="btn sm" id="ssnow">Sync now</button><button class="btn ghost sm" id="ssstop">Stop automatic updates</button>' : '<button class="btn sm" id="ssstart">Start automatic updates</button>') : (s.write ? '<button class="btn ghost sm" id="ssstop">Stop automatic updates</button>' : '<span class="meta">Only an admin can start it.</span>')) + "</div></div>" +
+      (p ? "<h3>What the next sync would do <span class=\"meta\">(checked " + when(p.at) + ")</span></h3>" +
+        (p.problems.length ? '<p style="color:var(--bad)">' + p.problems.map(function(x){ return esc(x.who + ": " + x.why); }).join("<br>") + "</p>" : "") +
+        "<h4>New leads to add (" + p.add.length + ")</h4>" + tbl(["Sales person", "Client", "Number", "Project", "Status"], p.add.map(function(x){ return [x.who, x.name, x.phoneRaw || x.phone, x.project, x.status]; })) +
+        "<h4>Updates (" + p.upd.length + ")</h4>" + tbl(["Sales person", "Client", "Number", "Project", "What", "Was", "Now"], p.upd.map(function(x){ return [x.who, x.name, x.phoneRaw || x.phone, x.project, x.field, x.old, x.value]; })) +
+        "<h4>In personal sheets but not in Enquiry – older rows (" + p.olderTotal + ")</h4><p class=\"meta\">These were already in the sheets before the sync started, so they are not added automatically." + (admin && s.write && p.olderTotal ? ' <button class="linkbtn" id="ssolder">Add the first ' + Math.min(p.olderTotal, s.limits.MAX_NEW) + " of them now</button>" : "") + "</p>" + tbl(["Sales person", "Client", "Number", "Project", "Status"], p.olderMissing.slice(0, 100).map(function(x){ return [x.who, x.name, x.phoneRaw || x.phone, x.project, x.status]; })) +
+        (p.skipped.length ? "<h4>Skipped (" + p.skipped.length + ")</h4>" + tbl(["Sales person", "Number", "Why"], p.skipped.map(function(x){ return [x.who, x.phone, x.why]; })) : "") +
+        (p.gone.length ? "<h4>Removed from a personal sheet – kept in Enquiry (" + p.gone.length + ")</h4>" + tbl(["Sales person", "Number", "Project", "Note"], p.gone.map(function(x){ return [x.who, x.phone, x.project, x.why]; })) : "")
+      : '<p class="meta">Press “Check now (preview)” to see what it would add and update.</p>') +
+      "<h3>History</h3>" + tbl(["When", "Who", "Client", "Number", "Project", "Change", "Was", "Now"], s.history.slice(0, 100).map(function(x){ return [when(x.at), x.who, x.name || "", x.phone || "", x.project || "", x.action, x.old || "", x.text || ""]; })) +
+      "<h3>Backups (latest 20)</h3><p class=\"meta\">Saved on the server in data/sheet-backups before every write. Google Sheets’ own File → Version history has every version too.</p>" + tbl(["File", "Size"], s.backups.map(function(b){ return [b.file, Math.round(b.size / 1024) + " KB"]; }));
+    var b = function(id, fn){ var x = document.getElementById(id); if (x) x.onclick = fn; };
+    b("ssprev", function(){ go("preview", null, "Preview ready"); });
+    b("ssnow", function(){ go("now", null, "Synced"); });
+    b("ssstop", function(){ go("stop", null, "Automatic updates stopped", "Stop writing to the project-wise sheet?"); });
+    b("ssstart", function(){ go("start", null, "Automatic updates started", "Start writing to the project-wise sheet? Leads already in the personal sheets now are the starting point; new leads and status changes from now on are written every 15 minutes, with a backup before each write."); });
+    b("ssolder", function(){ go("older", {count: s.limits.MAX_NEW}, "Older rows added", "Add up to " + s.limits.MAX_NEW + " older rows to the Enquiry tab? A backup is taken first."); });
+  }).catch(function(e){ el.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
 }
 // A Sales person's own lead sheet: link a Google Sheet or upload .xlsx / .csv; potential leads are matched from it
 function leadSheetCard(el, uid){
