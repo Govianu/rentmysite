@@ -152,6 +152,10 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   let st = { seen: {}, history: [], runs: [] };
   try { st = { ...st, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { /* first run */ }
   const keep = () => { st.history = st.history.slice(-5000); st.runs = st.runs.slice(-60); fs.writeFileSync(FILE, JSON.stringify(st)); };
+  // forget "added to <tab> earlier" for rows an Undo removed, so the next run may add them again (rows the team deletes stay out)
+  const forgetAdded = (tab, phones) => { for (const [id, v] of Object.entries(st.seen)) if (v.ins?.[tab] && id.split('|').some((x) => phones.has(x))) { delete v.ins[tab]; if (v.missing) delete v.missing[tab]; } };
+  // one-time: every run so far was undone before Undo did this itself
+  if (!st.undoForgets) { for (const v of Object.values(st.seen)) { delete v.ins; delete v.missing; delete v.goneNoted; } st.undoForgets = true; try { keep(); } catch { /* no data dir yet */ } }
   const cfg = () => (db.settings.sheetSync ||= {});
   const targetId = () => leadsData.sheetId();
   // rows dated before this day (or with no readable date) are never added or updated
@@ -572,6 +576,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     // bottom-up, so the row numbers do not move while deleting
     const reqs = del.slice().sort((a, b) => b.i - a.i).map((d) => ({ deleteDimension: { range: { sheetId: d.sid, dimension: 'ROWS', startIndex: d.i, endIndex: d.i + 1 } } }));
     await G.batch(id, reqs);
+    for (const t of new Set(del.map((d) => d.t))) forgetAdded(t, new Set(del.filter((d) => d.t === t).map((d) => d.phone)));
     const w = stamp(now());
     try { await G.append(id, q(LOG_TAB) + '!A1', del.map((d) => [w, by, '', d.phone, '', d.t, `removed (undo of ${when})`, '', '', 'undo on the dashboard'])); } catch (e) { console.error('[sheet sync] log tab', e.message); }
     st.history.push({ at: now(), who: by, action: 'undo', text: `removed the ${del.length} rows added at ${when} (backup ${file})` }); keep();
