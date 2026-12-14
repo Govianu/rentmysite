@@ -22,7 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { dateOfCell } = require('./crm-leadsdata');
+const { dateOfCell, retry } = require('./crm-leadsdata');
 
 const ENQ = 'Enquiry';
 const VISIT = 'Visit';
@@ -156,16 +156,18 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     const { GoogleAuth } = require('google-auth-library');
     const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets'] }).getClient();
     const base = (id) => `https://sheets.googleapis.com/v4/spreadsheets/${id}`;
+    const R = (o) => retry(() => c.request(o)); // waits and tries again when Google says "too many reads"
     return {
-      meta: async (id) => ((await c.request({ url: base(id) + '?fields=sheets.properties(sheetId,title,hidden,gridProperties)' })).data.sheets || []).map((s) => s.properties),
-      get: async (id, range) => (await c.request({ url: `${base(id)}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE` })).data.values || [],
-      batch: async (id, requests) => (await c.request({ url: base(id) + ':batchUpdate', method: 'POST', data: { requests } })).data,
+      batchGet: async (id, ranges) => ((await R({ url: `${base(id)}/values:batchGet?valueRenderOption=FORMATTED_VALUE&${ranges.map((r) => 'ranges=' + encodeURIComponent(r)).join('&')}` })).data.valueRanges || []).map((v) => v.values || []),
+      meta: async (id) => ((await R({ url: base(id) + '?fields=sheets.properties(sheetId,title,hidden,gridProperties)' })).data.sheets || []).map((s) => s.properties),
+      get: async (id, range) => (await R({ url: `${base(id)}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE` })).data.values || [],
+      batch: async (id, requests) => (await R({ url: base(id) + ':batchUpdate', method: 'POST', data: { requests } })).data,
       // the dropdown options of a few rows (data validation "list of items"), per column
       dropdowns: async (id, range) => {
-        const d = (await c.request({ url: `${base(id)}?ranges=${encodeURIComponent(range)}&fields=sheets.data.rowData.values.dataValidation` })).data;
+        const d = (await R({ url: `${base(id)}?ranges=${encodeURIComponent(range)}&fields=sheets.data.rowData.values.dataValidation` })).data;
         return ((d.sheets?.[0]?.data?.[0]?.rowData) || []).map((r) => (r.values || []).map((v) => (v.dataValidation?.condition?.type === 'ONE_OF_LIST' ? (v.dataValidation.condition.values || []).map((x) => x.userEnteredValue) : null)));
       },
-      append: async (id, range, values) => (await c.request({ url: `${base(id)}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, method: 'POST', data: { values } })).data,
+      append: async (id, range, values) => (await R({ url: `${base(id)}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, method: 'POST', data: { values } })).data,
     };
   }
   const q = (t) => `'${t.replace(/'/g, "''")}'`;
@@ -231,9 +233,12 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const titles = (await G.meta(p.sheetId)).filter((x) => !x.hidden).map((x) => x.title);
         const leadT = titles.find((t) => LEAD_TAB.test(t)), visitT = titles.find((t) => VISIT_TAB.test(t)), potT = titles.find((t) => POT_TAB.test(t));
         if (!leadT) problems.push({ who: p.name, why: 'no "All leads" tab in their sheet' });
-        const leads = leadT ? readPersonalTab(await G.get(p.sheetId, q(leadT) + '!A1:Z8000'), 'lead').rows : [];
-        const visits = visitT ? readPersonalTab(await G.get(p.sheetId, q(visitT) + '!A1:Z4000'), 'visit').rows : [];
-        const pots = potT ? readPersonalTab(await G.get(p.sheetId, q(potT) + '!A1:Z4000'), 'lead').rows : [];
+        const want = [[leadT, '!A1:Z8000'], [visitT, '!A1:Z4000'], [potT, '!A1:Z4000']].filter((x) => x[0]);
+        const got = G.batchGet ? await G.batchGet(p.sheetId, want.map(([t, r]) => q(t) + r)) : await Promise.all(want.map(([t, r]) => G.get(p.sheetId, q(t) + r)));
+        const vals = (t) => (t ? got[want.findIndex((x) => x[0] === t)] : null);
+        const leads = leadT ? readPersonalTab(vals(leadT), 'lead').rows : [];
+        const visits = visitT ? readPersonalTab(vals(visitT), 'visit').rows : [];
+        const pots = potT ? readPersonalTab(vals(potT), 'lead').rows : [];
         const byPh = new Map(leads.map((l) => [l.phone, l]));
         const mine = new Map();
         const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
@@ -319,10 +324,15 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       for (const s of src) if (s.project) for (const t of targetsOf(s)) want.set(t.tab, t.kind);
       if (!want.size) want.set(ENQ, 'lead');
       const TT = new Map(), raw = {};
+      const found = [...want.keys()].filter((t) => metaOf(t));
+      for (let i = 0; i < found.length; i += 8) {
+        const part = found.slice(i, i + 8);
+        const vals = G.batchGet ? await G.batchGet(id, part.map((t) => q(metaOf(t).title))) : await Promise.all(part.map((t) => G.get(id, q(metaOf(t).title))));
+        part.forEach((t, k) => { raw[t] = vals[k] || []; });
+      }
       for (const [t, kind] of want) {
         const m = metaOf(t);
         if (!m) { TT.set(t, { error: `tab "${t}" not found in the project-wise sheet` }); continue; }
-        raw[t] = await G.get(id, q(m.title));
         TT.set(t, { ...readTarget(m.title, kind, raw[t]), sheetId: m.sheetId, cols: m.gridProperties?.columnCount || 0 });
       }
       if (TT.get(ENQ)?.error) { if (write) { stopWriting(TT.get(ENQ).error); await alert('stopped – the Enquiry tab looks different', TT.get(ENQ).error); } throw new Error(TT.get(ENQ).error); }
@@ -407,8 +417,9 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       }
       // 3. read back: every written row must carry the number we meant
       const bad = [];
-      for (const t of touched) {
-        const A = readTarget(t, TT.get(t).kind, await G.get(id, q(TT.get(t).title)));
+      const back = G.batchGet ? await G.batchGet(id, touched.map((t) => q(TT.get(t).title))) : await Promise.all(touched.map((t) => G.get(id, q(TT.get(t).title))));
+      for (const [ti, t] of touched.entries()) {
+        const A = readTarget(t, TT.get(t).kind, back[ti]);
         if (A.error) { bad.push(A.error); continue; }
         for (const p of placed.filter((x) => x.t === t)) if (!phones10(A.rows[p.row]?.[A.col.phone]).includes(p.phone)) bad.push(`${t} row ${p.row + 1} (${p.phone})`);
       }

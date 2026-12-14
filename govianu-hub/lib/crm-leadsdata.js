@@ -57,6 +57,15 @@ function parse(raw) {
   return { head, rows: out, total: body.length, dateCol, dates, rowNos: body0.slice(0, MAX_ROWS).map((x) => x.n) };
 }
 
+// Google allows about 60 reads a minute: when it says "too many", wait and try again (twice)
+const isQuota = (e) => /quota|rate limit|429|RESOURCE_EXHAUSTED/i.test(String(e?.message) + ' ' + JSON.stringify(e?.response?.data || ''));
+async function retry(fn, waits = [35_000, 65_000]) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) { if (i >= waits.length || !isQuota(e)) throw e; await new Promise((r) => setTimeout(r, waits[i])); }
+  }
+}
+
 function create({ DATA_DIR, db, save, now }) {
   const FILE = path.join(DATA_DIR, 'crm-leads.json');
   let book = { at: 0, error: '', tabs: [] };
@@ -75,6 +84,8 @@ function create({ DATA_DIR, db, save, now }) {
     return {
       titles: async () => ((await c.request({ url: base + '?fields=sheets.properties(title,hidden)' })).data.sheets || []).filter((s) => !s.properties.hidden).map((s) => s.properties.title),
       get: async (range) => (await c.request({ url: `${base}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE` })).data.values || [],
+      // several tabs in one read
+      batch: async (ranges) => ((await c.request({ url: `${base}/values:batchGet?valueRenderOption=FORMATTED_VALUE&${ranges.map((r) => 'ranges=' + encodeURIComponent(r)).join('&')}` })).data.valueRanges || []).map((v) => v.values || []),
     };
   }
 
@@ -85,11 +96,24 @@ function create({ DATA_DIR, db, save, now }) {
       const id = sheetId();
       if (!id) throw new Error('No leads sheet yet – paste its link on the Leads data page');
       const sh = await client(id);
-      const titles = (await sh.titles()).filter((t) => !SECRET.test(t));
+      const titles = (await retry(() => sh.titles())).filter((t) => !SECRET.test(t));
+      const rng = (t) => `'${t.replace(/'/g, "''")}'`;
+      // read 8 tabs per request (48 tabs = 6 reads instead of 48)
+      const raw = new Map(), failed = new Map();
+      for (let i = 0; i < titles.length; i += 8) {
+        const part = titles.slice(i, i + 8);
+        try {
+          if (sh.batch) { const vals = await retry(() => sh.batch(part.map(rng))); part.forEach((t, k) => raw.set(t, vals[k] || [])); }
+          else for (const t of part) raw.set(t, await retry(() => sh.get(rng(t))));
+        } catch (e) { for (const t of part) failed.set(t, String(e.message).slice(0, 160)); }
+      }
+      const old = new Map((book.id === id ? book.tabs || [] : []).map((t) => [t.title, t]));
       const tabs = [];
       for (const title of titles) {
+        // a tab that could not be read this time keeps its last good copy
+        if (failed.has(title)) { const o = old.get(title); tabs.push(o && o.rows?.length ? { ...o, stale: failed.get(title) } : { title, group: groupOf(title), head: [], rows: [], total: 0, error: failed.get(title) }); continue; }
         try {
-          const t = parse(await sh.get(`'${title.replace(/'/g, "''")}'`));
+          const t = parse(raw.get(title));
           // newest first when the tab has dates (rows without a date keep their place at the end)
           let order = t.rows.map((_, i) => i);
           if (t.dates) order = order.sort((a, b) => (t.dates[b] || -1) - (t.dates[a] || -1) || a - b);
@@ -121,7 +145,7 @@ function create({ DATA_DIR, db, save, now }) {
     per = Math.max(10, Math.min(200, Number(per) || 50));
     const pages = Math.max(1, Math.ceil(rows.length / per));
     p = Math.max(1, Math.min(pages, Number(p) || 1));
-    return { title: t.title, group: t.group, head: t.head, rows: rows.slice((p - 1) * per, p * per), total: t.total, found: rows.length, page: p, pages, per, dateCol: t.dateCol, at: book.at, error: t.error || '' };
+    return { title: t.title, group: t.group, head: t.head, rows: rows.slice((p - 1) * per, p * per), total: t.total, found: rows.length, page: p, pages, per, dateCol: t.dateCol, at: book.at, error: t.error || '', stale: t.stale || '' };
   }
 
   function link(raw) {
@@ -146,4 +170,4 @@ function create({ DATA_DIR, db, save, now }) {
   return { sync, summary, page, link, start, sheetId, tab, tabs, at: () => book.at || 0, setApi: (f) => { api = f; } };
 }
 
-module.exports = { create, parse, groupOf, SECRET, dateOfCell };
+module.exports = { create, parse, groupOf, SECRET, dateOfCell, retry, isQuota };
