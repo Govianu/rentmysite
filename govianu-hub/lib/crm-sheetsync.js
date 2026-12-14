@@ -172,7 +172,11 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       meta: async (id) => ((await R({ url: base(id) + '?fields=sheets.properties(sheetId,title,hidden,gridProperties)' })).data.sheets || []).map((s) => s.properties),
       get: async (id, range) => (await R({ url: `${base(id)}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE` })).data.values || [],
       batch: async (id, requests) => (await R({ url: base(id) + ':batchUpdate', method: 'POST', data: { requests } })).data,
-      // the dropdown options of a few rows (data validation "list of items"), per column
+      // the look of a few rows: each cell's format and data validation (dropdown), as Google keeps them
+      look: async (id, range) => {
+        const d = (await R({ url: `${base(id)}?ranges=${encodeURIComponent(range)}&fields=sheets.data.rowData.values(userEnteredFormat,dataValidation)` })).data;
+        return ((d.sheets?.[0]?.data?.[0]?.rowData) || []).map((r) => r.values || []);
+      },
       dropdowns: async (id, range) => {
         const d = (await R({ url: `${base(id)}?ranges=${encodeURIComponent(range)}&fields=sheets.data.rowData.values.dataValidation` })).data;
         return ((d.sheets?.[0]?.data?.[0]?.rowData) || []).map((r) => (r.values || []).map((v) => (v.dataValidation?.condition?.type === 'ONE_OF_LIST' ? (v.dataValidation.condition.values || []).map((x) => x.userEnteredValue) : null)));
@@ -411,16 +415,19 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         // and its dropdown lists say how a value must be spelt
         const model = T.rows.findIndex((r, i) => i > T.hi && r.some((v) => v));
         const opts = [];
-        if (model > 0 && G.dropdowns) {
-          try { for (const r of await G.dropdowns(id, `${q(T.title)}!A${model + 1}:${model + 5}`)) r.forEach((o, c) => { if (o && !opts[c]) opts[c] = o; }); } catch (e) { console.error('[sheet sync] dropdowns', e.message); }
+        let modelCells = null; // format + dropdown of each cell of the team's row, put on the new rows (works with filters on)
+        const listOf = (v) => (v?.dataValidation?.condition?.type === 'ONE_OF_LIST' ? (v.dataValidation.condition.values || []).map((x) => x.userEnteredValue) : null);
+        if (model > 0) {
+          try {
+            const range = `${q(T.title)}!A${model + 1}:${model + 5}`;
+            if (G.look) { const rows = await G.look(id, range); modelCells = rows[0] || []; for (const r of rows) r.forEach((v, c) => { const o = listOf(v); if (o && !opts[c]) opts[c] = o; }); }
+            else if (G.dropdowns) for (const r of await G.dropdowns(id, range)) r.forEach((o, c) => { if (o && !opts[c]) opts[c] = o; });
+          } catch (e) { console.error('[sheet sync] row look', e.message); }
         }
         const key = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
         const fit = (c, v) => { const o = opts[c]; if (!o || !v) return v; return o.find((x) => x === v) || o.find((x) => key(x) === key(v)) || v; };
         if (n) {
           reqs.push({ insertDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: T.hi + 1, endIndex: T.hi + 1 + n }, inheritFromBefore: false } });
-          if (model > 0) for (const pasteType of ['PASTE_FORMAT', 'PASTE_DATA_VALIDATION']) {
-            reqs.push({ copyPaste: { source: { sheetId: sid, startRowIndex: model + n, endRowIndex: model + n + 1, startColumnIndex: 0, endColumnIndex: T.width }, destination: { sheetId: sid, startRowIndex: T.hi + 1, endRowIndex: T.hi + 1 + n, startColumnIndex: 0, endColumnIndex: T.width }, pasteType, pasteOrientation: 'NORMAL' } });
-          }
           T.fit = fit;
           adds.forEach((s, k) => {
             const r = new Array(need).fill(null);
@@ -436,7 +443,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
             }
             else { set(T.col.report, report(s)); set(T.col.status, s.status); } // who did the visit is not in the personal sheet: left for the team
             set(syncCol[0], s.status); set(syncCol[1], s.feedback); set(syncCol[2], fromText(s)); set(syncCol[3], when);
-            reqs.push({ updateCells: { start: { sheetId: sid, rowIndex: T.hi + 1 + k, columnIndex: 0 }, rows: [{ values: r.map((v) => (v == null ? {} : cell(v))) }], fields: 'userEnteredValue' } });
+            const look = (v, c) => { const m = (modelCells && c < T.width && modelCells[c]) || {}; const o = v == null ? {} : cell(v); if (m.userEnteredFormat) o.userEnteredFormat = m.userEnteredFormat; if (m.dataValidation) o.dataValidation = m.dataValidation; return o; };
+            reqs.push({ updateCells: { start: { sheetId: sid, rowIndex: T.hi + 1 + k, columnIndex: 0 }, rows: [{ values: r.map(look) }], fields: modelCells ? 'userEnteredValue,userEnteredFormat,dataValidation' : 'userEnteredValue' } });
             placed.push({ t, row: T.hi + 1 + k, phone: s.phone });
           });
         }
