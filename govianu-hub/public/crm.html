@@ -1078,7 +1078,7 @@ function syncPanel(el){
   api("/sheetsync").then(function(s){
     var p = s.preview, lr = s.lastRun;
     el.innerHTML = '<h2 style="margin-top:0">Sheet sync – individual sheets → project-wise sheet → CRM</h2>' +
-      '<p class="meta">Each Sales person’s <b>All leads</b> tab → the <b>Enquiry</b> tab and the project’s own tab (GD21 → GD21 …). Their <b>Site Visits</b> tab → the <b>Visit</b> tab (Tumakuru projects → TUMKUR Site Visits). No other tab of their sheet is read. The dashboard reads the project-wise sheet again right after each write.</p>' +
+      '<p class="meta">Each Sales person’s <b>All leads</b> tab → the <b>Enquiry</b> tab and the project’s own tab (GD21 → GD21 …). Their <b>Site Visits</b> tab → the <b>Visit</b> tab (Tumakuru projects → TUMKUR Site Visits). Their <b>sales potential leads</b> tab → the <b>Potential Leads</b> tab. No other tab of their sheet is read. The dashboard reads the project-wise sheet again right after each write.</p>' +
       '<div class="card" style="border-left:4px solid ' + (s.write ? "var(--ok)" : "var(--warn)") + '"><p style="margin:0 0 .4rem"><b>' + (s.write ? "Automatic updates are ON" : "Automatic updates are OFF (preview only – nothing is written)") + "</b>" + (s.write && s.startedBy ? ' <span class="meta">· started by ' + esc(s.startedBy) + " " + when(s.startedAt) + "</span>" : "") + "</p>" +
       (s.stoppedWhy && !s.write ? '<p style="color:var(--bad);margin:.2rem 0">Stopped: ' + esc(s.stoppedWhy) + " (" + when(s.stoppedAt) + ")</p>" : "") +
       (s.lastError ? '<p style="color:var(--bad);margin:.2rem 0">Last problem: ' + esc(s.lastError.text) + " (" + when(s.lastError.at) + ")</p>" : "") +

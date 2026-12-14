@@ -2,6 +2,7 @@
 //  - "All leads" tab of a personal sheet → the Enquiry tab AND the project's own tab (GD21 → "GD21", GGOVI →
 //    "G-NAKSHATRA /GG0VI", … – the list is editable on the Sheet sync page).
 //  - "Site Visits" tab → the Visit tab (Tumakuru projects → "TUMKUR Site Visits").
+//  - "sales potential leads" tab → the Potential Leads tab (BDM Name = the lead owner).
 //  Other tabs of the personal sheets (professional network, REA, DND, …) are never read.
 //
 // Safety first – this sheet is the heart of the company:
@@ -25,6 +26,7 @@ const { dateOfCell } = require('./crm-leadsdata');
 
 const ENQ = 'Enquiry';
 const VISIT = 'Visit';
+const POT = 'Potential Leads';
 const TUMKUR_VISIT = 'TUMKUR Site Visits';
 const TUMKUR_CODES = new Set(['BELAGUMBA', 'JAGANATHPURA', 'ANTHARASANAHALLI', 'TUMKUR']);
 const LOG_TAB = 'CRM Sync Log';
@@ -33,6 +35,7 @@ const MAX_NEW = Number(process.env.SHEETSYNC_MAX_NEW) || 150;
 const MAX_UPDATES = Number(process.env.SHEETSYNC_MAX_UPDATES) || 600;
 const LEAD_TAB = /^\s*all\s*leads?\s*$/i;
 const VISIT_TAB = /^\s*site\s*visits?\s*$/i;
+const POT_TAB = /^\s*(sales\s*)?potential\s*leads?\s*$/i;
 // project code = its tab in the project-wise sheet
 const DEFAULT_TABS = `GGOVI = G-NAKSHATRA /GG0VI
 GCHIK = GCHIK
@@ -128,9 +131,10 @@ function readPersonalTab(rows, kind = 'lead') {
 // the columns of a tab in the project-wise sheet
 const TFIELD = {
   lead: { date: /^date$/i, owner: /^(lead\s*)?owner(\s*name)?$/i, client: /^(client|customer)\s*name$/i, phone: /^number$/i, source: /^source$/i, project: /^projects?$/i, status: /present\s*status/i, feedback: /^(feedback|comments?)$/i },
+  pot: { owner: /^bdm(\s*name)?$|^(lead\s*)?owner/i, client: /^(client|customer)\s*name$/i, phone: /^(client\s*)?(number|mobile)/i, project: /^projects?$/i, status: /current\s*status|^status$/i },
   visit: { project: /^projects?$/i, date: /^date$/i, client: /^cx\s*name$|^(client|customer)\s*name$/i, phone: /^mobile(\s*no)?$|^number$/i, source: /^source$/i, report: /^report$|site\s*visit\s*report/i, status: /^status$/i, by: /^lead\s*owner|^visit\s*(by|done)/i },
 };
-const NEED = { lead: ['owner', 'client', 'phone', 'project'], visit: ['project', 'client', 'phone', 'report'] };
+const NEED = { lead: ['owner', 'client', 'phone', 'project'], pot: ['owner', 'client', 'phone', 'project', 'status'], visit: ['project', 'client', 'phone', 'report'] };
 
 function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, users, leadBook, mail }) {
   const FILE = path.join(DATA_DIR, 'sheet-sync.json');
@@ -204,6 +208,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
   // where a personal row goes
   function targetsOf(s) {
+    if (s.kind === 'pot') return [{ tab: POT, kind: 'pot', how: 'project' }];
     if (s.kind === 'visit') return [{ tab: s.codes.length && s.codes.every((k) => TUMKUR_CODES.has(k)) ? TUMKUR_VISIT : VISIT, kind: 'visit', how: 'visit' }];
     const out = [{ tab: ENQ, kind: 'lead', how: 'project' }];
     const tm = tabMap();
@@ -219,14 +224,16 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       if (!p.sheetId) { problems.push({ who: p.name, why: p.file ? 'uploaded a file, not a Google Sheet – cannot sync' : 'no sheet linked' }); continue; }
       try {
         const titles = (await G.meta(p.sheetId)).filter((x) => !x.hidden).map((x) => x.title);
-        const leadT = titles.find((t) => LEAD_TAB.test(t)), visitT = titles.find((t) => VISIT_TAB.test(t));
+        const leadT = titles.find((t) => LEAD_TAB.test(t)), visitT = titles.find((t) => VISIT_TAB.test(t)), potT = titles.find((t) => POT_TAB.test(t));
         if (!leadT) problems.push({ who: p.name, why: 'no "All leads" tab in their sheet' });
         const leads = leadT ? readPersonalTab(await G.get(p.sheetId, q(leadT) + '!A1:Z8000'), 'lead').rows : [];
         const visits = visitT ? readPersonalTab(await G.get(p.sheetId, q(visitT) + '!A1:Z4000'), 'visit').rows : [];
+        const pots = potT ? readPersonalTab(await G.get(p.sheetId, q(potT) + '!A1:Z4000'), 'lead').rows : [];
         const byPh = new Map(leads.map((l) => [l.phone, l]));
         const mine = new Map();
-        const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
+        const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
         for (const l of leads) add({ ...l, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
+        for (const l of pots) add({ ...l, kind: 'pot', uid: p.id, who: p.name, owner: l.owner || byPh.get(l.phone)?.owner || p.owner, tab: potT });
         for (const v of visits) { const l = byPh.get(v.phone) || {}; add({ ...v, kind: 'visit', uid: p.id, who: p.name, owner: l.owner || p.owner, source: l.source || '', day: dayKey(v.date), tab: visitT }); }
         src.push(...mine.values());
       } catch (e) {
@@ -357,7 +364,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
             const set = (c, v) => { if (c >= 0 && v && r[c] == null) r[c] = v; };
             set(T.col.date, s.date || ddmmyyyy(now())); set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone);
             set(T.col.source, s.source); set(T.col.project, s.project);
-            if (T.kind === 'lead') { set(T.col.owner, s.owner); set(T.col.status, s.status); set(T.col.feedback, s.feedback); }
+            if (T.kind === 'pot') { set(T.col.owner, s.owner); set(T.col.status, [s.status, s.feedback].filter(Boolean).join(' – ')); }
+            else if (T.kind === 'lead') { set(T.col.owner, s.owner); set(T.col.status, s.status); set(T.col.feedback, s.feedback); }
             else { set(T.col.report, report(s)); set(T.col.status, s.status); } // who did the visit is not in the personal sheet: left for the team
             set(syncCol[0], s.status); set(syncCol[1], s.feedback); set(syncCol[2], fromText(s)); set(syncCol[3], when);
             reqs.push({ updateCells: { start: { sheetId: sid, rowIndex: T.hi + 1 + k, columnIndex: 0 }, rows: [{ values: r.map((v) => (v == null ? {} : cell(v))) }], fields: 'userEnteredValue' } });
@@ -384,7 +392,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         stopWriting(why); await alert('stopped – a check after writing failed', why);
       }
       // 4. history: in the sheet's "CRM Sync Log" tab and in the dashboard
-      const log = [...P.add.map((s) => [when, s.who, s.name, s.phoneRaw || s.phone, s.project, s.target, s.kind === 'visit' ? 'new site visit' : 'new lead', '', s.status || s.feedback || '', fromText(s)]),
+      const log = [...P.add.map((s) => [when, s.who, s.name, s.phoneRaw || s.phone, s.project, s.target, s.kind === 'visit' ? 'new site visit' : s.kind === 'pot' ? 'new potential lead' : 'new lead', '', s.status || s.feedback || '', fromText(s)]),
         ...P.upd.map((u) => [when, u.who, u.name, u.phoneRaw || u.phone, u.project, u.target, u.field, u.old, u.value, fromText(u)])];
       try {
         if (!meta.some((s) => s.title === LOG_TAB)) {
@@ -393,7 +401,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         }
         await G.append(id, q(LOG_TAB) + '!A1', log);
       } catch (e) { console.error('[sheet sync] log tab', e.message); }
-      for (const s of P.add) st.history.push({ at: now(), who: s.who, name: s.name, phone: s.phone, project: s.project, action: s.kind === 'visit' ? 'site visit added' : 'added', text: `added to ${s.target}` });
+      for (const s of P.add) st.history.push({ at: now(), who: s.who, name: s.name, phone: s.phone, project: s.project, action: s.kind === 'visit' ? 'site visit added' : s.kind === 'pot' ? 'potential lead added' : 'added', text: `added to ${s.target}` });
       for (const u of P.upd) st.history.push({ at: now(), who: u.who, name: u.name, phone: u.phone, project: u.project, action: `${u.field} (${u.target})`, old: u.old, text: u.value });
       remember();
       for (const s of P.add) { const k = s.uid + '|' + s.key; if (st.seen[k]) (st.seen[k].ins ||= {})[s.target] = true; }
