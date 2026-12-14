@@ -67,7 +67,11 @@ function parseNames(text) {
   return map;
 }
 
-function create({ leadsData, db, save, users }) {
+function create({ leadsData, db, save, users, potOf = () => null }) {
+  // Potential Leads of a person whose own sheet has a potential-leads tab: that tab as it is (read every 30 min), not the project-wise copy
+  const ownPot = (uid) => { const p = potOf(uid); return p && Array.isArray(p.rows) && p.rows.length ? p : null; };
+  const ownRows = (uid) => { const p = ownPot(uid); return p ? p.rows.map((r, i) => ({ tab: p.tab || 'sales potential leads', r, head: p.head, rowNo: null, ids: [uid], at: 0, i })) : null; };
+  const rowsOf = (kind, uid) => (kind === 'pot' && ownRows(uid)) || indexed(kind).filter((x) => x.ids.includes(uid));
   const cfg = () => (db.settings.teamLeads ||= {});
   const projectsText = () => cfg().projects || DEFAULT_PROJECTS;
   const namesText = () => cfg().names ?? DEFAULT_NAMES;
@@ -151,7 +155,7 @@ function create({ leadsData, db, save, users }) {
 
   function members() {
     const k = { all: indexed('all'), pot: indexed('pot'), visits: indexed('visits') };
-    return team().map((m) => ({ ...m, counts: Object.fromEntries(Object.entries(k).map(([kind, rows]) => [kind, rows.filter((x) => x.ids.includes(m.id)).length])) }));
+    return team().map((m) => ({ ...m, counts: Object.fromEntries(Object.entries(k).map(([kind, rows]) => [kind, kind === 'pot' && ownPot(m.id) ? ownPot(m.id).rows.length : rows.filter((x) => x.ids.includes(m.id)).length])) }));
   }
   const matchQ = (q) => { const s = String(q || '').trim().toLowerCase(), dg = s.replace(/\D/g, ''); return (r) => !s || r.some((c) => { const lc = String(c).toLowerCase(); return lc.includes(s) || (dg.length >= 4 && dg === s.replace(/[\s+-]/g, '') && String(c).replace(/\D/g, '').includes(dg)); }); };
   // one member's records of one kind, a page at a time
@@ -167,19 +171,21 @@ function create({ leadsData, db, save, users }) {
     if (!SOURCES[kind]) throw Object.assign(new Error('Choose All leads, Potential leads or Site visits'), { status: 400 });
     const m = team().find((x) => x.id === uid);
     if (!m) throw Object.assign(new Error('Not in the Sales team'), { status: 404 });
-    const mine = indexed(kind).filter((x) => x.ids.includes(uid));
+    const mine = rowsOf(kind, uid);
+    const own = kind === 'pot' ? ownPot(uid) : null;
     const rows = mine.filter((x) => matchQ(q)(x.r));
     per = Math.max(10, Math.min(200, Number(per) || 50));
     const pages = Math.max(1, Math.ceil(rows.length / per));
     page = Math.max(1, Math.min(pages, Number(page) || 1));
     const slice = rows.slice((page - 1) * per, page * per);
-    const head = kind === 'visits' ? VHEAD : (leadsData.tab(SOURCES[kind][0].tab)?.head || []);
+    const head = kind === 'visits' ? VHEAD : own ? own.head : (leadsData.tab(SOURCES[kind][0].tab)?.head || []);
     return {
       member: m, kind, head, found: rows.length, total: mine.length, page, pages, per,
       rows: slice.map((x) => (kind === 'visits' ? visitRow(x) : x.r)),
       full: slice.map((x) => ({ tab: x.tab, head: x.head, row: x.r, rowNo: x.rowNo })),
-      counts: Object.fromEntries(Object.keys(SOURCES).map((k) => [k, indexed(k).filter((x) => x.ids.includes(uid)).length])),
-      missing: SOURCES[kind].filter((s) => !leadsData.tab(s.tab)).map((s) => s.tab),
+      counts: Object.fromEntries(Object.keys(SOURCES).map((k) => [k, rowsOf(k, uid).length])),
+      missing: own ? [] : SOURCES[kind].filter((s) => !leadsData.tab(s.tab)).map((s) => s.tab),
+      from: own ? `${m.name}'s own sheet – "${own.tab}" tab` : '',
     };
   }
 

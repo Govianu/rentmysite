@@ -1531,7 +1531,7 @@ router.post('/api/sheet/sync', mgr, h(async () => {
 // ───────── Leads data: the whole Govianu leads workbook (every tab), read-only, for HR / admin and Sales
 const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save, now });
 const ldOk = () => {}; // everyone signed in sees All leads
-const teamLeads = require('./crm-teamleads').create({ leadsData, db, save, users: () => db.users });
+const teamLeads = require('./crm-teamleads').create({ leadsData, db, save, users: () => db.users, potOf: (uid) => require('./store').db.leadBook?.[uid]?.potRows || null });
 // individual Sales sheets → the project-wise sheet (Enquiry tab) → the CRM; preview until an admin presses Start
 const sheetSync = require('./crm-sheetsync').create({ DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
 const adminOnly = (req) => { if (req.u.role !== 'admin') throw err(403, 'Admins only'); };

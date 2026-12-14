@@ -88,8 +88,14 @@ function save(uid, tabs, from) {
   const pick = pickTabs(tabs.map((t) => t.name || ''));
   const use = tabs.filter((t) => pick.tabs.includes(t.name || ''));
   const map = {}, statuses = {}, cols = [], byDate = {};
-  let noDate = 0;
+  let noDate = 0, potRows = null;
   for (const t of use) {
+    // the potential-leads tab as it is (all columns), for the Team Wise view
+    if (pick.mode === 'tab' && !potRows) {
+      const rows = (t.rows || []).map((r) => (r || []).map(clean));
+      const hi = rows.slice(0, 15).findIndex((r) => r.filter(Boolean).length >= 3);
+      if (hi > -1) { const head = rows[hi]; potRows = { tab: t.name || '', head, rows: rows.slice(hi + 1).filter((r) => r.some(Boolean)).slice(0, 5000).map((r) => head.map((_, i) => r[i] || '')) }; }
+    }
     const r = readTab(t.rows);
     cols.push((t.name ? t.name + ': ' : '') + [r.phoneCol && 'numbers from ' + r.phoneCol, r.dateCol && 'dates from ' + r.dateCol, pick.mode === 'status' && r.statusCol && 'status from ' + r.statusCol].filter(Boolean).join(', '));
     for (const l of r.leads) {
@@ -105,7 +111,7 @@ function save(uid, tabs, from) {
   if (!all.length) throw Object.assign(new Error(pick.mode === 'tab' ? `No phone numbers found in the ${pick.tabs.join(', ')} tab. It needs a column headed Lead number / Phone / Mobile.` : 'No phone numbers found. The sheet needs a column headed Phone / Number / Mobile with the numbers in it.'), { status: 400 });
   if (pick.mode === 'status') for (const l of all) if (l.status) statuses[l.status] = (statuses[l.status] || 0) + 1;
   const prev = book()[uid] || {};
-  book()[uid] = { ...prev, ...from, at: Date.now(), error: '', mode: pick.mode, tabs: pick.tabs, map, byDate: Object.fromEntries(Object.entries(byDate).map(([d, set]) => [d, [...set]])), noDate,
+  book()[uid] = { ...prev, ...from, at: Date.now(), error: '', mode: pick.mode, tabs: pick.tabs, map, potRows, byDate: Object.fromEntries(Object.entries(byDate).map(([d, set]) => [d, [...set]])), noDate,
     numbers: all.length, potential: all.filter((l) => l.pot).length, statusCols: cols.filter(Boolean).slice(0, 6),
     statuses: Object.entries(statuses).sort((x, y) => y[1] - x[1]).slice(0, 25).map(([st, n]) => ({ s: st, n, potential: isPotential(st) })) };
   store.save();
