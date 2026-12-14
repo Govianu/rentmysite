@@ -154,6 +154,9 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   const keep = () => { st.history = st.history.slice(-5000); st.runs = st.runs.slice(-60); fs.writeFileSync(FILE, JSON.stringify(st)); };
   const cfg = () => (db.settings.sheetSync ||= {});
   const targetId = () => leadsData.sheetId();
+  // rows dated before this day (or with no readable date) are never added or updated
+  const fromDay = () => cfg().from || process.env.SHEET_SYNC_FROM || '2026-12-12';
+  const fromOk = (s) => { const t = dateOfCell(s.date); return Boolean(t) && dayKey(s.date) >= fromDay(); };
   const tabsText = () => cfg().tabs || DEFAULT_TABS;
   const tabMap = () => { const m = new Map(); for (const l of tabsText().split('\n')) { const [c, ...t] = l.split('='); if (c && t.length && clean(t.join('='))) m.set(clean(c).toUpperCase(), clean(t.join('='))); } return m; };
 
@@ -293,10 +296,12 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   function plan(TT, src, { older = 0 } = {}) {
     const base = st.baselineAt || 0;
     const add = [], upd = [], olderMissing = [], skipped = [], gone = [];
+    let tooOld = 0;
     const seenNow = new Set();
     for (const s of src) {
       const id = s.uid + '|' + s.key; seenNow.add(id);
       const prev = st.seen[id];
+      if (!fromOk(s)) { tooOld++; continue; } // only rows dated on/after the start date are ever touched
       if (!s.project) { skipped.push({ ...s, why: 'no project written yet – waits until it is' }); continue; }
       for (const t of targetsOf(s)) {
         const T = TT.get(t.tab);
@@ -314,11 +319,11 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     }
     const readOk = new Set(src.map((s) => s.uid));
     for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !v.goneNoted && readOk.has(v.uid)) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer in ${v.who}'s sheet – kept in the project-wise sheet`, id });
-    // oldest first, so a batch that waits for the next run still ends up below the newer rows
-    add.sort((a, b) => (dateOfCell(a.date) || 0) - (dateOfCell(b.date) || 0));
+    // newest first
+    add.sort((a, b) => (dateOfCell(b.date) || 0) - (dateOfCell(a.date) || 0));
     const cap = older > 0 ? Math.min(older, MAX_NEW) : MAX_NEW;
     olderMissing.push(...add.splice(cap));
-    return { add, upd, olderMissing, skipped, gone };
+    return { add, upd, olderMissing, skipped, gone, tooOld, from: fromDay() };
   }
 
   function backup(tabs, why) {
@@ -374,7 +379,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const P = plan(TT, src, { older });
       const result = { at: now(), by, write, people: chosen().length, rows: src.length, add: P.add.length, upd: P.upd.length, olderMissing: P.olderMissing.length, skipped: P.skipped.length, problems, written: false };
       const slim = (x) => ({ who: x.who, name: x.name, phone: x.phone, phoneRaw: x.phoneRaw, project: x.project, kind: x.kind, target: x.target, status: x.status, field: x.field, old: x.old, value: x.value, why: x.why, date: x.date });
-      st.preview = { at: now(), add: P.add.slice(0, 300).map(slim), upd: P.upd.slice(0, 300).map(slim), olderMissing: P.olderMissing.slice(0, 300).map(slim), olderTotal: P.olderMissing.length, skipped: P.skipped.slice(0, 200).map(slim), gone: P.gone.slice(0, 200).map(slim), problems };
+      st.preview = { at: now(), add: P.add.slice(0, 300).map(slim), upd: P.upd.slice(0, 300).map(slim), olderMissing: P.olderMissing.slice(0, 300).map(slim), olderTotal: P.olderMissing.length, skipped: P.skipped.slice(0, 200).map(slim), gone: P.gone.slice(0, 200).map(slim), problems, tooOld: P.tooOld, from: P.from };
       if (problems.some((p) => p.error)) await alert('some personal sheets could not be read', problems.filter((p) => p.error).map((p) => `${p.who}: ${p.why}`).join('\n'));
       const remember = () => {
         for (const s of src) { const k = s.uid + '|' + s.key; const prev = st.seen[k]; st.seen[k] = { ...(prev || {}), uid: s.uid, who: s.who, project: s.project, f: { status: s.status, feedback: s.feedback }, at: prev?.at || now(), fresh: prev ? prev.fresh : Boolean(st.baselineAt) }; }
