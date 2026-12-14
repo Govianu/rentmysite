@@ -286,7 +286,10 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const mine = new Map();
         const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
         const potPh = new Set(pots.map((l) => l.phone));
-        for (const l of leads) add({ ...l, source: sourceName(l.source), potential: potPh.has(l.phone), kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
+        // only potential leads go to the project-wise sheet: the All leads row when there is one, else the potential-leads row itself
+        const onlyPot = cfg().onlyPotential !== false;
+        for (const l of leads) if (!onlyPot || potPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
+        if (onlyPot) for (const l of pots) if (!byPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: potT });
         for (const l of pots) add({ ...l, source: sourceName(l.source), potential: true, kind: 'pot', uid: p.id, who: p.name, owner: l.owner || byPh.get(l.phone)?.owner || p.owner, tab: potT });
         for (const v of visits) { const l = byPh.get(v.phone) || {}; add({ ...v, kind: 'visit', uid: p.id, who: p.name, owner: l.owner || p.owner, source: sourceName(v.source || l.source || ''), day: dayKey(v.date), tab: visitT }); }
         src.push(...mine.values());
@@ -324,7 +327,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       }
     }
     const readOk = new Set(src.map((s) => s.uid));
-    for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !v.goneNoted && readOk.has(v.uid)) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer in ${v.who}'s sheet – kept in the project-wise sheet`, id });
+    for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !v.goneNoted && readOk.has(v.uid) && v.ins && Object.keys(v.ins).length) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer synced from ${v.who}'s sheet (removed there, or not a potential lead any more) – kept in the project-wise sheet`, id });
     // newest first
     add.sort((a, b) => (dateOfCell(b.date) || 0) - (dateOfCell(a.date) || 0));
     const cap = older > 0 ? Math.min(older, MAX_NEW) : MAX_NEW;
