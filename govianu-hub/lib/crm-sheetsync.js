@@ -80,13 +80,6 @@ function phones10(v) {
 // how the team writes sources in the project-wise sheet
 const SOURCE_NAMES = [[/^p[\s.-]*(network|n)$|^pn$|^prof+es+ional\s*network$/i, 'Professional Network'], [/^mo\s*call$/i, 'MO CALL'], [/^mo\s*missed\s*call$/i, 'MO Missed Call']];
 const sourceName = (v) => { const t = clean(v); const m = SOURCE_NAMES.find(([re]) => re.test(t)); return m ? m[1] : t; };
-// the Present Status the team would pick for a lead written as a sentence
-function statusOf(text, potential) {
-  const t = String(text || '').toLowerCase();
-  if (/not\s*-?\s*inter[a-z]*s/.test(t)) return 'NOT INTERESTED';
-  if (/^\W*(\d[\d./ -]*)?\W*rnr\W*$/.test(t)) return 'RNR';
-  return potential ? 'INTERESTED' : 'FOLLOW UP';
-}
 const ddmmyyyy = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '.');
 const stamp = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false }).replace(',', '');
 const dayKey = (v) => { const t = dateOfCell(v); return t ? new Date(t + 5.5 * 3_600_000).toISOString().slice(0, 10) : clean(v).replace(/\D/g, ''); };
@@ -414,15 +407,16 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const put = (row, c, vals) => reqs.push({ updateCells: { start: { sheetId: sid, rowIndex: row, columnIndex: c }, rows: [{ values: vals.map(cell) }], fields: 'userEnteredValue' } });
         SYNC_COLS.forEach((h, k) => { if (T.sync[k] < 0) put(T.hi, syncCol[k], [h]); });
         const n = adds.length;
+        // the team's own first row: its look (colours, fonts, bold dates, dropdown chips) is copied onto new rows,
+        // and its dropdown lists say how a value must be spelt
+        const model = T.rows.findIndex((r, i) => i > T.hi && r.some((v) => v));
+        const opts = [];
+        if (model > 0 && G.dropdowns) {
+          try { for (const r of await G.dropdowns(id, `${q(T.title)}!A${model + 1}:${model + 5}`)) r.forEach((o, c) => { if (o && !opts[c]) opts[c] = o; }); } catch (e) { console.error('[sheet sync] dropdowns', e.message); }
+        }
+        const key = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const fit = (c, v) => { const o = opts[c]; if (!o || !v) return v; return o.find((x) => x === v) || o.find((x) => key(x) === key(v)) || v; };
         if (n) {
-          // the team's own first row: its look (colours, fonts, bold dates, dropdown chips) is copied onto the new rows
-          const model = T.rows.findIndex((r, i) => i > T.hi && r.some((v) => v));
-          let opts = [];
-          if (model > 0 && G.dropdowns) {
-            try { for (const r of await G.dropdowns(id, `${q(T.title)}!A${model + 1}:${model + 5}`)) r.forEach((o, c) => { if (o && !opts[c]) opts[c] = o; }); } catch (e) { console.error('[sheet sync] dropdowns', e.message); }
-          }
-          const key = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-          const fit = (c, v) => { const o = opts[c]; if (!o || !v) return v; return o.find((x) => x === v) || o.find((x) => key(x) === key(v)) || v; };
           reqs.push({ insertDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: T.hi + 1, endIndex: T.hi + 1 + n }, inheritFromBefore: false } });
           if (model > 0) for (const pasteType of ['PASTE_FORMAT', 'PASTE_DATA_VALIDATION']) {
             reqs.push({ copyPaste: { source: { sheetId: sid, startRowIndex: model + n, endRowIndex: model + n + 1, startColumnIndex: 0, endColumnIndex: T.width }, destination: { sheetId: sid, startRowIndex: T.hi + 1, endRowIndex: T.hi + 1 + n, startColumnIndex: 0, endColumnIndex: T.width }, pasteType, pasteOrientation: 'NORMAL' } });
@@ -436,12 +430,9 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
             // "Status" written as a sentence is a comment: it goes to Feedback / Comments, not into the status dropdown
             if (T.kind === 'pot') { set(T.col.owner, s.owner); set(T.col.status, [s.status, s.feedback].filter(Boolean).join(' – ')); }
             else if (T.kind === 'lead') {
-              const o = opts[T.col.status];
-              const isWord = s.status && (o ? o.some((x) => key(x) === key(s.status)) : s.status.length <= 25);
-              let pst = isWord ? s.status : statusOf(s.status + ' ' + s.feedback, s.potential);
-              if (o && !o.some((x) => key(x) === key(pst))) pst = '';
-              set(T.col.owner, s.owner); set(T.col.status, pst);
-              set(T.col.feedback, isWord ? s.feedback : s.status || s.feedback);
+              // Present Status is left for the team (not decided yet); their Status note → Comments / Feedback, like the team does
+              set(T.col.owner, s.owner);
+              set(T.col.feedback, s.status || s.feedback);
             }
             else { set(T.col.report, report(s)); set(T.col.status, s.status); } // who did the visit is not in the personal sheet: left for the team
             set(syncCol[0], s.status); set(syncCol[1], s.feedback); set(syncCol[2], fromText(s)); set(syncCol[3], when);
@@ -450,7 +441,10 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
           });
         }
         const at = (i) => (i > T.hi ? i + n : i);
-        for (const u of ups) { put(at(u.i), syncCol[u.field === 'status' ? 0 : 1], [u.value]); put(at(u.i), syncCol[2], [fromText(u), when]); placed.push({ t, row: at(u.i), phone: u.phone }); }
+        for (const u of ups) {
+          put(at(u.i), syncCol[u.field === 'status' ? 0 : 1], [u.value]); put(at(u.i), syncCol[2], [fromText(u), when]);
+          placed.push({ t, row: at(u.i), phone: u.phone });
+        }
       }
       try { await G.batch(id, reqs); }
       catch (e) {
