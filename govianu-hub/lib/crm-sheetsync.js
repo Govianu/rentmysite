@@ -160,6 +160,11 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       meta: async (id) => ((await c.request({ url: base(id) + '?fields=sheets.properties(sheetId,title,hidden,gridProperties)' })).data.sheets || []).map((s) => s.properties),
       get: async (id, range) => (await c.request({ url: `${base(id)}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE` })).data.values || [],
       batch: async (id, requests) => (await c.request({ url: base(id) + ':batchUpdate', method: 'POST', data: { requests } })).data,
+      // the dropdown options of a few rows (data validation "list of items"), per column
+      dropdowns: async (id, range) => {
+        const d = (await c.request({ url: `${base(id)}?ranges=${encodeURIComponent(range)}&fields=sheets.data.rowData.values.dataValidation` })).data;
+        return ((d.sheets?.[0]?.data?.[0]?.rowData) || []).map((r) => (r.values || []).map((v) => (v.dataValidation?.condition?.type === 'ONE_OF_LIST' ? (v.dataValidation.condition.values || []).map((x) => x.userEnteredValue) : null)));
+      },
       append: async (id, range, values) => (await c.request({ url: `${base(id)}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, method: 'POST', data: { values } })).data,
     };
   }
@@ -358,10 +363,22 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         SYNC_COLS.forEach((h, k) => { if (T.sync[k] < 0) put(T.hi, syncCol[k], [h]); });
         const n = adds.length;
         if (n) {
+          // the team's own first row: its look (colours, fonts, bold dates, dropdown chips) is copied onto the new rows
+          const model = T.rows.findIndex((r, i) => i > T.hi && r.some((v) => v));
+          let opts = [];
+          if (model > 0 && G.dropdowns) {
+            try { for (const r of await G.dropdowns(id, `${q(T.title)}!A${model + 1}:${model + 5}`)) r.forEach((o, c) => { if (o && !opts[c]) opts[c] = o; }); } catch (e) { console.error('[sheet sync] dropdowns', e.message); }
+          }
+          const key = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+          const fit = (c, v) => { const o = opts[c]; if (!o || !v) return v; return o.find((x) => x === v) || o.find((x) => key(x) === key(v)) || v; };
           reqs.push({ insertDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: T.hi + 1, endIndex: T.hi + 1 + n }, inheritFromBefore: false } });
+          if (model > 0) for (const pasteType of ['PASTE_FORMAT', 'PASTE_DATA_VALIDATION']) {
+            reqs.push({ copyPaste: { source: { sheetId: sid, startRowIndex: model + n, endRowIndex: model + n + 1, startColumnIndex: 0, endColumnIndex: T.width }, destination: { sheetId: sid, startRowIndex: T.hi + 1, endRowIndex: T.hi + 1 + n, startColumnIndex: 0, endColumnIndex: T.width }, pasteType, pasteOrientation: 'NORMAL' } });
+          }
+          T.fit = fit;
           adds.forEach((s, k) => {
             const r = new Array(need).fill(null);
-            const set = (c, v) => { if (c >= 0 && v && r[c] == null) r[c] = v; };
+            const set = (c, v) => { if (c >= 0 && v && r[c] == null) r[c] = T.fit(c, v); };
             set(T.col.date, s.date || ddmmyyyy(now())); set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone);
             set(T.col.source, s.source); set(T.col.project, s.project);
             if (T.kind === 'pot') { set(T.col.owner, s.owner); set(T.col.status, [s.status, s.feedback].filter(Boolean).join(' – ')); }
