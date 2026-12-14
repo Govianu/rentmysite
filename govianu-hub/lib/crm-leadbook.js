@@ -199,6 +199,8 @@ function addedBetween(uid, from, to) {
 // Google Sheets linked: read again every LEADBOOK_SYNC_MIN minutes
 function start() {
   const min = Math.max(10, Number(process.env.LEADBOOK_SYNC_MIN) || 30);
+  // linked sheets read before the Team Wise copy of the potential tab existed: read them now, not in 30 minutes
+  setTimeout(async () => { for (const [uid, b] of Object.entries(book())) if (b.sheetId && b.mode === 'tab' && !b.potRows) await sync(uid).catch(() => {}); }, 15_000).unref();
   setInterval(async () => {
     for (const [uid, b] of Object.entries(book())) if (b.sheetId) await sync(uid).catch(() => {});
   }, min * 60_000).unref();
