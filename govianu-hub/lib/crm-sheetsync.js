@@ -323,7 +323,12 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
           continue;
         }
         if (!prev || !base) continue; // first time seen: remembered, nothing to write
+        const n0 = upd.length;
         for (const f of ['status', 'feedback']) if (s[f] && s[f] !== (prev.f?.[f] || '')) upd.push({ ...s, target: t.tab, i: m.i, field: f, old: prev.f?.[f] || '', value: s[f] });
+        // a row the sync wrote whose note cell is still empty while the sheet has a note now: fill it
+        const nc = T.kind === 'lead' ? T.col.feedback : T.col.status, row = T.rows[m.i] || [];
+        const note = T.kind === 'pot' ? [s.status, s.feedback].filter(Boolean).join(' – ') : T.kind === 'lead' ? s.status || s.feedback : s.status;
+        if (upd.length === n0 && nc >= 0 && note && !clean(row[nc]) && T.sync[3] >= 0 && clean(row[T.sync[3]])) upd.push({ ...s, target: t.tab, i: m.i, field: 'note', old: '', value: note });
       }
     }
     const readOk = new Set(src.map((s) => s.uid));
@@ -464,8 +469,19 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         }
         const at = (i) => (i > T.hi ? i + n : i);
         for (const u of ups) {
-          put(at(u.i), syncCol[u.field === 'status' ? 0 : 1], [u.value]); put(at(u.i), syncCol[2], [fromText(u), when]);
+          if (u.field !== 'note') put(at(u.i), syncCol[u.field === 'status' ? 0 : 1], [u.value]);
+          put(at(u.i), syncCol[2], [fromText(u), when]);
           placed.push({ t, row: at(u.i), phone: u.phone });
+        }
+        // the note column (Feedback / Comments, Current Status, visit STATUS) follows a new note only while it is empty
+        // or still holds exactly what the sync wrote there – text the team typed is never replaced
+        const noteCol = T.kind === 'lead' ? T.col.feedback : T.col.status;
+        const noteOf = (st, fb) => (T.kind === 'pot' ? [st, fb].filter(Boolean).join(' – ') : T.kind === 'lead' ? st || fb : st);
+        if (noteCol >= 0) for (const i of new Set(ups.map((u) => u.i))) {
+          const u = ups.find((x) => x.i === i), row = T.rows[i] || [];
+          const now = clean(row[noteCol]), was = noteOf(clean(row[syncCol[0]]), clean(row[syncCol[1]]));
+          const next = noteOf(u.status, u.feedback);
+          if (next && next !== now && (!now || now === clean(was))) put(at(i), noteCol, [fit(noteCol, next)]);
         }
       }
       try { await G.batch(id, reqs); }
