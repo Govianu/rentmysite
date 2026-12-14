@@ -233,7 +233,9 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
   // which row of a target tab is this lead / visit
   function match(T, s, how) {
-    const c = T.byPhone.get(s.phone) || [];
+    let c = T.byPhone.get(s.phone) || [];
+    // a lead row from before the start date is an old enquiry: today's call on that number ("OLD DATA") is a new dated row, as the team does
+    if (T.kind === 'lead' && T.col.date >= 0) c = c.filter((x) => /^\d{4}-\d\d-\d\d$/.test(x.day) && x.day >= fromDay());
     if (!c.length) return { none: true };
     if (how === 'phone') return { i: c[0].i };
     const codes = s.codes;
