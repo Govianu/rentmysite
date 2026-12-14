@@ -1539,6 +1539,7 @@ router.get('/api/sheetsync', mgr, h(() => sheetSync.status()));
 router.post('/api/sheetsync/preview', mgr, h(async (req) => { await sheetSync.run({ write: false, by: req.u.name }); return sheetSync.status(); }));
 router.post('/api/sheetsync/now', mgr, h(async (req) => { adminOnly(req); await sheetSync.run({ by: req.u.name }); return sheetSync.status(); }));
 router.post('/api/sheetsync/start', mgr, h(async (req) => { adminOnly(req); return sheetSync.startWriting(req.u.name); }));
+router.post('/api/sheetsync/tabs', mgr, h((req) => { adminOnly(req); return sheetSync.setTabs(req.body?.text, req.u.name); }));
 router.post('/api/sheetsync/stop', mgr, h((req) => sheetSync.stop(req.u.name)));
 router.post('/api/sheetsync/older', mgr, h(async (req) => { adminOnly(req); await sheetSync.addOlder(req.u.name, req.body?.count); return sheetSync.status(); }));
 const teamSees = (req) => Boolean(req.mgr || teamLeads.live()); // until it is switched live only HR / admin see it (preview)
