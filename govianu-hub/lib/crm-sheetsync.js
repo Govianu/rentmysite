@@ -102,7 +102,9 @@ const PFIELD = {
     project: (h) => /project/i.test(h),
     summary: (h) => /summary|report/i.test(h),
     status: (h) => /status/i.test(h),
-    response: (h) => /response|feedback/i.test(h),
+    response: (h) => /response|feedback|remark/i.test(h),
+    by: (h) => /visit\s*(made|done|taken|conducted)?\s*by|visited\s*by/i.test(h),
+    source: (h) => /^source$/i.test(h),
     date: (h) => /^date$/i.test(h),
   },
 };
@@ -131,7 +133,7 @@ function readPersonalTab(rows, kind = 'lead') {
     } else {
       // some sheets keep the source (OLD DATA, P-Network…) in the SUMMARY column of Site Visits
       const sum = g('summary');
-      Object.assign(x, sum && sum.length <= 25 ? { summary: '', source: sum } : { summary: sum }, { feedback: g('response') });
+      Object.assign(x, !g('source') && sum && sum.length <= 25 ? { summary: '', source: sum } : { summary: sum, source: g('source') }, { feedback: g('response'), by: g('by') });
     }
     out.push(x);
   });
@@ -328,6 +330,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         // a row the sync wrote whose note cell is still empty while the sheet has a note now: fill it
         const nc = T.kind === 'lead' ? T.col.feedback : T.col.status, row = T.rows[m.i] || [];
         const note = T.kind === 'pot' ? [s.status, s.feedback].filter(Boolean).join(' – ') : T.kind === 'lead' ? s.status || s.feedback : s.status;
+        if (T.kind === 'visit' && s.by && T.col.by >= 0 && !clean(row[T.col.by]) && T.sync[3] >= 0 && clean(row[T.sync[3]])) upd.push({ ...s, target: t.tab, i: m.i, field: 'by', old: '', value: s.by });
         if (upd.length === n0 && nc >= 0 && note && !clean(row[nc]) && T.sync[3] >= 0 && clean(row[T.sync[3]])) upd.push({ ...s, target: t.tab, i: m.i, field: 'note', old: '', value: note });
       }
     }
@@ -360,7 +363,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   function stopWriting(why) { cfg().write = false; cfg().stoppedAt = now(); cfg().stoppedWhy = why; save(); }
   const fromText = (s) => `${s.who}'s sheet${s.tab ? ' (' + s.tab + ')' : ''}`;
   function report(s) {
-    return [`Lead Owner: ${s.owner}`, s.date ? `Dated: ${s.date}` : '', s.status ? `Status: ${s.status}` : '', s.feedback ? `Response: ${s.feedback}` : '', '', s.summary || ''].filter((x, i) => x || i === 4).join('\n').trim();
+    const long = String(s.feedback || '').length > 200 || /\n/.test(s.feedback || '');
+    return [`Lead Owner: ${s.owner}`, s.by ? `Site Visit Done By: ${s.by}` : '', s.date ? `Dated: ${s.date}` : '', s.status ? `Status: ${s.status}` : '', s.feedback && !long ? `Response: ${s.feedback}` : '', '', long ? s.feedback : '', s.summary || ''].filter((x, i) => x || i === 5).join('\n').trim();
   }
 
   let running = null;
@@ -460,7 +464,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
               set(T.col.owner, s.owner);
               set(T.col.feedback, s.status || s.feedback);
             }
-            else { set(T.col.report, report(s)); set(T.col.status, s.status); } // who did the visit is not in the personal sheet: left for the team
+            else { set(T.col.report, report(s)); set(T.col.status, s.status); set(T.col.by, s.by); } // "Visit made by" → the visit-taker column
             set(syncCol[0], s.status); set(syncCol[1], s.feedback); set(syncCol[2], fromText(s)); set(syncCol[3], when);
             const look = (v, c) => { const m = (modelCells && c < T.width && modelCells[c]) || {}; const o = v == null ? {} : cell(v); if (m.userEnteredFormat) o.userEnteredFormat = m.userEnteredFormat; if (m.dataValidation) o.dataValidation = m.dataValidation; return o; };
             reqs.push({ updateCells: { start: { sheetId: sid, rowIndex: T.hi + 1 + k, columnIndex: 0 }, rows: [{ values: r.map(look) }], fields: modelCells ? 'userEnteredValue,userEnteredFormat,dataValidation' : 'userEnteredValue' } });
@@ -469,7 +473,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         }
         const at = (i) => (i > T.hi ? i + n : i);
         for (const u of ups) {
-          if (u.field !== 'note') put(at(u.i), syncCol[u.field === 'status' ? 0 : 1], [u.value]);
+          if (u.field === 'by') put(at(u.i), T.col.by, [fit(T.col.by, u.value)]);
+          else if (u.field !== 'note') put(at(u.i), syncCol[u.field === 'status' ? 0 : 1], [u.value]);
           put(at(u.i), syncCol[2], [fromText(u), when]);
           placed.push({ t, row: at(u.i), phone: u.phone });
         }
