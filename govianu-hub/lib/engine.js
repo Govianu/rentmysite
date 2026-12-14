@@ -78,9 +78,9 @@ const teamDash = (phone) => {
 // or agreed): the AI keeps asking them to sign, and the readiness / opportunity messages go to them.
 const isInterested = (lead) => Boolean(lead && lead.potential !== false && (['self', 'investor'].includes(lead.funding) || lead.agreedAt));
 // PMB institutions we approached: no investment involved, so agreeing to go ahead makes them a potential lead
-// RentMySite: potential only when all three are done – the site is ready (site readiness is mandatory; with plan 2 our
-// investing partner does it), the CTA is signed and the KYC (Aadhaar + PAN) is sent
-const rmsSteps = (lead) => ({ ready: Boolean(lead.siteReadyAt || lead.funding === 'investor'), cta: Boolean(lead.ctaSignedAt), kyc: Boolean(lead.kycAt) });
+// RentMySite: potential only when all three are done – the site is ready (site readiness from the owner's end is
+// mandatory; there is no plan 2 right now), the CTA is signed and the KYC (Aadhaar + PAN) is sent
+const rmsSteps = (lead) => ({ ready: Boolean(lead.siteReadyAt), cta: Boolean(lead.ctaSignedAt), kyc: Boolean(lead.kycAt) });
 const rmsDone = (lead) => { const s = rmsSteps(lead); return s.ready && s.cta && s.kyc; };
 const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true
   || (lead.brand === 'pmb' ? (lead.ctaSignedAt || ['self', 'investor'].includes(lead.funding) || (lead.segment && lead.agreedAt)) : rmsDone(lead))));
@@ -720,7 +720,7 @@ async function feasibilityText(lead, timeline) {
   const st = S.startersFor(sp.sizeSqft, sp.road === 'unknown' ? 'main' : sp.road);
   const startLines = st ? [
     'START SMALL – lead with these (far more than rent). Monthly earnings only – NEVER quote a setup cost or investment amount:',
-    ...st.items.map((i) => `- ${i.name} (${i.how}): about ${S.money(i.own)} a month to the owner if they invest (50%), about ${S.money(i.partner)} if our partner invests (25%)`),
+    ...st.items.map((i) => `- ${i.name} (${i.how}): about ${S.money(i.own)} a month to the owner (50%)`),
     `- Together: about ${S.money(st.own)} a month to the owner (50%), against 2–3% a year from plain rent`,
   ] : [];
   if (!sp.type || sp.type === 'Other') return startLines.join('\n');
