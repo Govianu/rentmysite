@@ -15,8 +15,8 @@
 //    history keeps every change too). All changes of a run go to Google in one atomic request.
 //  - Header rows are checked before writing and every written row's number is read back after; anything unexpected,
 //    or more changes in one run than MAX_NEW / MAX_UPDATES, stops the automatic updates and emails the admins.
-//  - It starts in preview: nothing is written until an admin presses Start. Rows already in the personal sheets at that
-//    moment are the baseline – only leads added later are inserted (older missing ones can be added by hand, in batches).
+//  - It starts in preview: nothing is written until an admin presses Start. Then every lead in a personal sheet that is
+//    not in the project-wise sheet yet is added – at most MAX_NEW rows a run (oldest first), the rest in the next runs.
 //  - Deleting a row anywhere never deletes it elsewhere; it is noted in the history.
 // Every change is written to the "CRM Sync Log" tab of the same sheet and kept in the dashboard's history.
 const fs = require('fs');
@@ -130,7 +130,7 @@ function readPersonalTab(rows, kind = 'lead') {
 
 // the columns of a tab in the project-wise sheet
 const TFIELD = {
-  lead: { date: /^date$/i, owner: /^(lead\s*)?owner(\s*name)?$/i, client: /^(client|customer)\s*name$/i, phone: /^number$/i, source: /^source$/i, project: /^projects?$/i, status: /present\s*status/i, feedback: /^(feedback|comments?)$/i },
+  lead: { date: /^date$/i, owner: /^(lead\s*)?owner(\s*name)?$/i, client: /^(client|customer)\s*name$/i, phone: /^number$/i, source: /^source$/i, project: /^projects?$/i, status: /present\s*status/i, feedback: /^(feedback|comments?)$|^f\s*1$/i },
   pot: { owner: /^bdm(\s*name)?$|^(lead\s*)?owner/i, client: /^(client|customer)\s*name$/i, phone: /^(client\s*)?(number|mobile)/i, project: /^projects?$/i, status: /current\s*status|^status$/i },
   visit: { project: /^projects?$/i, date: /^date$/i, client: /^cx\s*name$|^(client|customer)\s*name$/i, phone: /^mobile(\s*no)?$|^number$/i, source: /^source$/i, report: /^report$|site\s*visit\s*report/i, status: /^status$/i, by: /^lead\s*owner|^visit\s*(by|done)/i },
 };
@@ -265,7 +265,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         if (m.unclear) { skipped.push({ ...s, target: t.tab, why: m.unclear }); continue; }
         if (m.none) {
           if (prev?.ins?.[t.tab]) { if (!prev.missing?.[t.tab]) gone.push({ ...s, target: t.tab, why: `was added to ${t.tab} earlier but is not there now – not added again` }); continue; }
-          if (base && (!prev || prev.fresh)) add.push({ ...s, target: t.tab }); else olderMissing.push({ ...s, target: t.tab });
+          add.push({ ...s, target: t.tab });
           continue;
         }
         if (!prev || !base) continue; // first time seen: remembered, nothing to write
@@ -274,7 +274,11 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     }
     const readOk = new Set(src.map((s) => s.uid));
     for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !v.goneNoted && readOk.has(v.uid)) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer in ${v.who}'s sheet – kept in the project-wise sheet`, id });
-    return { add: add.concat(older > 0 ? olderMissing.slice(0, older) : []), upd, olderMissing, skipped, gone };
+    // oldest first, so a batch that waits for the next run still ends up below the newer rows
+    add.sort((a, b) => (dateOfCell(a.date) || 0) - (dateOfCell(b.date) || 0));
+    const cap = older > 0 ? Math.min(older, MAX_NEW) : MAX_NEW;
+    olderMissing.push(...add.splice(cap));
+    return { add, upd, olderMissing, skipped, gone };
   }
 
   function backup(tabs, why) {
@@ -340,8 +344,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         st.runs.push(result); st.lastRun = result; if (write && !problems.some((p) => p.error)) st.lastError = null; keep();
         return result;
       }
-      if (P.add.length > MAX_NEW || P.upd.length > MAX_UPDATES) {
-        const why = `${P.add.length} new rows and ${P.upd.length} updates in one run (limit ${MAX_NEW} / ${MAX_UPDATES}) – nothing written. Check Sheet sync, then press Start again.`;
+      if (P.upd.length > MAX_UPDATES) {
+        const why = `${P.upd.length} updates in one run (limit ${MAX_UPDATES}) – nothing written. Check Sheet sync, then press Start again.`;
         stopWriting(why); await alert('stopped – too many changes at once', why);
         result.error = why; st.runs.push(result); keep(); return result;
       }
@@ -381,6 +385,10 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
             const set = (c, v) => { if (c >= 0 && v && r[c] == null) r[c] = T.fit(c, v); };
             set(T.col.date, s.date || ddmmyyyy(now())); set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone);
             set(T.col.source, s.source); set(T.col.project, s.project);
+            // "Status" written as a sentence is a comment: it goes to Feedback / Comments, not into the status dropdown
+            let stv = s.status || '', fb = s.feedback || '';
+            if (stv && T.col.status >= 0) { const o = opts[T.col.status]; const ok = o ? o.some((x) => key(x) === key(stv)) : stv.length <= 25; if (!ok) { fb = [stv, fb].filter(Boolean).join(' / '); stv = ''; } }
+            s = { ...s, status: stv, feedback: fb };
             if (T.kind === 'pot') { set(T.col.owner, s.owner); set(T.col.status, [s.status, s.feedback].filter(Boolean).join(' – ')); }
             else if (T.kind === 'lead') { set(T.col.owner, s.owner); set(T.col.status, s.status); set(T.col.feedback, s.feedback); }
             else { set(T.col.report, report(s)); set(T.col.status, s.status); } // who did the visit is not in the personal sheet: left for the team

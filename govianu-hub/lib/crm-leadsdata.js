@@ -121,7 +121,7 @@ function create({ DATA_DIR, db, save, now }) {
     per = Math.max(10, Math.min(200, Number(per) || 50));
     const pages = Math.max(1, Math.ceil(rows.length / per));
     p = Math.max(1, Math.min(pages, Number(p) || 1));
-    return { title: t.title, group: t.group, head: t.head, rows: rows.slice((p - 1) * per, p * per), total: t.total, found: rows.length, page: p, pages, per, dateCol: t.dateCol, at: book.at };
+    return { title: t.title, group: t.group, head: t.head, rows: rows.slice((p - 1) * per, p * per), total: t.total, found: rows.length, page: p, pages, per, dateCol: t.dateCol, at: book.at, error: t.error || '' };
   }
 
   function link(raw) {
