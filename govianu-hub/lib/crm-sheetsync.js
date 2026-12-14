@@ -77,6 +77,16 @@ function phones10(v) {
   const all = String(v || '').replace(/\D/g, '');
   return all.length >= 10 && all.length <= 13 ? [all.slice(-10)] : [];
 }
+// how the team writes sources in the project-wise sheet
+const SOURCE_NAMES = [[/^p[\s.-]*(network|n)$|^pn$|^prof+es+ional\s*network$/i, 'Professional Network'], [/^mo\s*call$/i, 'MO CALL'], [/^mo\s*missed\s*call$/i, 'MO Missed Call']];
+const sourceName = (v) => { const t = clean(v); const m = SOURCE_NAMES.find(([re]) => re.test(t)); return m ? m[1] : t; };
+// the Present Status the team would pick for a lead written as a sentence
+function statusOf(text, potential) {
+  const t = String(text || '').toLowerCase();
+  if (/not\s*-?\s*inter[a-z]*s/.test(t)) return 'NOT INTERESTED';
+  if (/^\W*(\d[\d./ -]*)?\W*rnr\W*$/.test(t)) return 'RNR';
+  return potential ? 'INTERESTED' : 'FOLLOW UP';
+}
 const ddmmyyyy = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '.');
 const stamp = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false }).replace(',', '');
 const dayKey = (v) => { const t = dateOfCell(v); return t ? new Date(t + 5.5 * 3_600_000).toISOString().slice(0, 10) : clean(v).replace(/\D/g, ''); };
@@ -121,8 +131,15 @@ function readPersonalTab(rows, kind = 'lead') {
     if (!ph.length) return;
     const g = (k) => (cols[k] != null ? r[cols[k]] || '' : '');
     const x = { rowNo: hi + 2 + i, phone: ph[0], phoneRaw: r[cols.phone], name: g('name'), project: g('project'), date: g('date'), status: g('status') };
-    if (kind === 'lead') { const f = fcols.find((c) => r[c.i]); Object.assign(x, { owner: g('owner'), source: g('source'), feedback: f ? r[f.i] : g('feedback') }); }
-    else Object.assign(x, { summary: g('summary'), feedback: g('response') });
+    if (kind === 'lead') {
+      const fs2 = fcols.filter((c) => r[c.i] && r[c.i] !== x.status);
+      const f = fs2.slice().sort((a, b) => (dateOfCell(r[b.i]) || 0) - (dateOfCell(r[a.i]) || 0) || b.n - a.n)[0];
+      Object.assign(x, { owner: g('owner'), source: g('source'), feedback: f ? r[f.i] : g('feedback') });
+    } else {
+      // some sheets keep the source (OLD DATA, P-Network…) in the SUMMARY column of Site Visits
+      const sum = g('summary');
+      Object.assign(x, sum && sum.length <= 25 ? { summary: '', source: sum } : { summary: sum }, { feedback: g('response') });
+    }
     out.push(x);
   });
   return { rows: out };
@@ -218,7 +235,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     const codes = s.codes;
     let m = codes.length ? c.filter((x) => x.codes.some((k) => codes.includes(k))) : s.project ? c.filter((x) => x.raw === s.project.toUpperCase().trim()) : null;
     if (!m) return c.length === 1 && how !== 'visit' ? { i: c[0].i } : { unclear: 'no project written and this number has several rows' };
-    if (how === 'visit' && s.day) m = m.filter((x) => !x.day || x.day === s.day);
+    const dms = (d) => (/^\d{4}-\d\d-\d\d$/.test(d) ? Date.parse(d) : NaN);
+    if (how === 'visit' && s.day) m = m.filter((x) => !x.day || x.day === s.day || Math.abs(dms(x.day) - dms(s.day)) <= 3 * 86_400_000);
     return m.length ? { i: m[0].i } : { none: true };
   }
   // where a personal row goes
@@ -261,9 +279,10 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const byPh = new Map(leads.map((l) => [l.phone, l]));
         const mine = new Map();
         const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
-        for (const l of leads) add({ ...l, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
-        for (const l of pots) add({ ...l, kind: 'pot', uid: p.id, who: p.name, owner: l.owner || byPh.get(l.phone)?.owner || p.owner, tab: potT });
-        for (const v of visits) { const l = byPh.get(v.phone) || {}; add({ ...v, kind: 'visit', uid: p.id, who: p.name, owner: l.owner || p.owner, source: l.source || '', day: dayKey(v.date), tab: visitT }); }
+        const potPh = new Set(pots.map((l) => l.phone));
+        for (const l of leads) add({ ...l, source: sourceName(l.source), potential: potPh.has(l.phone), kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
+        for (const l of pots) add({ ...l, source: sourceName(l.source), potential: true, kind: 'pot', uid: p.id, who: p.name, owner: l.owner || byPh.get(l.phone)?.owner || p.owner, tab: potT });
+        for (const v of visits) { const l = byPh.get(v.phone) || {}; add({ ...v, kind: 'visit', uid: p.id, who: p.name, owner: l.owner || p.owner, source: sourceName(v.source || l.source || ''), day: dayKey(v.date), tab: visitT }); }
         src.push(...mine.values());
       } catch (e) {
         const m = e.message + ' ' + JSON.stringify(e.response?.data || '');
@@ -415,11 +434,15 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
             set(T.col.date, s.date || ddmmyyyy(now())); set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone);
             set(T.col.source, s.source); set(T.col.project, s.project);
             // "Status" written as a sentence is a comment: it goes to Feedback / Comments, not into the status dropdown
-            let stv = s.status || '', fb = s.feedback || '';
-            if (stv && T.col.status >= 0) { const o = opts[T.col.status]; const ok = o ? o.some((x) => key(x) === key(stv)) : stv.length <= 25; if (!ok) { fb = [stv, fb].filter(Boolean).join(' / '); stv = ''; } }
-            s = { ...s, status: stv, feedback: fb };
             if (T.kind === 'pot') { set(T.col.owner, s.owner); set(T.col.status, [s.status, s.feedback].filter(Boolean).join(' – ')); }
-            else if (T.kind === 'lead') { set(T.col.owner, s.owner); set(T.col.status, s.status); set(T.col.feedback, s.feedback); }
+            else if (T.kind === 'lead') {
+              const o = opts[T.col.status];
+              const isWord = s.status && (o ? o.some((x) => key(x) === key(s.status)) : s.status.length <= 25);
+              let pst = isWord ? s.status : statusOf(s.status + ' ' + s.feedback, s.potential);
+              if (o && !o.some((x) => key(x) === key(pst))) pst = '';
+              set(T.col.owner, s.owner); set(T.col.status, pst);
+              set(T.col.feedback, isWord ? s.feedback : s.status || s.feedback);
+            }
             else { set(T.col.report, report(s)); set(T.col.status, s.status); } // who did the visit is not in the personal sheet: left for the team
             set(syncCol[0], s.status); set(syncCol[1], s.feedback); set(syncCol[2], fromText(s)); set(syncCol[3], when);
             reqs.push({ updateCells: { start: { sheetId: sid, rowIndex: T.hi + 1 + k, columnIndex: 0 }, rows: [{ values: r.map((v) => (v == null ? {} : cell(v))) }], fields: 'userEnteredValue' } });
