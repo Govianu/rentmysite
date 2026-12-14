@@ -20,6 +20,18 @@ function groupOf(title) {
   return 'Projects';
 }
 
+// a date in a cell: 11.12.2026, 11/12/26, 12-Dec-2026, 12 December 2026 → UTC ms (0 if none)
+function dateOfCell(v) {
+  let m = String(v || '').match(/(\d{1,2})\s*[./-]+\s*(\d{1,2})\s*[./-]+\s*(\d{2,5})/);
+  if (!m) {
+    const w = String(v || '').match(/(\d{1,2})(?:st|nd|rd|th)?[\s./-]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s.,/-]*(\d{2,5})/i);
+    if (!w) return 0;
+    m = [w[0], w[1], String('janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(w[2].toLowerCase()) / 3 + 1), w[3]];
+  }
+  const y = +m[3] < 100 ? 2000 + +m[3] : +m[3], mo = +m[2], d = +m[1];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return 0;
+  return Date.UTC(y, mo - 1, d);
+}
 // header: of the first 6 rows, the one with the most plain-text cells; empty rows and columns dropped
 function parse(raw) {
   const rows = (raw || []).map((r) => (r || []).map(clean));
@@ -27,23 +39,14 @@ function parse(raw) {
   rows.slice(0, 6).forEach((r, i) => { const n = r.filter((c) => c && !/^https?:\/\//.test(c) && !/^[\d.,/ -]+$/.test(c)).length; if (n > best) { best = n; hi = i; } });
   const width = Math.max(0, ...rows.map((r) => r.length));
   const head0 = Array.from({ length: width }, (_, i) => (rows[hi] || [])[i] || '');
-  const body = rows.slice(hi + 1).filter((r) => r.some(Boolean));
+  const body0 = rows.slice(hi + 1).map((r, i) => ({ r, n: hi + 2 + i })).filter((x) => x.r.some(Boolean)); // n = the row number in the sheet
+  const body = body0.map((x) => x.r);
   const keep = head0.map((h, i) => Boolean(h) || body.some((r) => r[i]));
   const pick = (r) => r.filter((_, i) => keep[i]);
   const head = pick(head0).map((h, i) => h.replace(/\n+/g, ' ') || 'Column ' + (i + 1));
   const out = body.slice(0, MAX_ROWS).map((r) => { const x = pick(r); while (x.length < head.length) x.push(''); return x; });
   // the date column: a header with "date", else the column where most cells are dates; used to show newest first
-  const dateOf = (v) => {
-    let m = String(v || '').match(/(\d{1,2})\s*[./-]+\s*(\d{1,2})\s*[./-]+\s*(\d{2,4})/);
-    if (!m) { // 12-Dec-2026, 12 December 2026
-      const w = String(v || '').match(/(\d{1,2})(?:st|nd|rd|th)?[\s./-]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s.,/-]*(\d{2,4})/i);
-      if (!w) return 0;
-      m = [w[0], w[1], String('janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(w[2].toLowerCase()) / 3 + 1), w[3]];
-    }
-    const y = +m[3] < 100 ? 2000 + +m[3] : +m[3], mo = +m[2], d = +m[1];
-    if (mo < 1 || mo > 12 || d < 1 || d > 31) return 0;
-    return Date.UTC(y, mo - 1, d);
-  };
+  const dateOf = dateOfCell;
   let dateCol = head.findIndex((h) => /^date|date$|\bdate\b/i.test(h));
   if (dateCol < 0 || out.filter((r) => dateOf(r[dateCol])).length < out.length / 3) {
     const n = head.map((_, i) => out.filter((r) => dateOf(r[i])).length);
@@ -51,7 +54,7 @@ function parse(raw) {
     dateCol = m && m >= out.length / 3 ? n.indexOf(m) : -1;
   }
   const dates = dateCol >= 0 ? out.map((r) => dateOf(r[dateCol])) : null;
-  return { head, rows: out, total: body.length, dateCol, dates };
+  return { head, rows: out, total: body.length, dateCol, dates, rowNos: body0.slice(0, MAX_ROWS).map((x) => x.n) };
 }
 
 function create({ DATA_DIR, db, save, now }) {
@@ -90,7 +93,7 @@ function create({ DATA_DIR, db, save, now }) {
           // newest first when the tab has dates (rows without a date keep their place at the end)
           let order = t.rows.map((_, i) => i);
           if (t.dates) order = order.sort((a, b) => (t.dates[b] || -1) - (t.dates[a] || -1) || a - b);
-          tabs.push({ title, group: groupOf(title), head: t.head, rows: order.map((i) => t.rows[i]), total: t.total, dateCol: t.dateCol, cut: t.total > t.rows.length });
+          tabs.push({ title, group: groupOf(title), head: t.head, rows: order.map((i) => t.rows[i]), rowNos: order.map((i) => t.rowNos[i]), total: t.total, dateCol: t.dateCol, cut: t.total > t.rows.length });
         } catch (e) { tabs.push({ title, group: groupOf(title), head: [], rows: [], total: 0, error: String(e.message).slice(0, 160) }); }
       }
       book = { at: now(), error: '', id, tabs };
@@ -108,10 +111,11 @@ function create({ DATA_DIR, db, save, now }) {
   }
 
   // one tab, a page at a time; q searches every cell (and phone numbers by their digits)
-  function page(title, { q = '', page: p = 1, per = 50 } = {}) {
+  function page(title, { q = '', page: p = 1, per = 50, filter = null } = {}) {
     const t = (book.tabs || []).find((x) => x.title === title);
     if (!t) { const e = new Error('This tab is not in the dashboard yet – press Sync now'); e.status = 404; throw e; }
     let rows = t.rows;
+    if (filter) rows = rows.filter((r) => filter(r, t.head));
     const s = String(q || '').trim().toLowerCase(), dg = s.replace(/\D/g, '');
     if (s) rows = rows.filter((r) => r.some((c) => { const lc = c.toLowerCase(); return lc.includes(s) || (dg.length >= 4 && dg === s.replace(/[\s+-]/g, '') && c.replace(/\D/g, '').includes(dg)); }));
     per = Math.max(10, Math.min(200, Number(per) || 50));
@@ -137,7 +141,9 @@ function create({ DATA_DIR, db, save, now }) {
     setInterval(() => sync().catch((e) => console.error('[leads data]', e.message)), min * 60_000).unref?.();
   }
 
-  return { sync, summary, page, link, start, sheetId, setApi: (f) => { api = f; } };
+  const tab = (title) => (book.tabs || []).find((x) => x.title === title) || null;
+  const tabs = () => (book.id && book.id !== sheetId() ? [] : book.tabs || []);
+  return { sync, summary, page, link, start, sheetId, tab, tabs, at: () => book.at || 0, setApi: (f) => { api = f; } };
 }
 
-module.exports = { create, parse, groupOf, SECRET };
+module.exports = { create, parse, groupOf, SECRET, dateOfCell };

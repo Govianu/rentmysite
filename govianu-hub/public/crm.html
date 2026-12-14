@@ -931,30 +931,40 @@ function reportMailBox(el){
   }).catch(function(){ el.innerHTML = ""; });
 }
 // group colours: gradient start, end
-var LDG = {"Leads": ["#0b5d63", "#14898a"], "Projects": ["#6a4fd0", "#8f7cf0"], "Re-approach": ["#c2412d", "#e8775f"], "Lists & info": ["#b07700", "#e0a72e"]};
+var LDG = {"Leads": ["#0b5d63", "#14898a"], "Projects": ["#6a4fd0", "#8f7cf0"], "Re-approach": ["#c2412d", "#e8775f"], "Lists & info": ["#b07700", "#e0a72e"], "Team Wise Leads": ["#1d7a46", "#3cae6c"]};
+var TEAMG = "Team Wise Leads";
 // Leads data: every tab of the Govianu leads workbook, grouped, searchable, newest first
 function leadsTab(){
   S.ld = S.ld || {group: "", tab: "", q: "", page: 1};
   var st = S.ld;
   api("/leadsdata").then(function(d){
     var tabs = d.tabs || [], groups = (d.groups || []).filter(function(g){ return tabs.some(function(t){ return t.group === g; }); });
+    var team = d.team || {};
+    if (team.show && tabs.length) groups.push(TEAMG);
+    var special = S.me.manager && /^__/.test(st.group);
     if (!groups.length) st.group = "";
-    else if (groups.indexOf(st.group) < 0) st.group = groups[0];
+    else if (groups.indexOf(st.group) < 0 && !special) st.group = groups[0];
     var inGroup = tabs.filter(function(t){ return t.group === st.group; });
-    if (!inGroup.some(function(t){ return t.title === st.tab; })) { st.tab = inGroup.length ? inGroup.slice().sort(function(a, b){ return b.total - a.total; })[0].title : ""; st.page = 1; st.q = ""; }
+    if (st.group !== TEAMG && !special && !inGroup.some(function(t){ return t.title === st.tab; })) { st.tab = inGroup.length ? inGroup.slice().sort(function(a, b){ return b.total - a.total; })[0].title : ""; st.page = 1; st.q = ""; }
     V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">All leads</h1><p class="meta">Every Govianu lead – enquiries, site visits, each project, re-approach – updated by itself every 15 minutes' +
         (d.at ? " (last updated <b>" + esc(agoShort(d.at)) + "</b>)" : "") + "." + (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a>' : "") + '</p></div>' + (d.connected && S.me.manager ? '<button class="btn ghost sm" id="ldsync">Sync now</button>' : "") + "</div>" +
       (d.error && S.me.manager ? '<p class="meta" style="color:var(--bad)">Last sync failed: ' + esc(d.error) + "</p>" : "") +
-      (tabs.length ? '<div class="ldgroups" role="tablist" aria-label="Groups">' + groups.map(function(g){ var c = LDG[g] || LDG.Leads; var names = tabs.filter(function(t){ return t.group === g; }).map(function(t){ return t.title.trim(); }); return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><b>' + esc(g) + "</b><small>" + esc(names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : "")) + "</small></button>"; }).join("") + "</div>" +
-        '<div class="ldtabs" style="--c1:' + (LDG[st.group] || LDG.Leads)[0] + '">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + "</button>"; }).join("") + "</div>" +
-        '<section class="card" id="ldbox"><p class="empty">Loading…</p></section><dialog id="ldd" class="pd" aria-label="Row"></dialog>'
+      (tabs.length ? '<div class="ldgroups" role="tablist" aria-label="Groups">' + groups.map(function(g){ var c = LDG[g] || LDG.Leads; var names = tabs.filter(function(t){ return t.group === g; }).map(function(t){ return t.title.trim(); }); var sub = g === TEAMG ? (team.preview ? "Preview – only HR / admin see this" : "Each Sales person’s leads, potentials and visits") : names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : ""); return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><b>' + esc(g) + "</b><small>" + esc(sub) + "</small></button>"; }).join("") + "</div>" +
+        (S.me.manager ? '<p class="meta" style="margin:-.4rem 0 .9rem">HR / admin: <button class="linkbtn" data-ldg="__check">Data check (for approval)</button> · <button class="linkbtn" data-ldg="__plan">Sheet sync plan (for approval)</button></p>' : "") +
+        (st.group === TEAMG ? '<div class="ldtabs tmembers" id="tmembers" style="--c1:' + LDG[TEAMG][0] + '"><span class="meta">Loading the team…</span></div><section class="card" id="ldbox"><p class="empty">Loading…</p></section>'
+          : special ? '<section class="card" id="ldbox"><p class="empty">Loading…</p></section>'
+          : '<div class="ldtabs" style="--c1:' + (LDG[st.group] || LDG.Leads)[0] + '">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + "</button>"; }).join("") + "</div>" +
+        '<section class="card" id="ldbox"><p class="empty">Loading…</p></section>') + '<dialog id="ldd" class="pd" aria-label="Row"></dialog>'
       : '<section class="card empty">' + (d.connected ? (S.me.manager ? "The sheet has not been read yet – press <b>Sync now</b>." : "The leads are being loaded – check back in a few minutes.") : S.me.manager ? "Connect the leads sheet below." : "HR / admin has not connected the leads sheet yet.") + "</section>") +
       (S.me.manager ? '<details class="lsform" style="margin-top:1rem"' + (d.connected ? "" : " open") + '><summary class="linkbtn">' + (d.connected ? "Change the sheet" : "Connect the leads sheet") + '</summary><form class="row" id="ldlink" style="align-items:flex-end;margin:.5rem 0 1rem"><div style="flex:1 1 320px"><label>Google Sheet link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" required></div><div style="flex:0 0 auto"><button class="btn">Connect and sync</button></div></form><p class="meta">Share the sheet with the dashboard’s Google service account as a Viewer first. Tabs named like credentials or passwords are never read.</p></details>' : "");
     var sy = document.getElementById("ldsync"); if (sy) sy.onclick = function(){ sy.disabled = true; sy.textContent = "Reading the sheet…"; api("/leadsdata/sync", {method: "POST"}).then(function(){ toast("All leads are up to date"); leadsTab(); }).catch(function(e){ fail(e); leadsTab(); }); };
     var lf = document.getElementById("ldlink"); if (lf) lf.onsubmit = function(e){ e.preventDefault(); var b = lf.querySelector("button"); b.disabled = true; b.textContent = "Reading…"; api("/leadsdata/link", {method: "POST", body: {link: lf.link.value}}).then(function(){ toast("Connected"); leadsTab(); }).catch(function(x){ b.disabled = false; b.textContent = "Connect and sync"; fail(x); }); };
     V().querySelectorAll("[data-ldg]").forEach(function(b){ b.onclick = function(){ st.group = b.dataset.ldg; st.tab = ""; leadsTab(); }; });
     V().querySelectorAll("[data-ldt]").forEach(function(b){ b.onclick = function(){ st.tab = b.dataset.ldt; st.page = 1; st.q = ""; leadsTab(); }; });
-    if (st.tab) ldTable();
+    if (st.group === TEAMG) teamView(team);
+    else if (st.group === "__check") checkView();
+    else if (st.group === "__plan") planView();
+    else if (st.tab) ldTable();
   }).catch(fail);
 }
 function ldCell(c){
@@ -967,18 +977,95 @@ function ldCell(c){
 function ldTable(){
   var st = S.ld, box = document.getElementById("ldbox");
   if (!box) return;
-  api("/leadsdata/tab?title=" + encodeURIComponent(st.tab) + "&q=" + encodeURIComponent(st.q || "") + "&page=" + st.page + "&per=50").then(function(t){
+  st.proj = st.proj || {};
+  api("/leadsdata/tab?title=" + encodeURIComponent(st.tab) + "&q=" + encodeURIComponent(st.q || "") + "&project=" + encodeURIComponent(st.proj[st.tab] || "") + "&page=" + st.page + "&per=50").then(function(t){
     st.page = t.page;
-    box.innerHTML = '<div class="row" style="align-items:center;margin-bottom:.6rem"><div style="flex:1 1 260px"><h2 style="margin:0">' + esc(t.title) + '</h2>' + (st.q ? '<p class="meta" style="margin:0">' + t.found.toLocaleString("en-IN") + " found</p>" : t.dateCol >= 0 ? '<p class="meta" style="margin:0">Newest first</p>' : "") + '</div><form id="ldq" style="flex:0 1 320px;margin:0"><input name="q" type="search" placeholder="Search name, number, project, status…" value="' + esc(st.q || "") + '"></form></div>' +
+    var pj = t.projects ? '<select id="ldproj" aria-label="Project" style="flex:0 0 auto;max-width:15rem"><option value="">All Projects</option>' + t.projects.map(function(o){ return '<option value="' + esc(o.value) + '"' + (o.value === t.project ? " selected" : "") + ">" + esc(o.label) + " (" + o.count.toLocaleString("en-IN") + ")</option>"; }).join("") + "</select>" : "";
+    box.innerHTML = '<div class="row" style="align-items:center;margin-bottom:.6rem"><div style="flex:1 1 260px"><h2 style="margin:0">' + esc(t.title) + '</h2>' + (st.q || t.project ? '<p class="meta" style="margin:0">' + t.found.toLocaleString("en-IN") + " found" + (t.dateCol >= 0 ? " · newest first" : "") + "</p>" : t.dateCol >= 0 ? '<p class="meta" style="margin:0">Newest first</p>' : "") + '</div><div class="row" style="flex:0 1 540px;gap:.5rem;margin:0;align-items:center;flex-wrap:nowrap">' + pj + '<form id="ldq" style="flex:1 1 260px;margin:0"><input name="q" type="search" placeholder="Search name, number, project, status…" value="' + esc(st.q || "") + '"></form></div></div>' +
       '<div class="tw ldtw"><table class="ldt"><thead><tr>' + t.head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
       (t.rows.map(function(r, i){ return '<tr data-ldr="' + i + '">' + r.map(function(c){ return "<td>" + ldCell(c) + "</td>"; }).join("") + "</tr>"; }).join("") || '<tr><td colspan="' + Math.max(1, t.head.length) + '" class="empty">Nothing here' + (st.q ? " for this search" : "") + "</td></tr>") +
       "</tbody></table></div>" +
       (t.pages > 1 ? '<div class="pager"><button class="btn ghost sm" data-pg="' + (t.page - 1) + '"' + (t.page <= 1 ? " disabled" : "") + '>‹ Newer</button><span class="meta">Page ' + t.page + '</span><button class="btn ghost sm" data-pg="' + (t.page + 1) + '"' + (t.page >= t.pages ? " disabled" : "") + ">Older ›</button></div>" : "");
     var q = document.getElementById("ldq"); q.onsubmit = function(e){ e.preventDefault(); st.q = q.q.value.trim(); st.page = 1; ldTable(); };
+    var ps = document.getElementById("ldproj"); if (ps) ps.onchange = function(){ st.proj[st.tab] = ps.value; st.page = 1; ldTable(); };
     box.querySelectorAll("[data-pg]").forEach(function(b){ b.onclick = function(){ st.page = +b.dataset.pg; ldTable(); box.scrollIntoView({block: "start"}); }; });
     box.querySelectorAll("[data-ldr]").forEach(function(tr){ tr.onclick = function(e){ if (e.target.closest("a")) return; var r = t.rows[+tr.dataset.ldr], dl = document.getElementById("ldd");
       dl.innerHTML = '<div class="pd-head"><h2>' + esc(t.title) + '</h2><button class="btn ghost sm" id="lddx">Close</button></div><dl class="lddl">' + t.head.map(function(h, i){ return r[i] ? "<dt>" + esc(h) + "</dt><dd>" + (/^https?:\/\//.test(r[i]) ? ldCell(r[i]) : esc(r[i])) + "</dd>" : ""; }).join("") + "</dl>";
       document.getElementById("lddx").onclick = function(){ dl.close(); }; dl.showModal(); }; });
+  }).catch(function(e){ box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
+}
+// Team Wise Leads: one button per Sales person (from the dashboard), then their All leads / Potential leads / Site visits
+var TKINDS = [["all", "All Leads"], ["pot", "Potential Leads"], ["visits", "Site Visits"]];
+function teamView(team){
+  var st = S.ld, el = document.getElementById("tmembers");
+  api("/teamleads").then(function(d){
+    var ms = d.members || [];
+    if (!ms.some(function(m){ return m.id === st.member; })) st.member = ms.length ? ms[0].id : "";
+    el.innerHTML = ms.length ? ms.map(function(m){ return '<button data-tm="' + esc(m.id) + '" aria-pressed="' + (m.id === st.member) + '">' + esc(m.name) + "</button>"; }).join("") : '<span class="meta">Nobody is in the Sales department yet.</span>';
+    el.querySelectorAll("[data-tm]").forEach(function(b){ b.onclick = function(){ st.member = b.dataset.tm; st.tpage = 1; st.tq = ""; el.querySelectorAll("[data-tm]").forEach(function(x){ x.setAttribute("aria-pressed", x === b); }); teamTable(); }; });
+    if (st.member) teamTable(); else document.getElementById("ldbox").innerHTML = '<p class="empty">No Sales team members.</p>';
+  }).catch(function(e){ el.innerHTML = '<span class="meta">' + esc(e.message) + "</span>"; });
+}
+function teamTable(){
+  var st = S.ld, box = document.getElementById("ldbox");
+  if (!box) return;
+  st.tkind = st.tkind || "all";
+  api("/teamleads/" + encodeURIComponent(st.member) + "?kind=" + st.tkind + "&q=" + encodeURIComponent(st.tq || "") + "&page=" + (st.tpage || 1) + "&per=50").then(function(t){
+    st.tpage = t.page;
+    box.innerHTML = '<div class="row" style="align-items:center;margin-bottom:.6rem"><div style="flex:1 1 260px"><h2 style="margin:0">' + esc(t.member.name) + '</h2><p class="meta" style="margin:0">' + (st.tq ? t.found.toLocaleString("en-IN") + " found · " : "") + "Newest first" + (t.missing.length ? " · not in the sheet yet: " + esc(t.missing.join(", ")) : "") + '</p></div><form id="tq" style="flex:0 1 320px;margin:0"><input name="q" type="search" placeholder="Search name, number, project, status…" value="' + esc(st.tq || "") + '"></form></div>' +
+      '<div class="chips" role="tablist" style="margin-bottom:.7rem">' + TKINDS.map(function(k){ return '<button role="tab" data-tk="' + k[0] + '" aria-selected="' + (k[0] === st.tkind) + '">' + k[1] + " <span>" + (t.counts[k[0]] || 0).toLocaleString("en-IN") + "</span></button>"; }).join("") + "</div>" +
+      '<div class="tw ldtw"><table class="ldt"><thead><tr>' + t.head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      (t.rows.map(function(r, i){ return '<tr data-tr="' + i + '">' + r.map(function(c){ return "<td>" + ldCell(c) + "</td>"; }).join("") + "</tr>"; }).join("") || '<tr><td colspan="' + Math.max(1, t.head.length) + '" class="empty">Nothing here' + (st.tq ? " for this search" : "") + "</td></tr>") +
+      "</tbody></table></div>" +
+      (t.pages > 1 ? '<div class="pager"><button class="btn ghost sm" data-tpg="' + (t.page - 1) + '"' + (t.page <= 1 ? " disabled" : "") + '>‹ Newer</button><span class="meta">Page ' + t.page + " of " + t.pages + '</span><button class="btn ghost sm" data-tpg="' + (t.page + 1) + '"' + (t.page >= t.pages ? " disabled" : "") + ">Older ›</button></div>" : "");
+    var q = document.getElementById("tq"); q.onsubmit = function(e){ e.preventDefault(); st.tq = q.q.value.trim(); st.tpage = 1; teamTable(); };
+    box.querySelectorAll("[data-tk]").forEach(function(b){ b.onclick = function(){ st.tkind = b.dataset.tk; st.tpage = 1; teamTable(); }; });
+    box.querySelectorAll("[data-tpg]").forEach(function(b){ b.onclick = function(){ st.tpage = +b.dataset.tpg; teamTable(); box.scrollIntoView({block: "start"}); }; });
+    box.querySelectorAll("[data-tr]").forEach(function(tr){ tr.onclick = function(e){ if (e.target.closest("a")) return; var x = t.full[+tr.dataset.tr], dl = document.getElementById("ldd");
+      dl.innerHTML = '<div class="pd-head"><h2>' + esc(x.tab) + (x.rowNo ? ' <span class="meta">row ' + x.rowNo + "</span>" : "") + '</h2><button class="btn ghost sm" id="lddx">Close</button></div><dl class="lddl">' + x.head.map(function(h, i){ return x.row[i] ? "<dt>" + esc(h) + "</dt><dd>" + (/^https?:\/\//.test(x.row[i]) ? ldCell(x.row[i]) : esc(x.row[i])) + "</dd>" : ""; }).join("") + "</dl>";
+      document.getElementById("lddx").onclick = function(){ dl.close(); }; dl.showModal(); }; });
+  }).catch(function(e){ box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
+}
+// HR / admin: how the project and name spellings are merged, dates to correct; approve, then switch live
+function checkView(){
+  var box = document.getElementById("ldbox"), st = S.ld;
+  api("/teamleads/data-check").then(function(c){
+    var unrec = c.projects.filter(function(p){ return !p.codes.length; });
+    var tbl = function(head, rows){ return '<div class="tw ldtw" style="max-height:420px"><table class="ldt"><thead><tr>' + head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" + (rows.join("") || '<tr><td colspan="' + head.length + '" class="empty">None</td></tr>') + "</tbody></table></div>"; };
+    var vw = function(v, l){ return '<label style="display:flex;gap:.5rem;align-items:center;width:auto;margin:.25rem 0;font-weight:500"><input type="radio" style="width:auto;margin:0" name="vw" value="' + v + '"' + (c.visitWho === v ? " checked" : "") + "> " + l + "</label>"; };
+    box.innerHTML = '<h2 style="margin-top:0">Data check (for approval)</h2>' +
+      '<p class="meta">How Team Wise Leads and the project filters read the sheet (last read ' + (c.at ? esc(agoShort(c.at)) : "never") + '). Nothing in the sheet is changed. ' +
+      (c.approved ? '<span class="pill ok">Approved by ' + esc(c.approved.by) + " · " + esc(agoShort(c.approved.at)) + "</span>" : '<span class="pill warn">Not approved yet</span>') + " " + (c.live ? '<span class="pill ok">Live for everyone</span>' : '<span class="pill">Preview – only HR / admin see it</span>') + "</p>" +
+      '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin:.5rem 0 1rem">' + (c.approved ? "" : '<button class="btn" id="tapprove" style="flex:0 0 auto">Approve this mapping</button>') + (S.me.me && S.me.me.role === "admin" ? (c.live ? '<button class="btn ghost" id="tlive" data-on="0" style="flex:0 0 auto">Switch off for everyone</button>' : '<button class="btn" id="tlive" data-on="1" style="flex:0 0 auto"' + (c.approved ? "" : " disabled title=\"Approve the mapping first\"") + ">Make it live for everyone</button>") : "") + "</div>" +
+      (c.missingTabs.length ? '<p class="meta" style="color:var(--bad)">Tabs not found in the sheet: ' + esc(c.missingTabs.join(", ")) + "</p>" : "") +
+      '<h3>1. Whose site visit is it?</h3><p class="meta">The Visit and TUMKUR Site Visits tabs have no clear name column: "Lead Owner Name" in TUMKUR holds the person who took the visit, and the real lead owner is written inside the report ("Lead Owner: …").</p><div id="tvw">' + vw("owner", "Lead owner (from the report)") + vw("by", "Who took the visit") + vw("owner+by", "Both – it shows under each of them") + "</div>" +
+      "<h3>2. Projects – " + c.projects.length + " spellings found, " + unrec.length + ' not recognised</h3><p class="meta">Each spelling and the project(s) it becomes. A cell naming two projects ("GD21 & GJA") counts under both.</p>' +
+      tbl(["Spelling in the sheet", "Rows", "Tabs", "Becomes"], c.projects.map(function(p){ return "<tr><td>" + esc(p.raw) + "</td><td>" + p.count + '</td><td class="meta">' + esc(p.tabs.join(", ")) + "</td><td>" + (p.codes.length ? p.codes.map(function(x){ return "<b>" + esc(x.code) + "</b>" + (x.label ? ' <span class="meta">' + esc(x.label) + "</span>" : ""); }).join(" + ") : '<span style="color:var(--bad)">not recognised</span>') + "</td></tr>"; })) +
+      '<details style="margin:.6rem 0 1rem"><summary class="linkbtn">Edit the project list</summary><p class="meta">One project per line: <code>CODE | name = spelling, spelling</code>.</p><textarea id="tproj" rows="14" style="width:100%;font-family:monospace;font-size:.82rem">' + esc(c.projectsText) + '</textarea><button class="btn sm" id="tprojsave">Save</button></details>' +
+      "<h3>3. Team member names – " + c.names.length + ' spellings found</h3><p class="meta">Matched to the Sales team on the dashboard (' + esc(c.team.map(function(m){ return m.name; }).join(", ")) + '). A first name alone matches only if one person has it; a different surname ("Manoj Mishra" vs "Manoj Agarwal") does not match.</p>' +
+      tbl(["Spelling in the sheet", "Rows", "Tabs", "Shows under"], c.names.map(function(n){ return "<tr><td>" + esc(n.raw) + "</td><td>" + n.count + '</td><td class="meta">' + esc(n.tabs.join(", ")) + "</td><td>" + (n.member ? "<b>" + esc(n.member) + "</b>" : n.unclear ? '<span style="color:var(--warn)">unclear – two people have this name</span>' : '<span class="meta">not in the Sales team</span>') + "</td></tr>"; })) +
+      '<details style="margin:.6rem 0 1rem"><summary class="linkbtn">Add other spellings of a name</summary><p class="meta">One person per line: <code>Name on the dashboard = spelling, spelling</code> – only if it is the same person.</p><textarea id="tnames" rows="6" style="width:100%;font-family:monospace;font-size:.82rem" placeholder="Manoj Agarwal = Manoj, Manoj Sir">' + esc(c.namesText) + '</textarea><button class="btn sm" id="tnamesave">Save</button></details>' +
+      "<h3>4. Dates to correct – " + c.datesTotal + '</h3><p class="meta">Dates in the future, before 2015, or not a date, in the main lead tabs. These can put rows in the wrong place in "Newest first". Fix them in the sheet; the list updates after the next sync.</p>' +
+      tbl(["Tab", "Row", "Column", "Written", "Problem"], c.dates.map(function(x){ return "<tr><td>" + esc(x.tab) + "</td><td>" + (x.row || "") + "</td><td>" + esc(x.col || "") + "</td><td>" + esc(x.value) + "</td><td>" + esc(x.why) + "</td></tr>"; })) +
+      (c.dates.length ? '<button class="btn ghost sm" id="tdcsv" style="margin-top:.5rem">Download the list (CSV)</button>' : "");
+    var post = function(url, body, msg){ return api(url, {method: "POST", body: body}).then(function(){ toast(msg); checkView(); }).catch(fail); };
+    var ap = document.getElementById("tapprove"); if (ap) ap.onclick = function(){ if (confirm("Approve the project and name mapping shown here?")) post("/teamleads/approve", {}, "Mapping approved"); };
+    var lv = document.getElementById("tlive"); if (lv) lv.onclick = function(){ var on = lv.dataset.on === "1"; if (confirm(on ? "Show Team Wise Leads and the project filters to everyone who sees All leads?" : "Hide Team Wise Leads and the project filters from everyone except HR / admin?")) post("/teamleads/live", {on: on}, on ? "Live for everyone" : "Switched off"); };
+    document.querySelectorAll("#tvw input").forEach(function(r){ r.onchange = function(){ post("/teamleads/mapping", {visitWho: r.value}, "Saved – approve the mapping again"); }; });
+    document.getElementById("tprojsave").onclick = function(){ post("/teamleads/mapping", {projects: document.getElementById("tproj").value}, "Saved – approve the mapping again"); };
+    document.getElementById("tnamesave").onclick = function(){ post("/teamleads/mapping", {names: document.getElementById("tnames").value}, "Saved – approve the mapping again"); };
+    var dc = document.getElementById("tdcsv"); if (dc) dc.onclick = function(){ var csv = [["Tab", "Row", "Column", "Written", "Problem"]].concat(c.dates.map(function(x){ return [x.tab, x.row || "", x.col || "", x.value, x.why]; })).map(function(r){ return r.map(function(v){ return '"' + String(v).replace(/"/g, '""') + '"'; }).join(","); }).join("\n"); var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"})); a.download = "dates-to-correct.csv"; a.click(); };
+  }).catch(function(e){ box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
+}
+// HR / admin: the sheets the automatic sync would connect (nothing is connected or written yet)
+function planView(){
+  var box = document.getElementById("ldbox");
+  api("/teamleads/sync-plan").then(function(p){
+    box.innerHTML = '<h2 style="margin-top:0">Sheet sync plan (for approval)</h2><p class="meta">The two-way sync (individual sheets → project-wise sheet → CRM) is <b>not connected yet</b>. These are the sheets and tabs it would connect. Nothing is read differently or written until you approve this list.</p>' +
+      '<h3>Project-wise leads sheet</h3><p class="meta">' + (p.workbook.url ? '<a href="' + esc(p.workbook.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a> · ' : "") + p.workbook.tabs.length + " tabs</p>" +
+      '<div class="tw ldtw" style="max-height:360px"><table class="ldt"><thead><tr><th>Tab</th><th>Group</th><th>Rows</th></tr></thead><tbody>' + p.workbook.tabs.map(function(t){ return "<tr><td>" + esc(t.title) + "</td><td>" + esc(t.group) + "</td><td>" + t.rows.toLocaleString("en-IN") + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+      "<h3>Each Sales person’s own sheet</h3>" +
+      '<div class="tw ldtw"><table class="ldt"><thead><tr><th>Person</th><th>Sheet</th><th>Tabs read</th></tr></thead><tbody>' + p.people.map(function(x){ return "<tr><td>" + esc(x.name) + "</td><td>" + (x.sheetUrl ? '<a href="' + esc(x.sheetUrl) + '" target="_blank" rel="noopener">Google Sheet ↗</a>' : x.file ? "Uploaded file: " + esc(x.file) + ' <span class="meta">(cannot sync – needs a Google Sheet)</span>' : '<span style="color:var(--bad)">No sheet linked</span>') + (x.error ? '<div class="meta" style="color:var(--bad)">' + esc(x.error) + "</div>" : "") + "</td><td>" + esc((x.tabs || []).join(", ")) + "</td></tr>"; }).join("") + "</tbody></table></div>";
   }).catch(function(e){ box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
 }
 // A Sales person's own lead sheet: link a Google Sheet or upload .xlsx / .csv; potential leads are matched from it

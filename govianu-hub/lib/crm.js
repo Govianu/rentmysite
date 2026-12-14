@@ -1530,8 +1530,32 @@ router.post('/api/sheet/sync', mgr, h(async () => {
 // ───────── Leads data: the whole Govianu leads workbook (every tab), read-only, for HR / admin and Sales
 const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save, now });
 const ldOk = () => {}; // everyone signed in sees All leads
-router.get('/api/leadsdata', h((req) => { ldOk(req); return leadsData.summary(); }));
-router.get('/api/leadsdata/tab', h((req) => { ldOk(req); return leadsData.page(String(req.query.title || ''), { q: req.query.q, page: req.query.page, per: req.query.per }); }));
+const teamLeads = require('./crm-teamleads').create({ leadsData, db, save, users: () => db.users });
+const teamSees = (req) => Boolean(req.mgr || teamLeads.live()); // until it is switched live only HR / admin see it (preview)
+router.get('/api/leadsdata', h((req) => { ldOk(req); return { ...leadsData.summary(), team: { show: teamSees(req), live: teamLeads.live(), preview: Boolean(req.mgr && !teamLeads.live()), admin: req.u.role === 'admin' } }; }));
+router.get('/api/leadsdata/tab', h((req) => {
+  ldOk(req);
+  const title = String(req.query.title || ''), on = teamSees(req);
+  const project = on ? String(req.query.project || '') : '';
+  const out = leadsData.page(title, { q: req.query.q, page: req.query.page, per: req.query.per, filter: teamLeads.projectFilter(title, project) });
+  return on ? { ...out, projects: teamLeads.projectOptions(title), project } : out;
+}));
+// Team Wise Leads: the Sales team (from the dashboard), then one person's All leads / Potential leads / Site visits
+const teamOk = (req) => { if (!teamSees(req)) throw err(403, 'Team Wise Leads is not switched on yet'); };
+router.get('/api/teamleads', h((req) => { teamOk(req); return { live: teamLeads.live(), members: teamLeads.members(), at: leadsData.at() || null }; }));
+router.get('/api/teamleads/data-check', mgr, h(() => teamLeads.check()));
+router.post('/api/teamleads/mapping', mgr, h((req) => teamLeads.setMapping(req.body || {}, req.u.name)));
+router.post('/api/teamleads/approve', mgr, h((req) => teamLeads.approve(req.u.name)));
+router.post('/api/teamleads/live', mgr, h((req) => { if (req.u.role !== 'admin') throw err(403, 'Admins only'); return teamLeads.setLive(req.body.on !== false, req.u.name); }));
+// the sheets the automatic two-way sync would connect (for approval – nothing is connected or written yet)
+router.get('/api/teamleads/sync-plan', mgr, h(() => {
+  const lb = require('./crm-leadbook');
+  return {
+    workbook: { url: leadsData.summary().url, tabs: leadsData.summary().tabs.map((t) => ({ title: t.title, group: t.group, rows: t.total })) },
+    people: teamLeads.team().map((m) => { const i = lb.info(m.id); return { name: m.name, linked: i.linked, source: i.source, sheetUrl: i.sheetUrl, file: i.file, tabs: i.tabs || [], error: i.error || '' }; }),
+  };
+}));
+router.get('/api/teamleads/:uid', h((req) => { teamOk(req); return teamLeads.member(String(req.params.uid), String(req.query.kind || 'all'), { q: req.query.q, page: req.query.page, per: req.query.per }); }));
 router.post('/api/leadsdata/sync', mgr, h(async (req) => { ldOk(req); try { return await leadsData.sync(); } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));
 router.post('/api/leadsdata/link', mgr, h(async (req) => { leadsData.link(req.body.link); return leadsData.sync().catch(() => leadsData.summary()); }));
 
@@ -2395,4 +2419,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { leadsData, teamLeads, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
