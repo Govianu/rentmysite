@@ -4,7 +4,7 @@
 //  - Project filter on Enquiry and Sales.Meetings2026: one option per project, spellings merged ("GGovi" = "GGOVI").
 //  - Data check (HR / admin): every project spelling and name spelling found and what it maps to, and dates that look
 //    wrong, so the mapping can be approved and the sheet corrected.
-// The mapping is text HR / admin can edit; until it is approved and switched live only HR / admin see these (preview).
+// Everyone who sees All leads sees these, read straight from the sheet (no approval step).
 const { dateOfCell } = require('./crm-leadsdata');
 
 // proposed project codes: CODE | name = spellings (words, any case; punctuation ignored)
@@ -252,7 +252,7 @@ function create({ leadsData, db, save, users }) {
     if (on && !cfg().approved) throw Object.assign(new Error('Approve the mapping on the Data check page first'), { status: 400 });
     cfg().live = Boolean(on); cfg().liveBy = by; cfg().liveAt = Date.now(); save(); return { live: cfg().live };
   }
-  const live = () => Boolean(cfg().live);
+  const live = () => true; // shown to everyone straight from the sheet – no approval step
   return { members, member, projectOptions, projectFilter, check, setMapping, approve, setLive, live, projectsIn, idsIn, team, FILTER_TABS };
 }
 
