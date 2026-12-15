@@ -581,4 +581,4 @@ function start() {
   setInterval(() => { if (sourceId() && now() - (st().importedAt || 0) > 20 * 3600_000) importLeads().catch((e) => console.error('[re-approach import]', e.message)); }, 60 * 60_000).unref();
 }
 
-module.exports = { makeTest, fixTestNumbers, spamList, bringBack, aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
+module.exports = { rowOf: (phone) => st().rows[phone] || null, makeTest, fixTestNumbers, spamList, bringBack, aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };

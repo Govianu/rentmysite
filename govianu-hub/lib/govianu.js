@@ -222,8 +222,11 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   save();
   const engine = require('./engine');
   // a re-approach potential: only the person it was given to is alerted (the missed-call desk is not)
+  // (and the people who look after them get it by email, in the lead-card format)
   if (lead.govReach && !lead.govMissedAt) {
-    await engine.alertEmployee(asEmp(u), `🔥 ${to ? 'Given to you' : 'Re-approach potential for you'}: ${lead.name || '+' + lead.phone}. ${lead.aiSummary ? lead.aiSummary + '\n' : ''}They enquired earlier, replied to our WhatsApp and look interested – read the chat, then call them.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
+    let card = ''; try { card = crm().reachCard(lead); } catch { /* no CRM */ }
+    await engine.alertEmployee(asEmp(u), card ? `🔥 Re-approach lead ${to ? 'given to you' : 'for you'}\n\n${card}\n\nPlease call them – the hub reminds you until you do.` : `🔥 Re-approach lead for you: ${lead.name || '+' + lead.phone}. Please call them.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
+    try { await crm().reachAssignedMail([lead], to ? by : ''); } catch (e) { console.error('[govianu] re-approach email', e.message); }
     return u;
   }
   await teamNotify(lead, assignedText(lead, u, to ? 'given by ' + (by || 'HR') : 'in turn'), [u]);

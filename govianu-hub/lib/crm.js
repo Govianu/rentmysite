@@ -1473,9 +1473,71 @@ router.post('/api/govcalls/:phone/assign', h(async (req) => {
 // ── Potentials from re-approaches: their own list (not the missed calls). Sales sees the ones given to them; HR / admin and
 // the people who look after them see all, give them to anyone in Sales, and get the potentials email every evening.
 const reachPotRows = (u, all) => Object.values(hubDb().leads).filter((l) => govOf().isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && (all || l.salesId === u.id))
-  .map((l) => ({ ...govRow(l), interest: l.reachInterest || '', context: l.reachContext || '', rating: l.rating || 0, enquiryAt: l.reachEnquiryAt || null }))
+  .map((l) => { const c = reachCalled(l); return { ...govRow(l), interest: l.reachInterest || '', context: l.reachContext || '', rating: l.rating || 0, enquiryAt: l.reachEnquiryAt || null, reachCalled: c, reminders: l.reachRemindFor === l.salesAssignedAt ? l.reachRemindN || 0 : 0 }; })
   .sort((a, b) => (b.assignedAt || 0) - (a.assignedAt || 0));
 const canReach = (req) => req.mgr || reachMgr(req.u);
+// the lead card (the format the team uses in WhatsApp): sent when a potential is given to someone, and in the reminders
+const ddmmyy = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '.');
+const phoneText = (p) => (/^91\d{10}$/.test(p) ? `+91 ${p.slice(2, 7)} ${p.slice(7)}` : '+' + p);
+function reachCard(lead) {
+  const u = userById(lead.salesId), row = require('./govreach').rowOf(lead.phone) || {};
+  const codes = (row.projects || []).join(' / '), named = lead.reachInterest && !/one of our projects|joint venture/.test(lead.reachInterest) ? lead.reachInterest : '';
+  const project = [codes, named].filter(Boolean).join(' – ') || lead.reachInterest || 'Not said yet';
+  const ins = hubDb().messages.filter((m) => m.phone === lead.phone && m.dir === 'in' && m.text), last = ins[ins.length - 1];
+  const earlier = String(lead.reachContext || '').split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 260);
+  const status = `${last ? `Replied "${String(last.text).replace(/\s+/g, ' ').trim().slice(0, 200)}". ` : ''}${lead.aiSummary || ''}`.trim();
+  return ['Source: WhatsApp Web re-approach', `Name: ${lead.name || 'Not given'}`, `Mobile Number: ${phoneText(lead.phone)}`, `Date: ${ddmmyy(lead.salesAssignedAt || Date.now())}`, `Project: ${project}`,
+    `Ass to: @${u?.name || lead.salesName || 'Sales'}${u?.designation ? ' (' + u.designation + ')' : ''}`, '', ...(earlier ? [earlier] : []), `Current status: ${status || 'Replied to our WhatsApp.'}`].join('\n');
+}
+// a potential was given to someone: the people who look after them get the card(s) by email
+async function reachAssignedMail(list, by = '') {
+  const to = govOf().reachLeads().filter((u) => u.email).map((u) => u.email);
+  if (!to.length || !list.length) return null;
+  const who = list[0].salesName || 'Sales';
+  const subject = list.length === 1 ? `Re-approach lead given to ${who} – ${list[0].name || phoneText(list[0].phone)}` : `${list.length} re-approach leads given to ${who}`;
+  const text = [`${by ? 'Given by ' + by : 'Given'} to ${who}. The hub checks the calls and reminds ${who} – and you – on WhatsApp until they call.`, '', list.map(reachCard).join('\n\n———\n\n'), '', `Dashboard: ${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`].join('\n');
+  await officeMail(to.join(', '), '', subject, text);
+  return { to, subject, text };
+}
+// called since it was given to this person? (a call out to them, or one of theirs someone answered; or marked by hand)
+function reachCalled(lead) {
+  const since = lead.salesAssignedAt || 0;
+  if ((lead.reachCalledAt || 0) >= since) return { at: lead.reachCalledAt, by: lead.reachCalledBy || '', manual: true };
+  const c = govCalls(lead).find((x) => x.at >= since && (x.direction === 'outgoing' || x.status === 'bridged'));
+  return c ? { at: c.at, by: c.who || '' } : null;
+}
+// not called yet: WhatsApp reminders to the person it was given to and to the people who look after them – first after
+// REACH_REMIND_FIRST hours, then every REACH_REMIND_EVERY hours, 10:00–19:00 India time, up to REACH_REMIND_MAX times
+const RR_FIRST = (Number(process.env.REACH_REMIND_FIRST) || 2) * 3_600_000, RR_EVERY = (Number(process.env.REACH_REMIND_EVERY) || 3) * 3_600_000, RR_MAX = Number(process.env.REACH_REMIND_MAX) || 6;
+const agoText = (ms) => { const h = Math.floor(ms / 3_600_000); return h >= 48 ? Math.floor(h / 24) + ' days ago' : h >= 1 ? h + (h === 1 ? ' hour ago' : ' hours ago') : Math.max(1, Math.round(ms / 60_000)) + ' min ago'; };
+async function reachRemindTick() {
+  const g = govOf(), st = require('./store'), m = require('./crm-rules').minOf(now());
+  if (m < 600 || m > 1140) return 0;
+  const from = (st.db.settings.reachRemindFrom ||= now()); // only potentials given from when this started (not every old one at once)
+  let n = 0;
+  for (const l of Object.values(hubDb().leads)) {
+    if (!g.isReachPot(l) || l.govRemoved || l.spam || l.testNumber || l.staffChat || l.optedOut || l.aiFlag === 'not_interested' || l.stage === 'lost') continue;
+    const since = l.salesAssignedAt || 0;
+    if (since < from) continue;
+    if (l.reachRemindFor !== since) Object.assign(l, { reachRemindFor: since, reachRemindN: 0, reachRemindAt: 0 });
+    if (l.reachRemindN >= RR_MAX || now() < (l.reachRemindN ? l.reachRemindAt + RR_EVERY : since + RR_FIRST) || reachCalled(l)) continue;
+    l.reachRemindN++; l.reachRemindAt = now(); n++;
+    const u = g.salesById(l.salesId), card = reachCard(l), who = u?.name || l.salesName || 'Sales';
+    const people = [...new Map([...(u ? [u] : []), ...g.reachLeads()].map((x) => [x.id, x])).values()];
+    for (const p of people) await require('./engine').alertEmployee(g.asEmp(p), `⚠️ Not called yet – ${p.id === l.salesId ? 'given to you' : 'given to ' + who} ${agoText(now() - since)} (reminder ${l.reachRemindN}). Please call them now.\n\n${card}`, l.phone).catch((e) => console.error('[reachpots] reminder', e.message));
+  }
+  if (n) st.save();
+  return n;
+}
+router.post('/api/reachpots/:phone/called', h((req) => {
+  const lead = govLead(req);
+  if (!canReach(req) && lead.salesId !== req.u.id) throw err(403, 'Not yours');
+  const on = req.body.on !== false, st = require('./store');
+  Object.assign(lead, { reachCalledAt: on ? Date.now() : 0, reachCalledBy: on ? req.u.name : '' });
+  lead.notes = [...(lead.notes || []), { at: Date.now(), by: req.u.name, text: on ? 'Marked as called' : 'Called mark removed' }];
+  st.save();
+  return { ok: true };
+}));
 router.get('/api/reachpots', h((req) => {
   if (!canReach(req) && !isSales(req.u)) throw err(403, 'For the Sales team');
   const all = canReach(req), g = govOf();
@@ -1499,6 +1561,7 @@ router.post('/api/reachpots/giveall', h(async (req) => {
     st.logActivity(null, 'assigned', l, `${req.u.name} gave this re-approach potential to ${u.name}`);
   }
   st.save();
+  await reachAssignedMail(list, req.u.name).catch((e) => console.error('[reachpots] email', e.message));
   if (list.length) await require('./engine').alertEmployee(g.asEmp(u), `🔥 ${list.length} re-approach potential${list.length === 1 ? ' was' : 's were'} given to you by ${req.u.name}. They enquired earlier, replied to our WhatsApp and look interested – open the dashboard (Re-approach potentials), read each chat and call them.\n${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`, list[0].phone).catch((e) => console.error('[reachpots] alert', e.message));
   return { given: list.length, to: u.name };
 }));
@@ -1513,9 +1576,9 @@ function reachMail(date = today()) {
   const reachSet = new Set(reach.map((l) => l.phone));
   const ins = hdb.messages.filter((m) => m.dir === 'in' && reachSet.has(m.phone));
   const repliedEver = new Set(ins.map((m) => m.phone)), repliedToday = new Set(ins.filter((m) => m.at >= start && m.at < end).map((m) => m.phone));
-  const rows = reachPotRows(null, true), newToday = rows.filter((r) => r.assignedAt >= start && r.assignedAt < end), notCalled = rows.filter((r) => !r.calledBack && !r.calledBackAt);
+  const rows = reachPotRows(null, true), newToday = rows.filter((r) => r.assignedAt >= start && r.assignedAt < end), notCalled = rows.filter((r) => !r.reachCalled);
   const name = (p) => { const l = hdb.leads[p]; return (l?.name || '') + ' (+' + p + ')'; };
-  const line = (r) => `  • ${r.name || 'No name'} – +${r.phone}${r.interest ? ' – ' + r.interest : ''} – with ${r.salesName || 'nobody yet'}${r.calledBack ? ' – called back' + (r.pickedBy ? ' by ' + r.pickedBy : '') : r.calledBackAt ? ' – called, not answered' : ' – NOT CALLED YET'}${r.summary ? '\n      ' + r.summary.replace(/\s+/g, ' ').slice(0, 220) : ''}`;
+  const line = (r) => `  • ${r.name || 'No name'} – +${r.phone}${r.interest ? ' – ' + r.interest : ''} – with ${r.salesName || 'nobody yet'}${r.reachCalled ? ' – called' + (r.reachCalled.by ? ' by ' + r.reachCalled.by : '') : ' – NOT CALLED YET' + (r.reminders ? ` (${r.reminders} reminder${r.reminders === 1 ? '' : 's'} sent)` : '')}${r.summary ? '\n      ' + r.summary.replace(/\s+/g, ' ').slice(0, 220) : ''}`;
   const L = [`Govianu re-approach – potentials report for ${longDay(date)}`, '',
     `Today: ${repliedToday.size} ${repliedToday.size === 1 ? 'person' : 'people'} responded · ${newToday.length} new potential${newToday.length === 1 ? '' : 's'}`,
     `So far: ${reach.length} messaged · ${repliedEver.size} responded · ${rows.length} potential${rows.length === 1 ? '' : 's'} · ${notCalled.length} not called yet`,
@@ -1540,7 +1603,9 @@ router.post('/api/reachpots/mail', h(async (req) => { if (!canReach(req)) throw 
 let reachMailTimer = null;
 function startReachMail() {
   if (reachMailTimer || String(process.env.REACH_MAIL || 'on').toLowerCase() === 'off') return;
+  let lastRemind = 0;
   reachMailTimer = setInterval(() => {
+    if (now() - lastRemind >= 5 * 60_000) { lastRemind = now(); reachRemindTick().catch((e) => console.error('[reachpots remind]', e.message)); }
     const d = today();
     if (require('./crm-rules').minOf(now()) < REACH_MAIL_AT || db.notices?.[`${d}|reachpots`]) return;
     if (!govOf().reachLeads().some((u) => u.email)) return;
@@ -2529,4 +2594,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachAssignedMail, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
