@@ -644,6 +644,7 @@ function tabsFor(){
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
   if (S.me.manager) t = [["hr", "Overview"], ["calls", "Sales calls"], ["reach", "Re-approach"], ["leads", "All leads"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
   if (!S.me.manager) t.splice(2, 0, ["leads", "All leads"]);
+  if (!S.me.manager && S.me.reachPots) t.splice(1, 0, ["reachpots", "Re-approach potentials"]);
   return t;
 }
 // India time, minutes since midnight
@@ -666,7 +667,7 @@ function render(){
   document.getElementById("pw").onclick = profile;
   document.getElementById("acc").onclick = accountsMenu;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, reachpots: reachPotsTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 // the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
 function needsDayIn(m){ var a = m.attendance; return m.me.role !== "admin" && m.workingDay && !m.onLeave && !(a && a.in); }
@@ -891,6 +892,7 @@ function salesCalls(){
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
+    var rp = document.createElement("div"); rp.style.margin = "1rem 0"; gq.after(rp); reachPots(rp);
     var eo = document.createElement("section"); eo.className = "card eodcard"; eo.style.marginTop = "1rem"; V().appendChild(eo); eodCard(eo, date);
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     document.getElementById("cwho").onchange = function(e){ S.callWho = e.target.value; salesCalls(); };
@@ -1234,6 +1236,65 @@ function govQueue(el, mgr){
     el.querySelectorAll("[data-govchat]").forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); govChat(b.dataset.govchat, d.team, function(){ govQueue(el, mgr); }); }; });
     if (S.openGov) { var p = S.openGov; S.openGov = null; govChat(p, d.team, function(){ govQueue(el, mgr); }); }
   }).catch(function(e){ el.innerHTML = '<section class="card"><h2>Missed calls on 8088 330 330 (Govianu)</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
+}
+/* ───────── Potentials from re-approaches: their own list, not the missed calls ───────── */
+function reachPotsTab(){
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Re-approach potentials</h1><p class="meta">Earlier Govianu enquiries we messaged again, who replied and look interested.</p></div></div><div id="rpbox"></div>';
+  reachPots(document.getElementById("rpbox"));
+}
+function reachPots(el){
+  if (!el) return;
+  var H2 = "Potentials from re-approaches";
+  el.innerHTML = '<section class="card"><h2>' + H2 + '</h2><p class="meta">Loading…</p></section>';
+  api("/reachpots").then(function(d){
+    var rows = d.rows, team = d.team || [], notCalled = rows.filter(function(r){ return !r.calledBack && !r.calledBackAt; }).length;
+    var nameOf = function(id, list){ var u = (list || []).filter(function(x){ return x.id === id; })[0]; return u ? u.name : ""; };
+    var settings = d.mgr ? '<div class="gdesk"><b>New potentials go to:</b> <select id="rpowner" style="width:auto">' + opt("", "Everyone in Sales, in turn", d.owner) + team.map(function(u){ return opt(u.id, u.name, d.owner); }).join("") + "</select>" +
+      '<div style="margin-top:.6rem"><b>Looked after by</b> <span class="meta">– they see every potential, can give any of them to anyone in Sales, and get the potentials email every day at ' + esc(d.mail ? d.mail.at : "19:00") + "</span></div>" +
+      '<div class="gdesk-list">' + (d.people || []).map(function(u){ return '<label><input type="checkbox" data-rplead="' + esc(u.id) + '"' + (d.leads.indexOf(u.id) >= 0 ? " checked" : "") + "> " + esc(u.name) + (u.email ? "" : ' <span class="meta">(no email)</span>') + "</label>"; }).join("") +
+      '<button class="btn sm" id="rpsave" type="button">Save</button></div></div>' : "";
+    var tools = d.canGive ? '<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.2rem 0 .7rem">' +
+      (rows.length && team.length ? '<label for="rpall" style="margin:0">Give all ' + rows.length + ' to</label><select id="rpall" style="width:auto">' + opt("", "—", "") + team.map(function(u){ return opt(u.id, u.name, ""); }).join("") + "</select>" : "") +
+      '<button class="btn ghost sm" id="rpprev" type="button">See the email</button><button class="btn ghost sm" id="rpmail" type="button">Email it now</button>' +
+      (d.mail ? '<span class="meta">Goes to ' + (d.mail.to.length ? esc(d.mail.to.join(", ")) : "nobody yet") + " every day at " + esc(d.mail.at) + (d.mail.lastSent ? " · last sent " + when(d.mail.lastSent) : "") + "</span>" : "") + "</div>" : "";
+    el.innerHTML = '<section class="card"><div class="sechead"><h2>' + H2 + '</h2><button class="linkbtn" id="rprf">Refresh</button></div>' +
+      '<p class="meta" style="margin:0 0 .4rem">' + (d.all ? "Earlier enquiries we messaged again who replied and look interested. They are not missed calls, so they are kept here, away from the 8088 list. " + (d.owner ? "New ones go to " + esc(nameOf(d.owner, team)) + "." : "New ones go to Sales in turn.") : "Earlier enquiries we messaged again, who replied and look interested – given to you. Read the chat, then call them.") + "</p>" +
+      settings + tools +
+      (rows.length ? '<p class="lead" style="margin:.3rem 0 .6rem">' + plural(rows.length, "potential") + (notCalled ? " · " + notCalled + " not called yet" : " · all called") + "</p>" : "") +
+      '<div class="tw"><table class="ptable"><thead><tr><th></th><th>Person</th><th>Became a potential</th><th>Status</th>' + (d.all ? "<th>Given to</th>" : "") + "</tr></thead><tbody>" +
+      (rows.map(function(r){
+        var st = r.calledBack ? ["ok", r.pickedHow === "answered" ? "Answered" : "Called back"] : r.calledBackAt ? ["warn", "Called – not answered"] : r.status === "waiting" ? ["bad", "They replied – waiting for you"] : ["bad", "Not called yet"];
+        return "<tr>" + '<td style="white-space:nowrap"><button class="btn sm" data-rpchat="' + esc(r.phone) + '">Chat</button> <a class="btn ghost sm" href="tel:+' + esc(r.phone) + '">Call</a></td>' +
+          '<td><button class="linkbtn" data-rpchat="' + esc(r.phone) + '" style="font-weight:700;text-align:left">' + esc(r.name || showPhone(r.phone)) + '</button><div class="meta">' + esc(showPhone(r.phone)) + (r.interest ? " · " + esc(r.interest) : "") + "</div>" + (r.summary ? '<div class="meta" style="max-width:34rem">' + esc(r.summary) + "</div>" : "") + "</td>" +
+          "<td>" + (r.assignedAt ? when(r.assignedAt) : "—") + (r.rating ? '<div class="meta">Interest ' + r.rating + "/5</div>" : "") + "</td>" +
+          '<td><span class="pill ' + st[0] + '">' + esc(st[1]) + "</span>" + (r.pickedBy ? '<div class="meta">by ' + esc(r.pickedBy) + "</div>" : r.calledBackAt && r.triedBy ? '<div class="meta">' + esc(r.triedBy) + " · " + when(r.calledBackAt) + "</div>" : "") + "</td>" +
+          (d.all ? "<td>" + esc(r.salesName || "—") + '<div class="meta">' + esc(r.assignedBy || "") + "</div>" + (team.length ? '<select class="sm" data-rpgive="' + esc(r.phone) + '" aria-label="Give ' + esc(r.name || showPhone(r.phone)) + ' to" style="width:auto;font-size:.8rem;padding:.15rem .3rem;margin-top:.3rem"><option value="">Give to…</option>' + team.filter(function(u){ return u.id !== r.salesId; }).map(function(u){ return '<option value="' + esc(u.id) + '">' + esc(u.name) + "</option>"; }).join("") + "</select>" : "") + "</td>" : "") + "</tr>";
+      }).join("") || '<tr><td colspan="' + (d.all ? 5 : 4) + '" class="empty">' + (d.all ? "No re-approach potentials yet." : "No re-approach potentials given to you yet.") + "</td></tr>") +
+      "</tbody></table></div></section>";
+    var again = function(){ reachPots(el); };
+    document.getElementById("rprf").onclick = again;
+    var sv = document.getElementById("rpsave"); if (sv) sv.onclick = function(){
+      var leads = [].map.call(el.querySelectorAll("[data-rplead]:checked"), function(c){ return c.dataset.rplead; });
+      sv.disabled = true; api("/reachpots/settings", {method: "POST", body: {owner: document.getElementById("rpowner").value, leads: leads}}).then(function(){ toast("Saved"); again(); }).catch(function(e){ sv.disabled = false; fail(e); });
+    };
+    var ga = document.getElementById("rpall"); if (ga) ga.onchange = function(){
+      if (!ga.value) return; var who = ga.options[ga.selectedIndex].text;
+      if (!confirm("Give all " + rows.length + " re-approach potentials to " + who + "? They get one WhatsApp message about it.")) { ga.value = ""; return; }
+      ga.disabled = true; api("/reachpots/giveall", {method: "POST", body: {uid: ga.value}}).then(function(r){ toast(plural(r.given, "potential") + " given to " + r.to); again(); }).catch(function(e){ ga.disabled = false; ga.value = ""; fail(e); });
+    };
+    el.querySelectorAll("[data-rpgive]").forEach(function(s){ s.onchange = function(){
+      if (!s.value) return; var who = s.options[s.selectedIndex].text;
+      if (!confirm("Give this potential to " + who + "? They get a WhatsApp alert.")) { s.value = ""; return; }
+      s.disabled = true; api("/govcalls/" + encodeURIComponent(s.dataset.rpgive) + "/assign", {method: "POST", body: {uid: s.value}}).then(function(){ toast("Given to " + who); again(); }).catch(function(e){ s.disabled = false; s.value = ""; fail(e); });
+    }; });
+    var pv = document.getElementById("rpprev"); if (pv) pv.onclick = function(){ api("/reachpots/mail").then(function(m){
+      var dlg = document.getElementById("rpd"); if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "rpd"; dlg.className = "pd"; dlg.setAttribute("aria-label", "Potentials email"); document.body.appendChild(dlg); }
+      dlg.innerHTML = '<div class="pd-head"><div><h2>' + esc(m.subject) + '</h2><p class="meta" style="margin:.2rem 0 0">To: ' + (m.to.length ? esc(m.to.join(", ")) : "nobody yet") + '</p></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div><pre style="white-space:pre-wrap;font:13px/1.5 inherit">' + esc(m.text) + "</pre>";
+      dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); }; dlg.showModal();
+    }).catch(fail); };
+    var ml = document.getElementById("rpmail"); if (ml) ml.onclick = function(){ if (!confirm("Email the potentials report now?")) return; ml.disabled = true; api("/reachpots/mail", {method: "POST"}).then(function(r){ toast("Emailed to " + r.to.join(", ")); again(); }).catch(function(e){ ml.disabled = false; fail(e); }); };
+    el.querySelectorAll("[data-rpchat]").forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); govChat(b.dataset.rpchat, d.canGive ? team : null, again); }; });
+  }).catch(function(e){ el.innerHTML = '<section class="card"><h2>' + H2 + '</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
 /* ───────── Re-approach: Govianu enquiries of the last months, messaged again from 806 (HR / admin) ───────── */
 // the Govianu WhatsApp numbers: the assistant answers on all of them, 24/7; admins add more here

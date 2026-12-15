@@ -865,6 +865,7 @@ router.get('/api/me', h((req) => ({
   // My calls shows only for people whose calls come through the company MyOperator number (810); own-SIM phones are not visible to us
   calls: { show: isSales(req.u) && calls.linked(req.u), linked: isSales(req.u) && calls.linked(req.u), sales: isSales(req.u) },
   leadsData: true,
+  reachPots: req.mgr || reachMgr(req.u) || isSales(req.u), reachMgr: reachMgr(req.u),
 })));
 router.post('/api/password', h((req) => {
   if (!checkPw(req.body.old, req.u.pw)) throw err(400, 'Current password is wrong');
@@ -1339,10 +1340,13 @@ const govOf = () => require('./govianu');
 // on the missed-call desk (or the alert list): sees every desk caller, so whoever is free can call back and the others see it
 const onDesk = (u) => Boolean(u && (govOf().deskIds().includes(u.id) || govOf().alertIds().includes(u.id)));
 const deskSees = (u, lead) => onDesk(u) && (!lead.salesId || govOf().deskIds().includes(lead.salesId) || govOf().alertIds().includes(lead.salesId));
+// looks after the re-approach potentials (HR / admin pick them; any team): sees them all and can give them to anyone in Sales
+const reachMgr = (u) => Boolean(u && govOf().reachLeadIds().includes(u.id));
+const reachSees = (u, lead) => reachMgr(u) && Boolean(lead.govReach) && !lead.govMissedAt;
 function govLead(req) {
   const lead = hubDb().leads[require('./store').normPhone(req.params.phone) || String(req.params.phone)];
   if (!lead || !govOf().everGov(lead)) throw err(404, 'Caller not found');
-  if (!req.mgr && lead.salesId !== req.u.id && !deskSees(req.u, lead)) throw err(403, 'This caller is with someone else in Sales');
+  if (!req.mgr && lead.salesId !== req.u.id && !deskSees(req.u, lead) && !reachSees(req.u, lead)) throw err(403, 'This caller is with someone else in Sales');
   return lead;
 }
 // every call with this caller (MyOperator lines and Sales phones through Callyzer), oldest first
@@ -1383,7 +1387,7 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staffPhones().has(l.phone) && !require('./govreach').quiet(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staffPhones().has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr, desk: !req.mgr && onDesk(req.u) };
   if (req.mgr) {
@@ -1458,13 +1462,93 @@ router.post('/api/govcalls/remove', mgr, h((req) => {
   return { removed: n };
 }));
 // HR / admin: give the caller to someone else in Sales
-router.post('/api/govcalls/:phone/assign', mgr, h(async (req) => {
+router.post('/api/govcalls/:phone/assign', h(async (req) => {
   const lead = govLead(req);
+  if (!req.mgr && !reachSees(req.u, lead)) throw err(403, 'HR or admin only');
   const to = String(req.body.uid || '');
   if (!govOf().salesById(to)) throw err(400, 'Choose someone in the Sales team');
   await govOf().assign(lead, { to, by: req.u.name, why: 'given by ' + req.u.name });
   return govRow(lead);
 }));
+// ── Potentials from re-approaches: their own list (not the missed calls). Sales sees the ones given to them; HR / admin and
+// the people who look after them see all, give them to anyone in Sales, and get the potentials email every evening.
+const reachPotRows = (u, all) => Object.values(hubDb().leads).filter((l) => govOf().isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && (all || l.salesId === u.id))
+  .map((l) => ({ ...govRow(l), interest: l.reachInterest || '', context: l.reachContext || '', rating: l.rating || 0, enquiryAt: l.reachEnquiryAt || null }))
+  .sort((a, b) => (b.assignedAt || 0) - (a.assignedAt || 0));
+const canReach = (req) => req.mgr || reachMgr(req.u);
+router.get('/api/reachpots', h((req) => {
+  if (!canReach(req) && !isSales(req.u)) throw err(403, 'For the Sales team');
+  const all = canReach(req), g = govOf();
+  const out = { rows: reachPotRows(req.u, all), all, canGive: all, mgr: req.mgr, owner: g.reachOwnerId(), leads: g.reachLeadIds() };
+  if (all) out.team = g.salesTeam().map((u) => ({ id: u.id, name: u.name }));
+  if (req.mgr) out.people = db.users.filter((u) => u.active !== false && u.role !== 'admin').map((u) => ({ id: u.id, name: u.name, email: Boolean(u.email) })).sort((a, b) => a.name.localeCompare(b.name));
+  if (all) { const m = reachMail(); out.mail = { at: REACH_MAIL_LABEL, to: m.to, lastSent: db.notices?.[today() + '|reachpots'] || db.settings.reachMailLast || null }; }
+  return out;
+}));
+router.post('/api/reachpots/settings', mgr, h((req) => govOf().setReach({ owner: req.body.owner, leads: req.body.leads })));
+// give every re-approach potential to one person (one WhatsApp alert for all of them, not one each)
+router.post('/api/reachpots/giveall', h(async (req) => {
+  if (!canReach(req)) throw err(403, 'HR or admin only');
+  const g = govOf(), u = g.salesById(String(req.body.uid || ''));
+  if (!u) throw err(400, 'Choose someone in the Sales team');
+  const st = require('./store'), list = Object.values(hubDb().leads).filter((l) => g.isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && l.salesId !== u.id);
+  for (const l of list) {
+    const was = l.salesName || '';
+    Object.assign(l, { salesId: u.id, salesName: u.name, salesAssignedAt: Date.now(), salesAssignedBy: req.u.name });
+    l.notes = [...(l.notes || []), { at: Date.now(), by: req.u.name, text: `Re-approach potential given to ${u.name}${was ? ' – was ' + was : ''}` }];
+    st.logActivity(null, 'assigned', l, `${req.u.name} gave this re-approach potential to ${u.name}`);
+  }
+  st.save();
+  if (list.length) await require('./engine').alertEmployee(g.asEmp(u), `🔥 ${list.length} re-approach potential${list.length === 1 ? ' was' : 's were'} given to you by ${req.u.name}. They enquired earlier, replied to our WhatsApp and look interested – open the dashboard (Re-approach potentials), read each chat and call them.\n${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`, list[0].phone).catch((e) => console.error('[reachpots] alert', e.message));
+  return { given: list.length, to: u.name };
+}));
+// the potentials email: re-approach replies and potentials, to the people who look after them
+const REACH_MAIL_AT = (() => { const m = String(process.env.REACH_MAIL_AT || '19:00').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : 1140; })();
+const REACH_MAIL_LABEL = `${String(Math.floor(REACH_MAIL_AT / 60)).padStart(2, '0')}:${String(REACH_MAIL_AT % 60).padStart(2, '0')}`;
+function reachMail(date = today()) {
+  const g = govOf(), hdb = hubDb(), start = Date.parse(date + 'T00:00:00+05:30'), end = start + 86_400_000;
+  const to = g.reachLeads().filter((u) => u.email).map((u) => u.email);
+  const counts = require('./govreach').counts();
+  const reach = Object.values(hdb.leads).filter((l) => l.govReach && !l.testNumber && !l.staffChat && !l.spam && !l.govRemoved);
+  const reachSet = new Set(reach.map((l) => l.phone));
+  const ins = hdb.messages.filter((m) => m.dir === 'in' && reachSet.has(m.phone));
+  const repliedEver = new Set(ins.map((m) => m.phone)), repliedToday = new Set(ins.filter((m) => m.at >= start && m.at < end).map((m) => m.phone));
+  const rows = reachPotRows(null, true), newToday = rows.filter((r) => r.assignedAt >= start && r.assignedAt < end), notCalled = rows.filter((r) => !r.calledBack && !r.calledBackAt);
+  const name = (p) => { const l = hdb.leads[p]; return (l?.name || '') + ' (+' + p + ')'; };
+  const line = (r) => `  • ${r.name || 'No name'} – +${r.phone}${r.interest ? ' – ' + r.interest : ''} – with ${r.salesName || 'nobody yet'}${r.calledBack ? ' – called back' + (r.pickedBy ? ' by ' + r.pickedBy : '') : r.calledBackAt ? ' – called, not answered' : ' – NOT CALLED YET'}${r.summary ? '\n      ' + r.summary.replace(/\s+/g, ' ').slice(0, 220) : ''}`;
+  const L = [`Govianu re-approach – potentials report for ${longDay(date)}`, '',
+    `Today: ${repliedToday.size} ${repliedToday.size === 1 ? 'person' : 'people'} responded · ${newToday.length} new potential${newToday.length === 1 ? '' : 's'}`,
+    `So far: ${reach.length} messaged · ${repliedEver.size} responded · ${rows.length} potential${rows.length === 1 ? '' : 's'} · ${notCalled.length} not called yet`,
+    ...(Object.keys(counts).length ? ['Status of everyone messaged: ' + Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ')] : []), ''];
+  L.push(`New potentials today (${newToday.length}):`, ...(newToday.length ? newToday.map(line) : ['  none']), '');
+  const older = notCalled.filter((r) => !newToday.includes(r));
+  if (older.length) L.push(`Earlier potentials not called yet (${older.length}):`, ...older.slice(0, 60).map(line), ...(older.length > 60 ? [`  … and ${older.length - 60} more on the dashboard`] : []), '');
+  const potSet = new Set(rows.map((r) => r.phone)), replyOnly = [...repliedToday].filter((p) => !potSet.has(p));
+  if (replyOnly.length) L.push(`Responded today, not a potential yet (${replyOnly.length}): ` + replyOnly.slice(0, 40).map(name).join(', ') + (replyOnly.length > 40 ? ' …' : ''), '');
+  L.push('Give a potential to someone else in Sales: Sales calls → Potentials from re-approaches (or the Re-approach potentials tab).', `Dashboard: ${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`);
+  return { date, to, subject: `Govianu re-approach potentials – ${longDay(date)} – ${repliedToday.size} responded, ${newToday.length} new`, text: L.join('\n'), responded: repliedToday.size, potentials: rows.length, newToday: newToday.length };
+}
+async function sendReachMail(date = today()) {
+  const r = reachMail(date);
+  if (!r.to.length) throw err(400, 'Nobody to email – tick who looks after the re-approach potentials (they need an email in their profile)');
+  await officeMail(r.to.join(', '), '', r.subject, r.text);
+  db.settings.reachMailLast = Date.now(); save();
+  return { ...r, sentAt: Date.now() };
+}
+router.get('/api/reachpots/mail', h((req) => { if (!canReach(req)) throw err(403, 'HR or admin only'); return reachMail(String(req.query.date || today())); }));
+router.post('/api/reachpots/mail', h(async (req) => { if (!canReach(req)) throw err(403, 'HR or admin only'); return sendReachMail(); }));
+let reachMailTimer = null;
+function startReachMail() {
+  if (reachMailTimer || String(process.env.REACH_MAIL || 'on').toLowerCase() === 'off') return;
+  reachMailTimer = setInterval(() => {
+    const d = today();
+    if (require('./crm-rules').minOf(now()) < REACH_MAIL_AT || db.notices?.[`${d}|reachpots`]) return;
+    if (!govOf().reachLeads().some((u) => u.email)) return;
+    db.notices ||= {}; db.notices[`${d}|reachpots`] = now(); save(); // once, even if the send fails
+    sendReachMail(d).catch((e) => console.error('[reachpots mail]', e.message));
+  }, 60_000);
+  reachMailTimer.unref?.();
+}
 // ── Re-approach (enquiries of the last months, lib/govreach.js): HR / admin start, pause and watch it ──
 const reachOf = () => require('./govreach');
 router.get('/api/govreach', mgr, h(async () => ({ ...reachOf().stats(), templateStatus: await reachOf().templateStatus().catch(() => ''), templates: await reachOf().templateStatuses().catch(() => ({})), team: govOf().salesTeam().map((u) => ({ id: u.id, name: u.name })) })));
@@ -1682,31 +1766,34 @@ router.post('/api/reportmail', admin, h(async (req) => {
 }));
 router.delete('/api/reportmail', admin, h(() => { delete db.settings.reportMail; save(); return { account: null }; }));
 
-async function sendEod(date = today(), manual = false) {
-  const r = await eodReport(date);
-  // 1. the report's own account (admin connected it); 2. a connected Gmail for that address; 3. the dashboard's mailbox
+// office email: 1. the report's own account (admin connected it); 2. a connected Gmail for info@; 3. the dashboard's mailbox
+async function officeMail(to, cc, subject, text) {
   const acct = reportMail();
-  let sent = false;
   if (acct) {
     try {
-      await smtpSend(acct, { from: { name: 'Govianu', address: acct.email }, to: r.to, cc: r.cc || undefined, subject: r.subject, text: r.text });
-      db.settings.reportMail.lastSent = now(); delete db.settings.reportMail.error; sent = true;
+      await smtpSend(acct, { from: { name: 'Govianu', address: acct.email }, to, cc: cc || undefined, subject, text });
+      db.settings.reportMail.lastSent = now(); delete db.settings.reportMail.error; save();
+      return acct.email;
     } catch (e) {
-      console.error('[crm eod] report account', acct.email, 'failed:', e.message);
+      console.error('[crm mail] report account', acct.email, 'failed:', e.message);
       db.settings.reportMail.error = 'Last send failed: ' + String(e.message).slice(0, 160) + ' – sent from the dashboard’s email instead';
+      save();
     }
-    save();
   }
-  if (sent) { db.notices ||= {}; db.notices[`${date}|eod${manual ? '-manual' : ''}`] = now(); save(); return { ...r, from: acct.email, sentAt: now() }; }
   // from info@: through its connected Gmail when someone connected it, else the dashboard's mailbox sending as info@
   const g = db.users.find((u) => u.gmail?.rt && String(u.gmail.email).toLowerCase() === EOD_FROM.toLowerCase());
-  if (g) await deliver(r.to, r.subject, r.text, { cc: r.cc, asUser: g.id, fromName: 'Govianu' });
+  if (g) await deliver(to, subject, text, { cc, asUser: g.id, fromName: 'Govianu' });
   else {
-    try { await mailer(r.to, r.subject, r.text, { cc: r.cc, fromName: 'Govianu', fromAddress: EOD_FROM }); }
-    catch (e) { console.error('[crm eod] sending as', EOD_FROM, 'failed:', e.message, '– sending from the dashboard mailbox, replies to', EOD_FROM); await mailer(r.to, r.subject, r.text, { cc: r.cc, fromName: 'Govianu', replyTo: EOD_FROM }); }
+    try { await mailer(to, subject, text, { cc, fromName: 'Govianu', fromAddress: EOD_FROM }); }
+    catch (e) { console.error('[crm mail] sending as', EOD_FROM, 'failed:', e.message, '– sending from the dashboard mailbox, replies to', EOD_FROM); await mailer(to, subject, text, { cc, fromName: 'Govianu', replyTo: EOD_FROM }); }
   }
+  return null;
+}
+async function sendEod(date = today(), manual = false) {
+  const r = await eodReport(date);
+  const from = await officeMail(r.to, r.cc, r.subject, r.text);
   db.notices ||= {}; db.notices[`${date}|eod${manual ? '-manual' : ''}`] = now(); save();
-  return { ...r, sentAt: now() };
+  return { ...r, ...(from ? { from } : {}), sentAt: now() };
 }
 let eodTimer = null;
 function startEod() {
@@ -2442,4 +2529,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
