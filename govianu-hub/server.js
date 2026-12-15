@@ -144,6 +144,9 @@ r.get('/api/leads', h((req) => {
   const brand = brandOf(req);
   const { q, stage, assigned, campaign } = req.query;
   let list = Object.values(db.leads).filter((l) => !brand || l.brand === brand);
+  // PMB space seekers have their own tab (Space seekers): kept out of the potential / re-approaching lists unless searched for
+  if (req.query.segment === 'seeker') list = list.filter((l) => l.segment === 'seeker');
+  else if (!q) list = list.filter((l) => l.segment !== 'seeker');
   if (stage) list = list.filter((l) => l.stage === stage);
   if (campaign) list = list.filter((l) => (l.campaign?.state || 'none') === campaign);
   if (req.query.origin) list = list.filter((l) => metrics.origin(l) === req.query.origin);
@@ -505,7 +508,7 @@ r.post('/api/outreach/stop', admin, h(() => {
 }));
 
 // ───── PMB: approaching SPACE SEEKERS (event managers, yoga, dance, corporate …) – lib/seekers.js ─────
-r.get('/api/seekers', admin, h(async (req) => {
+r.get('/api/seekers', h(async (req) => {   // everyone on the team sees the lists; starting, importing and templates need the admin view
   const sk = require('./lib/seekers'), out = require('./lib/outreach');
   const today = new Date().toISOString().slice(0, 10);
   const samples = {};
