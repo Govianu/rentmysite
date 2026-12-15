@@ -42,7 +42,8 @@ const DEPARTMENTS = [
   { key: 'architecture', name: 'Architecture', tab: 'ARCHITECTS', more: ['EXECUTION.2027'], tables: ['ENGINEERS'], drive: [F('2027 Govianu.Architect', '1CzKnjxcR3Lp-jVhKkIiPMokbntW-_PAq'), F('2027 projects', '1PGU5I6nw6qirOLkYYdpvWKxc-5_hy8YG'), F('Onboarded', '1bGwPFshDaJCb_ooKKldiymt2YoQxeXSC'), F('2027 Architect', '1svb3CdH42-9IYwn4HOX_tAhSK8jqd7MI')] },
   // no tab in the department sheet yet: tasks, DPRs, POAs and attendance only
   { key: 'webdev', name: 'Web Development', drive: [] },
-  { key: 'siteeng', name: 'Site Engineer', drive: [] },
+  // a copy of Architecture's ENGINEERS tab (its tasks are counted once, under Architecture)
+  { key: 'siteeng', name: 'Site Engineer', tables: ['ENGINEERS'], drive: [] },
   { key: 'accounts', name: 'Accounts', tab: 'FUNDS.2027', tables: ['funds(acc)', 'ACCOUNTS'], drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
 ];
 // Friendly names for the tabs. A tab whose name contains "credential" or "password" is never read.
@@ -584,16 +585,18 @@ async function importFromSheet() {
 function importAll(got) {
   const out = {};
   const taskList = [];
-  for (const d of DEPARTMENTS) for (const t of [d.tab, ...(d.more || []), ...(d.tables || [])]) if (got[t] && !SECRET_TAB.test(t)) { try { taskList.push(...sheetTasks(d.key, t, got[t])); } catch (e) { console.error('[crm] tasks', t, e.message); } }
+  // a tab shown under two departments (ENGINEERS): its tasks only once, under the first
+  const taskTabs = new Set();
+  for (const d of DEPARTMENTS) for (const t of [d.tab, ...(d.more || []), ...(d.tables || [])]) if (got[t] && !SECRET_TAB.test(t) && !taskTabs.has(t) && taskTabs.add(t)) { try { taskList.push(...sheetTasks(d.key, t, got[t])); } catch (e) { console.error('[crm] tasks', t, e.message); } }
   tables._tasks = { at: now(), list: taskList.slice(-12000) };
   out.tasks = taskList.length;
   const sumTab = Object.keys(got).find((t) => SUMMARY_TAB.test(t) && !SECRET_TAB.test(t));
   if (sumTab) { try { tables._summary = parseSummary(got[sumTab], sumTab); out.summary = { projects: tables._summary.projects.length }; } catch (e) { out.summary = { error: e.message }; } }
   for (const d of DEPARTMENTS) {
     try {
-      if (!d.tab) { out[d.key] = { tables: {} }; continue; }
-      const list = [d.tab, ...(d.more || [])].filter((t) => got[t]).map((tab) => ({ tab, rows: got[tab] }));
-      out[d.key] = list.length ? importTabs(d.key, list) : { error: d.tab + ' tab not found' };
+      // no project tab of its own (Web Development, Site Engineer): only its other tabs, if any
+      const list = [d.tab, ...(d.more || [])].filter((t) => t && got[t]).map((tab) => ({ tab, rows: got[tab] }));
+      out[d.key] = !d.tab ? {} : list.length ? importTabs(d.key, list) : { error: d.tab + ' tab not found' };
       out[d.key].tables = {};
       for (const t of d.tables || []) if (got[t] && !SECRET_TAB.test(t)) out[d.key].tables[t] = importTable(d.key, t, got[t]);
     } catch (e) { out[d.key] = { error: e.message }; }
@@ -2085,18 +2088,23 @@ function monthFigures(u) {
   for (const d of days(month + '-01', t)) if (d < t && d >= start && rules.workingFor(u.id, d) && !onLeave(u.id, d) && !db.dprs.some((x) => x.uid === u.id && x.date === d)) dprMissed++;
   return { late: row.late || 0, early: row.early || 0, leaves: row.leaves || 0, dprMissed };
 }
+// menstrual / sick leave: the opening line says why, and a reason is filled in when none was typed
+const OPENING_WHY = { ml: 'as I am experiencing menstrual discomfort and am unable to attend work', sick: 'as I am unwell and unable to attend work' };
+const DEFAULT_REASON = { ml: 'Menstrual discomfort / Health reasons', sick: 'Health reasons' };
 function formalRequest(kind, x, u, depts) {
   const na = (v) => (v || v === 0 ? (v === 0 ? 'NA' : String(v)) : 'NA'), f = monthFigures(u), desig = u.designation || 'NA';
   const span = (a, b) => (a === b ? longDay(a) : `${longDay(a)} to ${longDay(b)}`);
   const L = ['Dear Sir/Ma\'am,', ''];
-  if (kind === 'leave') L.push(`I would like to formally request approval for ${LEAVE_NAME(x.type).toLowerCase().replace('(lop)', '(LOP)')} on ${span(x.from, x.to)}.`, '', 'Please find my leave details below:', '');
+  const why = String(x.reason || '').trim() || DEFAULT_REASON[x.type] || '';
+  const because = OPENING_WHY[x.type] || (why ? `due to ${why.charAt(0).toLowerCase() + why.slice(1).replace(/\.$/, '')}` : '');
+  if (kind === 'leave') L.push(`I would like to formally request approval for ${LEAVE_NAME(x.type).toLowerCase().replace('(lop)', '(LOP)')} on ${span(x.from, x.to)}${because ? ', ' + because : ''}.`, '', 'Please find my leave details below:', '');
   else if (kind === 'permission') L.push(`I would like to formally request permission to ${x.kind === 'late' ? 'come late' : x.kind === 'early' ? 'leave early' : 'come late and leave early'} on ${longDay(x.date)}.`, '', 'Please find the details below:', '');
   else L.push(`I would like to request comp-off for working on ${longDay(x.date)}.`, '', 'Please find the details below:', '');
   L.push('1. Employee Details:', '', `Employee Name: ${u.name}`, '', `Department: ${depts || 'NA'}`, '', `Designation: ${desig}`, '', `Reporting Manager: ${u.reportsTo || 'NA'}`, '',
-    '2. Monthly Attendance Details:', '', `Total Monthly Late Logins: ${na(f.late)}`, '', `Total Monthly Early Log-Offs: ${na(f.early)}`, '', `Total Monthly Leaves Taken: ${na(f.leaves)}`, '', `Total DPRs Missed: ${na(f.dprMissed)}`, '');
+    '2. Monthly Attendance Details:', '', `Total Monthly Late Logins: ${na(f.late)}`, '', `Total Monthly Early Log-Offs: ${na(f.early)}`, '', `Total Monthly Leaves Taken: ${na(f.leaves)}`, '', `Total DPR/IPS Missed: ${na(f.dprMissed)}`, '');
   if (kind === 'leave') {
     const n = days(x.from, x.to).length;
-    L.push('3. Leave Details:', '', `Leave Date: ${span(x.from, x.to)}`, '', `Total Leave Days: ${n} Day${n === 1 ? '' : 's'}`, '', `Type of Leave: ${LEAVE_NAME(x.type)}`, '', `Reason for Leave: ${x.reason || 'NA'}`, '',
+    L.push('3. Leave Details:', '', `Leave Date: ${span(x.from, x.to)}`, '', `Total Leave Days: ${n} Day${n === 1 ? '' : 's'}`, '', `Type of Leave: ${LEAVE_NAME(x.type)}`, '', `Reason for Leave: ${why || 'NA'}`, '',
       'Work Delegation During Absence: I will ensure that all pending tasks and responsibilities are addressed and completed without affecting the ongoing workflow.', '',
       '4. Work Management & Coordination:', '', `Task Assigned Team Member: ${x.handover || 'NA'}`, '', `Pending Activities: ${x.pending || 'NA'}`, '', `Availability During Leave: ${x.reachable || u.phone || 'NA'}`, '',
       'Compensation Commitment:', '',
