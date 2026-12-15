@@ -891,8 +891,17 @@ function salesCalls(){
       (rows.map(function(r){ return '<tr data-cperson="' + r.id + '"><td><span class="av">' + initials(r.name) + "</span><b>" + esc(r.name) + '</b><div class="meta">' + (r.phone ? esc(r.phone) : '<span style="color:var(--warn)">no number yet</span>') + (r.samePhone && r.samePhone.length ? " · " + esc(r.email) + '<br><span style="color:var(--warn)">Same number as ' + esc(r.samePhone.join(", ")) + " – both accounts show these calls" + (r.counted ? "" : ", counted once in the team total") + ". Remove the extra account under Employees.</span>" : "") + "</div></td><td>" + r.callsOut + "</td><td>" + r.connected + "</td><td>" + (r.missed ? r.missed + " missed" + (r.missedNotCalledBack ? '<div><span class="pill bad">' + r.missedNotCalledBack + " not called back yet</span></div>" : '<div class="meta">all called back</div>') : '<span class="meta">none</span>') + "</td><td>" + (r.potential || 0) + (r.potential ? '<div class="meta">' + (r.potentialMatched || 0) + " matched to calls</div>" : "") + (r.sheet ? "" : '<div class="meta" style="color:var(--warn)">no lead sheet yet</div>') + "</td><td>" + mins(r.talkSec) + "</td><td>" + r.recordings + "</td><td>" + (r.dpr ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>"; }).join("") || '<tr><td colspan=8 class="empty">No Sales employees yet. They appear here once they add their calling number.</td></tr>') +
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
-    var gq = document.createElement("div"); gq.style.margin = "1rem 0"; V().querySelector(".hrtop").after(gq); govQueue(gq, true);
-    var rp = document.createElement("div"); rp.style.margin = "1rem 0"; gq.after(rp); reachPots(rp);
+    var pane = S.callsPane || "missed", sw = document.createElement("div"); sw.className = "cpanes"; sw.setAttribute("role", "tablist");
+    sw.innerHTML = '<button type="button" role="tab" data-pane="missed">Missed calls</button><button type="button" role="tab" data-pane="reach">Potentials re-approach</button>';
+    V().querySelector(".hrtop").after(sw);
+    var gq = document.createElement("div"); gq.style.margin = "0 0 1rem"; sw.after(gq);
+    var rp = document.createElement("div"); rp.style.margin = "0 0 1rem"; gq.after(rp);
+    if (!document.getElementById("cpanecss")) { var pc = document.createElement("style"); pc.id = "cpanecss"; pc.textContent = ".cpanes{display:flex;gap:.4rem;margin:1rem 0 .6rem;border-bottom:1px solid var(--line,#e5e2da)}.cpanes button{background:none;border:0;border-bottom:3px solid transparent;padding:.55rem .9rem;font:inherit;font-weight:600;color:var(--muted,#667);cursor:pointer;margin-bottom:-1px}.cpanes button[aria-selected=true]{color:var(--brand,#0f6e64);border-bottom-color:var(--brand,#0f6e64)}"; document.head.appendChild(pc); }
+    var showPane = function(p){ S.callsPane = p; sw.querySelectorAll("[data-pane]").forEach(function(b){ b.setAttribute("aria-selected", String(b.dataset.pane === p)); });
+      gq.style.display = p === "missed" ? "" : "none"; rp.style.display = p === "reach" ? "" : "none";
+      if (p === "missed" && !gq.dataset.on) { gq.dataset.on = 1; govQueue(gq, true); } if (p === "reach" && !rp.dataset.on) { rp.dataset.on = 1; reachPots(rp); } };
+    sw.querySelectorAll("[data-pane]").forEach(function(b){ b.onclick = function(){ showPane(b.dataset.pane); }; });
+    showPane(pane);
     var eo = document.createElement("section"); eo.className = "card eodcard"; eo.style.marginTop = "1rem"; V().appendChild(eo); eodCard(eo, date);
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     document.getElementById("cwho").onchange = function(e){ S.callWho = e.target.value; salesCalls(); };
@@ -1264,16 +1273,16 @@ function reachPots(el){
       '<p class="meta" style="margin:0 0 .7rem">' + (d.all ? "Earlier enquiries who replied to our WhatsApp and look interested. Tap a person to read the chat and give them to someone." : "Earlier enquiries who replied to our WhatsApp and look interested – given to you. Tap a person to read the chat, then call them.") + "</p>" +
       fold +
       (rows.length ? '<div style="display:flex;gap:.5rem;margin:0 0 .7rem;flex-wrap:wrap"><span class="pill">' + plural(rows.length, "potential") + '</span>' + (notCalled ? '<span class="pill bad">' + notCalled + " not called yet</span>" : "") + (calledCount ? '<span class="pill ok">' + calledCount + " called</span>" : "") + "</div>" : "") +
-      '<div class="tw"><table class="ptable rptab"><thead><tr><th>Person</th><th>Since</th><th>Status</th>' + (d.all ? "<th>With</th>" : "") + "<th></th></tr></thead><tbody>" +
+      '<div class="tw"><table class="ptable rptab"><thead><tr><th></th><th>Person</th><th>Since</th><th>Status</th>' + (d.all ? "<th>With</th>" : "") + "</tr></thead><tbody>" +
       (rows.map(function(r){
         var c = r.reachCalled, st = c ? ["ok", "Called"] : ["bad", "Not called yet"];
         var proj = String(r.interest || "").replace(/^(a|an)\s+/i, ""); if (proj.length > 34) proj = proj.slice(0, 32) + "…";
         return '<tr data-rpchat="' + esc(r.phone) + '">' +
+          '<td style="white-space:nowrap;width:1%"><button class="btn sm" type="button">Chat</button> <a class="btn ghost sm" href="tel:+' + esc(r.phone) + '" data-nochat>Call</a></td>' +
           '<td><div style="font-weight:700">' + esc(r.name || showPhone(r.phone)) + '</div><div class="meta" style="margin:0;padding:0">' + esc(showPhone(r.phone)) + (proj ? " · " + esc(proj) : "") + "</div></td>" +
           '<td class="meta" style="white-space:nowrap">' + (r.assignedAt ? when(r.assignedAt) : "—") + "</td>" +
           '<td><span class="pill ' + st[0] + '">' + st[1] + "</span></td>" +
-          (d.all ? "<td>" + esc(r.salesName || "—") + "</td>" : "") +
-          '<td style="white-space:nowrap;text-align:right"><a class="btn ghost sm" href="tel:+' + esc(r.phone) + '" data-nochat>Call</a></td></tr>';
+          (d.all ? "<td>" + esc(r.salesName || "—") + "</td>" : "") + "</tr>";
       }).join("") || '<tr><td colspan="' + (d.all ? 5 : 4) + '" class="empty">' + (d.all ? "No re-approach potentials yet." : "No re-approach potentials given to you yet.") + "</td></tr>") +
       "</tbody></table></div></section>";
     var fd = el.querySelector(".rpfold"); if (fd) fd.ontoggle = function(){ S.rpFold = fd.open; };
