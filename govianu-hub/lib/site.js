@@ -75,6 +75,14 @@ async function handleSiteEvent(ev) {
     logActivity(null, 'imported', lead, `New website enquiry${ev.roleName ? ` – ${ev.roleName}` : ''}`);
     // Never also put them in the 100-a-day follow-up: they get the website welcome instead
     if (['none', 'queued', undefined].includes(lead.campaign?.state)) lead.campaign = { state: 'skipped', reason: 'website enquiry – welcomed directly' };
+    // PartnerMyBusiness "Need a space" form: a space seeker – potential, and a thank-you (unless we are already talking)
+    if (brand === 'pmb' && ev.role === 'seeker') {
+      const sk = require('./seekers');
+      await sk.formFilled(lead, ev);
+      const thanks = await sk.sendThanks(lead).catch((e) => `error: ${e.message}`);
+      save();
+      return { ok: true, phone, isNew, welcome: thanks };
+    }
     save();
     const welcomeResult = ev.welcome === false ? 'not needed' : await sendWelcome(lead, ev.role).catch((e) => `error: ${e.message}`);
     save();
@@ -171,7 +179,8 @@ async function askReadiness({ send = false } = {}) {
   const engine = require('./engine');
   const approved = await require('./followup').approvedNames().catch(() => new Set());
   const rows = [];
-  for (const lead of Object.values(db.leads).filter((l) => engine.isInterested(l) && !l.ctaSignedAt)) {
+  // space seekers are not asked about site readiness (that is for people with a space)
+  for (const lead of Object.values(db.leads).filter((l) => engine.isInterested(l) && !l.ctaSignedAt && l.segment !== 'seeker')) {
     const m = readinessMessage(lead);
     const key = m.key || 'readinessAskedAt';
     const row = { phone: lead.phone, name: lead.name || '', brand: lead.brand, done: Boolean(lead[key]), how: '', sent: false, error: '' };

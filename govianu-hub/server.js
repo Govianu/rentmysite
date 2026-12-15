@@ -465,7 +465,7 @@ r.get('/api/outreach', admin, h(async () => {
   const lists = out.stats();
   const samples = {};
   for (const [label, c] of Object.entries(lists)) {
-    const l = Object.values(db.leads).find((x) => out.isOutreach(x) && x.kind === c.kind && (x.campaign?.state || 'none') === 'none') || Object.values(db.leads).find((x) => out.isOutreach(x) && x.kind === c.kind);
+    const l = Object.values(db.leads).find((x) => out.isInstitution(x) && x.kind === c.kind && (x.campaign?.state || 'none') === 'none') || Object.values(db.leads).find((x) => out.isInstitution(x) && x.kind === c.kind);
     if (l) samples[label] = { to: l.name, text: out.firstMessage(l).text };
   }
   return { settings: out.settings(), lists, samples, templates: await out.templateStatus(), running: Boolean(db.outreachRunning), status: db.outreachStatus || 'off', pausedReason: db.outreachPausedReason || '',
@@ -478,7 +478,7 @@ r.post('/api/outreach/test', admin, h(async (req) => {
   const out = require('./lib/outreach');
   const phone = require('./lib/store').normPhone(req.body.phone);
   if (!phone) throw new Error('Enter a valid Indian mobile number');
-  const sample = Object.values(db.leads).find((x) => out.isOutreach(x) && x.kind === req.body.kind) || { kind: req.body.kind, name: 'Your Academy', area: 'Bengaluru', contactName: '' };
+  const sample = Object.values(db.leads).find((x) => out.isInstitution(x) && x.kind === req.body.kind) || { kind: req.body.kind, name: 'Your Academy', area: 'Bengaluru', contactName: '' };
   const f = out.firstMessage(sample);
   const r2 = await myop.sendTemplate(phone, f.template, { body: f.body, brand: 'pmb' });
   logActivity(req.user.id, 'test_send', null, `Test PMB outreach "${f.template}" (${sample.name}) to +${phone}`);
@@ -494,11 +494,61 @@ r.post('/api/outreach/start', admin, h(async (req) => {
   return { status: db.outreachStatus, running: Boolean(db.outreachRunning) };
 }));
 r.post('/api/outreach/stop', admin, h(() => {
-  require('./lib/outreach').settings().autopilot = false;
-  db.outreachRunning = false;
+  const out = require('./lib/outreach');
+  out.settings().autopilot = false;
+  // the institutions still waiting go back to "not messaged yet" (the space seekers keep their own switch)
+  for (const l of Object.values(db.leads)) if (out.isInstitution(l) && l.campaign?.state === 'queued') l.campaign = { state: 'none' };
+  db.outreachRunning = Object.values(db.leads).some((l) => out.isOutreach(l) && l.campaign?.state === 'queued');
   db.outreachStatus = 'off';
   save();
   return { ok: true };
+}));
+
+// ───── PMB: approaching SPACE SEEKERS (event managers, yoga, dance, corporate …) – lib/seekers.js ─────
+r.get('/api/seekers', admin, h(async (req) => {
+  const sk = require('./lib/seekers'), out = require('./lib/outreach');
+  const today = new Date().toISOString().slice(0, 10);
+  const samples = {};
+  for (const k of sk.KINDS) {
+    const l = Object.values(db.leads).find((x) => sk.isSeeker(x) && x.kind === k.key);
+    if (l) samples[k.label] = { to: l.name, text: sk.firstMessage(l).text };
+  }
+  return { settings: out.settings(), on: Boolean(out.settings().seekerAutopilot), status: db.seekerStatus || 'off', pausedReason: db.outreachPausedReason || '',
+    stats: sk.stats(), stages: sk.STAGES, kinds: sk.KINDS.map((k) => ({ key: k.key, label: k.label })), samples, templates: await sk.templateStatus(),
+    list: sk.list({ view: String(req.query.view || 'approaching'), kind: String(req.query.kind || '') }),
+    sentToday: db.sentToday.date === today ? db.sentToday.pmb || 0 : 0, pmbNumber: Boolean(myop.pmbWaId()), formUrl: sk.FORM_URL };
+}));
+r.post('/api/seekers/import', admin, express.raw({ type: () => true, limit: '25mb' }), h((req) => require('./lib/seekers').importList(req.body)));
+r.post('/api/seekers/import-sheet', admin, h((req) => require('./lib/seekers').importSheet(String(req.body.link || ''), String(req.body.tab || 'All Space Seekers'))));
+r.post('/api/seekers/templates', admin, h(() => require('./lib/seekers').createTemplates()));
+r.post('/api/seekers/test', admin, h(async (req) => {
+  const sk = require('./lib/seekers');
+  const phone = require('./lib/store').normPhone(req.body.phone);
+  if (!phone) throw new Error('Enter a valid Indian mobile number');
+  const sample = Object.values(db.leads).find((x) => sk.isSeeker(x) && x.kind === req.body.kind) || { kind: req.body.kind, name: 'Your Company', area: 'Bengaluru' };
+  const f = sk.firstMessage(sample);
+  const r2 = await myop.sendTemplate(phone, f.template, { body: f.body, brand: 'pmb' });
+  logActivity(req.user.id, 'test_send', null, `Test PMB space-seeker message (${sample.name}) to +${phone}`);
+  return { ok: true, template: f.template, as: sample.name, messageId: r2.messageId, dryRun: myop.DRY_RUN };
+}));
+r.post('/api/seekers/start', admin, h(async (req) => {
+  const out = require('./lib/outreach'), o = out.settings();
+  if (!myop.pmbWaId() && !myop.DRY_RUN) throw new Error('Set PMB_WA_PHONE_NUMBER_ID in the hub .env first, so these go from the PMB number');
+  const perDay = Math.min(Math.max(Number(req.body.perDay) || o.dailyCap || 50, 10), 250);
+  // the PMB number's daily limit is shared with the institution outreach
+  Object.assign(o, { seekerAutopilot: true, dailyCap: perDay, startHour: 10, endHour: 18, gapSec: Math.max(60, Math.floor((8 * 3600) / perDay)) });
+  db.outreachPausedReason = '';
+  await out.autopilotTick(leadsLib.skipReason);
+  return { status: db.seekerStatus, running: Boolean(db.outreachRunning) };
+}));
+r.post('/api/seekers/stop', admin, h(() => {
+  const out = require('./lib/outreach'), sk = require('./lib/seekers');
+  out.settings().seekerAutopilot = false;
+  const n = sk.unqueue();
+  db.outreachRunning = Object.values(db.leads).some((l) => out.isOutreach(l) && l.campaign?.state === 'queued');
+  db.seekerStatus = 'off';
+  save();
+  return { ok: true, unqueued: n };
 }));
 
 r.post('/api/settings', admin, h((req) => {

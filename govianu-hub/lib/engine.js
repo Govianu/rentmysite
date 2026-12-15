@@ -83,7 +83,7 @@ const isInterested = (lead) => Boolean(lead && lead.potential !== false && (['se
 const rmsSteps = (lead) => ({ ready: Boolean(lead.siteReadyAt), cta: Boolean(lead.ctaSignedAt), kyc: Boolean(lead.kycAt) });
 const rmsDone = (lead) => { const s = rmsSteps(lead); return s.ready && s.cta && s.kyc; };
 const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true
-  || (lead.brand === 'pmb' ? (lead.ctaSignedAt || ['self', 'investor'].includes(lead.funding) || (lead.segment && lead.agreedAt)) : rmsDone(lead))));
+  || (lead.brand === 'pmb' ? (lead.ctaSignedAt || lead.seekerFormAt || ['self', 'investor'].includes(lead.funding) || (lead.segment && lead.agreedAt)) : rmsDone(lead))));
 // Interested: send the readiness + investment message (once) shortly after
 const nurture = () => setTimeout(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 30_000);
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
@@ -107,7 +107,8 @@ async function markHot(lead, { quiet = false } = {}) {
   lead.hot = true;
   lead.hotAt = now();
   advance(lead, 'qualified');
-  const how = lead.brand !== 'pmb' && rmsDone(lead) ? 'site ready, signed the agreement (CTA) and sent the KYC' : lead.ctaSignedAt ? 'signed the agreement (CTA)' : lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
+  const how = lead.segment === 'seeker' ? (lead.seekerFormAt ? 'filled the Need a space form – shortlist spaces and share options' : 'is looking for a space – the assistant sent the Need a space form')
+    : lead.brand !== 'pmb' && rmsDone(lead) ? 'site ready, signed the agreement (CTA) and sent the KYC' : lead.ctaSignedAt ? 'signed the agreement (CTA)' : lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
     : lead.funding === 'self' ? 'is ready to invest' : lead.funding === 'investor' ? 'is looking for a partner / investor – prepare the investment & infrastructure plan' : 'is ready to go ahead';
   lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Potential lead: ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}` }];
   logActivity(null, 'note', lead, `🔴 Potential lead${lead.funding ? ` (${lead.funding === 'self' ? 'will invest' : 'investor-funded'})` : ''}`);
@@ -864,7 +865,7 @@ async function aiReply(phone) {
   // Agreed: ask them to sign. The CRM WhatsApp group is created only after the agreement is signed.
   if (out.agreed && !lead.agreedAt) {
     lead.agreedAt = now();
-    const what = '✍️ Agreed to go ahead – asked to sign the agreement (CTA). WhatsApp group only after they sign.';
+    const what = lead.segment === 'seeker' ? '🙋 Interested in a space – sent the Need a space form' : '✍️ Agreed to go ahead – asked to sign the agreement (CTA). WhatsApp group only after they sign.';
     lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: what }];
     logActivity(null, 'note', lead, what);
     nurture();

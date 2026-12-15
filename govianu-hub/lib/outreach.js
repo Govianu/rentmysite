@@ -62,7 +62,10 @@ function settings() {
   for (const [k, v] of Object.entries(def)) if (o[k] === undefined) o[k] = v;
   return o;
 }
-const isOutreach = (l) => Boolean(l && l.brand === 'pmb' && l.segment === 'institution');
+// institutions we approach as space PROVIDERS; space SEEKERS (lib/seekers.js) go out on the same PMB stream
+const isInstitution = (l) => Boolean(l && l.brand === 'pmb' && l.segment === 'institution');
+const seekers = () => require('./seekers');
+const isOutreach = (l) => isInstitution(l) || seekers().isSeeker(l);
 
 // "Vishal / Mukesh" -> "Vishal"; names that are not a person ("-", "Not listed") -> Sir/Madam
 const personName = (s) => {
@@ -70,6 +73,7 @@ const personName = (s) => {
   return !n || /not (listed|named|found)|^-+$|^n\/?a$|reviews/i.test(n) ? '' : n.slice(0, 40);
 };
 function firstMessage(lead) {
+  if (seekers().isSeeker(lead)) return seekers().firstMessage(lead);
   const t = templateOf(lead.kind);
   const one = (x) => String(x || '').replace(/\s+/g, ' ').trim(); // WhatsApp refuses line breaks inside a variable
   const vars = { name: one(personName(lead.contactName)) || 'Sir/Madam', centre: one(lead.name || 'your centre').slice(0, 70), area: one(lead.area || 'Bengaluru').slice(0, 40), hours: t.hours, uses: t.uses };
@@ -78,7 +82,7 @@ function firstMessage(lead) {
 
 const cache = { at: 0, list: [] };
 // the last known status (no network): the send loop checks it every second
-const approvedNow = (lead) => myop.DRY_RUN || cache.list.find((x) => x.name === templateOf(lead.kind).template)?.status === 'approved';
+const approvedNow = (lead) => (seekers().isSeeker(lead) ? seekers().approvedNow() : myop.DRY_RUN || cache.list.find((x) => x.name === templateOf(lead.kind).template)?.status === 'approved');
 async function templateStatus() {
   if (Date.now() - cache.at > 10 * 60_000) {
     cache.list = await myop.listTemplates('pmb').catch(() => cache.list);
@@ -168,7 +172,7 @@ function importList(input, fileName = '') {
 function stats() {
   const out = {};
   for (const l of Object.values(db.leads)) {
-    if (!isOutreach(l)) continue;
+    if (!isInstitution(l)) continue;
     const label = KIND[l.kind]?.label || 'Institutions';
     const c = (out[label] ||= { kind: l.kind, template: templateOf(l.kind).template, leads: 0, queued: 0, sent: 0, replied: 0, failed: 0, optedOut: 0, potential: 0, signed: 0 });
     c.leads++;
@@ -187,24 +191,34 @@ function stats() {
 // once a list's template is approved, queue its centres (lists uploaded later are picked up too)
 async function autopilotTick(skipReason) {
   const o = settings();
-  if (!o.autopilot) return;
-  if (db.outreachPausedReason) return void (db.outreachStatus = `paused: ${db.outreachPausedReason}`);
+  if (!o.autopilot && !o.seekerAutopilot) return;
+  if (db.outreachPausedReason) return void (db.outreachStatus = db.seekerStatus = `paused: ${db.outreachPausedReason}`);
   const status = await templateStatus();
-  const ok = (l) => myop.DRY_RUN || status[templateOf(l.kind).template] === 'approved';
+  const sk = await seekers().templateStatus().catch(() => ({}));
+  const ok = (l) => (seekers().isSeeker(l) ? seekers().approvedNow() : myop.DRY_RUN || status[templateOf(l.kind).template] === 'approved');
   let n = 0;
   const waiting = new Set();
+  // space seekers: queued on their own switch, once their first message is approved
+  const ns = seekers().queue(skipReason);
+  if (ns) console.log(`[seekers] queued ${ns} space seekers`);
+  const sq = Object.values(db.leads).filter((l) => seekers().isSeeker(l) && l.campaign?.state === 'queued').length;
+  db.seekerStatus = !o.seekerAutopilot ? 'off' : !seekers().approvedNow() ? `waiting for Meta to approve ${seekers().HELLO} (${sk[seekers().HELLO] || 'not created'})`
+    : sq ? `sending – ${sq} in the queue (shares the PMB number's ${o.dailyCap} a day, ${o.startHour}:00–${o.endHour}:00)` : 'everyone on the list has been messaged – new uploads are picked up automatically';
   for (const l of Object.values(db.leads)) {
-    if (!isOutreach(l) || (l.campaign?.state || 'none') !== 'none' || l.optedOut || skipReason(l)) continue;
+    if (!o.autopilot) break;
+    if (!isInstitution(l) || (l.campaign?.state || 'none') !== 'none' || l.optedOut || skipReason(l)) continue;
     if (!ok(l)) { waiting.add(templateOf(l.kind).template); continue; }
     l.campaign = { state: 'queued' };
     n++;
   }
   const inQueue = Object.values(db.leads).filter((l) => isOutreach(l) && l.campaign?.state === 'queued');
-  for (const l of inQueue) if (!ok(l)) waiting.add(templateOf(l.kind).template);
+  for (const l of inQueue) if (!ok(l) && isInstitution(l)) waiting.add(templateOf(l.kind).template);
   const queued = inQueue.filter(ok).length;
   db.outreachRunning = inQueue.length > 0;
-  db.outreachStatus = [queued ? `sending – ${queued} in the queue, up to ${o.dailyCap} a day (${o.startHour}:00–${o.endHour}:00)` : '',
-    waiting.size ? `waiting for Meta to approve: ${[...waiting].join(', ')}` : '', !queued && !waiting.size ? 'everyone on the lists has been messaged – new uploads are picked up automatically' : '']
+  const iq = inQueue.filter((l) => isInstitution(l) && ok(l)).length;
+  if (!o.autopilot) db.outreachStatus = 'off';
+  else db.outreachStatus = [iq ? `sending – ${iq} in the queue, up to ${o.dailyCap} a day (${o.startHour}:00–${o.endHour}:00)` : '',
+    waiting.size ? `waiting for Meta to approve: ${[...waiting].join(', ')}` : '', !iq && !waiting.size ? 'everyone on the lists has been messaged – new uploads are picked up automatically' : '']
     .filter(Boolean).join(' · ');
   if (n) console.log(`[outreach] queued ${n} PMB leads`);
   save();
@@ -212,4 +226,4 @@ async function autopilotTick(skipReason) {
 
 const OPT_OUT = /^\s*(stop|unsubscribe|not interested|no thanks|not now|remove me)[\s.!]*$/i;
 
-module.exports = { approvedNow, KINDS, KIND, kindOf, TEMPLATES, templateOf, settings, isOutreach, firstMessage, templateStatus, createTemplates, importList, stats, autopilotTick, OPT_OUT, personName };
+module.exports = { isInstitution, approvedNow, KINDS, KIND, kindOf, TEMPLATES, templateOf, settings, isOutreach, firstMessage, templateStatus, createTemplates, importList, stats, autopilotTick, OPT_OUT, personName };
