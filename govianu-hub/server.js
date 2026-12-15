@@ -145,8 +145,9 @@ r.get('/api/leads', h((req) => {
   const { q, stage, assigned, campaign } = req.query;
   let list = Object.values(db.leads).filter((l) => !brand || l.brand === brand);
   // PMB space seekers have their own tab (Space seekers): kept out of the potential / re-approaching lists unless searched for
+  // segment=seeker: only seekers; segment=all: both (Potential leads); otherwise space providers only
   if (req.query.segment === 'seeker') list = list.filter((l) => l.segment === 'seeker');
-  else if (!q) list = list.filter((l) => l.segment !== 'seeker');
+  else if (req.query.segment !== 'all' && !q) list = list.filter((l) => l.segment !== 'seeker');
   if (stage) list = list.filter((l) => l.stage === stage);
   if (campaign) list = list.filter((l) => (l.campaign?.state || 'none') === campaign);
   if (req.query.origin) list = list.filter((l) => metrics.origin(l) === req.query.origin);
@@ -197,6 +198,7 @@ r.get('/api/leads', h((req) => {
     offset,
     rows: page.map((l) => ({
       phone: l.phone, name: l.name, email: l.email, area: l.area, brand: l.brand, stage: l.stage, sheetStatus: l.sheetStatus,
+      segment: l.segment === 'seeker' ? 'seeker' : 'provider', kind: l.kind || '', seekerNeed: l.seekerNeed || '', seekerFormAt: l.seekerFormAt || null,
       assignedTo: l.assignedTo, assignedName: employee(l.assignedTo)?.name || '', campaign: l.campaign?.state || 'none',
       lastInboundAt: l.lastInboundAt, lastOutboundAt: l.lastOutboundAt, aiSummary: l.aiSummary || '', waiting: db.pending[l.phone]?.status === 'open',
       skip: l.campaign?.state === 'none' ? leadsLib.skipReason(l) : null,
