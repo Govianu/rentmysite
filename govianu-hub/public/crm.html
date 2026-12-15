@@ -1253,25 +1253,30 @@ function reachPots(el){
       '<div style="margin-top:.6rem"><b>Looked after by</b> <span class="meta">– they see every potential, can give any of them to anyone in Sales, and get WhatsApp alerts: each new potential to give to someone, who it was given to, anyone not called yet, and a summary every day at ' + esc(d.mail ? d.mail.at : "19:00") + "</span></div>" +
       '<div class="gdesk-list">' + (d.people || []).map(function(u){ return '<label><input type="checkbox" data-rplead="' + esc(u.id) + '"' + (d.leads.indexOf(u.id) >= 0 ? " checked" : "") + "> " + esc(u.name) + (u.phone ? "" : ' <span class="meta">(no WhatsApp number)</span>') + "</label>"; }).join("") +
       '<button class="btn sm" id="rpsave" type="button">Save</button></div></div>' : "";
-    var tools = d.canGive ? '<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.2rem 0 .7rem">' +
+    var tools = d.canGive ? '<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.8rem">' +
       (rows.length && team.length ? '<label for="rpall" style="margin:0">Give all ' + rows.length + ' to</label><select id="rpall" style="width:auto">' + opt("", "—", "") + team.map(function(u){ return opt(u.id, u.name, ""); }).join("") + "</select>" : "") +
-      '<button class="btn ghost sm" id="rpprev" type="button">See the daily summary</button><button class="btn ghost sm" id="rpmail" type="button">Send it on WhatsApp now</button>' +
-      (d.mail ? '<span class="meta">On WhatsApp to ' + (d.mail.to.length ? esc(d.mail.to.join(", ")) : "nobody yet") + " every day at " + esc(d.mail.at) + (d.mail.lastSent ? " · last sent " + when(d.mail.lastSent) : "") + "</span>" : "") + "</div>" : "";
+      '<button class="btn ghost sm" id="rpprev" type="button">See the daily summary</button><button class="btn ghost sm" id="rpmail" type="button">Send it now</button>' +
+      (d.mail ? '<span class="meta">Daily at ' + esc(d.mail.at) + " to " + (d.mail.to.length ? esc(d.mail.to.join(", ")) : "nobody yet") + "</span>" : "") + "</div>" : "";
+    var fold = settings || tools ? '<details class="rpfold"' + (S.rpFold ? " open" : "") + '><summary>Settings and daily summary' + (d.mail && d.mail.to.length ? ' <span class="meta">· alerts go to ' + esc(d.mail.to.join(", ")) + "</span>" : "") + "</summary>" + settings + tools + "</details>" : "";
+    if (!document.getElementById("rpcss")) { var cs = document.createElement("style"); cs.id = "rpcss"; cs.textContent = ".rpfold{margin:.2rem 0 1rem;border:1px solid var(--line,#e5e2da);border-radius:12px;padding:.55rem .8rem}.rpfold summary{cursor:pointer;font-weight:600;list-style:none}.rpfold summary::-webkit-details-marker{display:none}.rpfold summary::before{content:'▸ ';color:var(--muted,#667)}.rpfold[open] summary::before{content:'▾ '}.rpfold .gdesk{margin-top:.7rem}.rptab tbody tr{cursor:pointer}.rptab tbody tr:hover{background:rgba(15,110,100,.05)}.rptab td{vertical-align:middle}"; document.head.appendChild(cs); }
+    var calledCount = rows.length - notCalled;
     el.innerHTML = '<section class="card"><div class="sechead"><h2>' + H2 + '</h2><button class="linkbtn" id="rprf">Refresh</button></div>' +
-      '<p class="meta" style="margin:0 0 .4rem">' + (d.all ? "Earlier enquiries we messaged again who replied and look interested. They are not missed calls, so they are kept here, away from the 8088 list. The people who look after them get each new one on WhatsApp to give to someone; until a call is made, WhatsApp reminders go to that person and to them. " + (d.owner ? "New ones go to " + esc(nameOf(d.owner, team)) + "." : "New ones go to Sales in turn.") : "Earlier enquiries we messaged again, who replied and look interested – given to you. Read the chat, then call them.") + "</p>" +
-      settings + tools +
-      (rows.length ? '<p class="lead" style="margin:.3rem 0 .6rem">' + plural(rows.length, "potential") + (notCalled ? " · " + notCalled + " not called yet" : " · all called") + "</p>" : "") +
-      '<div class="tw"><table class="ptable"><thead><tr><th></th><th>Person</th><th>Became a potential</th><th>Status</th>' + (d.all ? "<th>Given to</th>" : "") + "</tr></thead><tbody>" +
+      '<p class="meta" style="margin:0 0 .7rem">' + (d.all ? "Earlier enquiries who replied to our WhatsApp and look interested. Tap a person to read the chat and give them to someone." : "Earlier enquiries who replied to our WhatsApp and look interested – given to you. Tap a person to read the chat, then call them.") + "</p>" +
+      fold +
+      (rows.length ? '<div style="display:flex;gap:.5rem;margin:0 0 .7rem;flex-wrap:wrap"><span class="pill">' + plural(rows.length, "potential") + '</span>' + (notCalled ? '<span class="pill bad">' + notCalled + " not called yet</span>" : "") + (calledCount ? '<span class="pill ok">' + calledCount + " called</span>" : "") + "</div>" : "") +
+      '<div class="tw"><table class="ptable rptab"><thead><tr><th>Person</th><th>Since</th><th>Status</th>' + (d.all ? "<th>With</th>" : "") + "<th></th></tr></thead><tbody>" +
       (rows.map(function(r){
-        var c = r.reachCalled, mine = d.canGive || r.salesId === S.me.me.id;
-        var st = c ? ["ok", c.manual ? "Marked as called" : "Called"] : ["bad", "Not called yet"];
-        return "<tr>" + '<td style="white-space:nowrap"><button class="btn sm" data-rpchat="' + esc(r.phone) + '">Chat</button> <a class="btn ghost sm" href="tel:+' + esc(r.phone) + '">Call</a></td>' +
-          '<td><button class="linkbtn" data-rpchat="' + esc(r.phone) + '" style="font-weight:700;text-align:left">' + esc(r.name || showPhone(r.phone)) + '</button><div class="meta">' + esc(showPhone(r.phone)) + (r.interest ? " · " + esc(r.interest) : "") + "</div>" + (r.summary ? '<div class="meta" style="max-width:34rem">' + esc(r.summary) + "</div>" : "") + "</td>" +
-          "<td>" + (r.assignedAt ? when(r.assignedAt) : "—") + (r.rating ? '<div class="meta">Interest ' + r.rating + "/5</div>" : "") + "</td>" +
-          '<td><span class="pill ' + st[0] + '">' + esc(st[1]) + "</span>" + (c ? '<div class="meta">' + (c.by ? esc(c.by) + " · " : "") + when(c.at) + "</div>" : (r.reminders ? '<div class="meta">' + plural(r.reminders, "reminder") + " sent</div>" : "") + (mine ? '<div><button class="linkbtn" data-rpcalled="' + esc(r.phone) + '">Called from another phone? Mark as called</button></div>' : "")) + "</td>" +
-          (d.all ? "<td>" + esc(r.salesName || "—") + '<div class="meta">' + esc(r.assignedBy || "") + "</div>" + (team.length ? '<select class="sm" data-rpgive="' + esc(r.phone) + '" aria-label="Give ' + esc(r.name || showPhone(r.phone)) + ' to" style="width:auto;font-size:.8rem;padding:.15rem .3rem;margin-top:.3rem"><option value="">Give to…</option>' + team.filter(function(u){ return u.id !== r.salesId; }).map(function(u){ return '<option value="' + esc(u.id) + '">' + esc(u.name) + "</option>"; }).join("") + "</select>" : "") + "</td>" : "") + "</tr>";
+        var c = r.reachCalled, st = c ? ["ok", "Called"] : ["bad", "Not called yet"];
+        var proj = String(r.interest || "").replace(/^(a|an)\s+/i, ""); if (proj.length > 34) proj = proj.slice(0, 32) + "…";
+        return '<tr data-rpchat="' + esc(r.phone) + '">' +
+          '<td><div style="font-weight:700">' + esc(r.name || showPhone(r.phone)) + '</div><div class="meta" style="margin:0;padding:0">' + esc(showPhone(r.phone)) + (proj ? " · " + esc(proj) : "") + "</div></td>" +
+          '<td class="meta" style="white-space:nowrap">' + (r.assignedAt ? when(r.assignedAt) : "—") + "</td>" +
+          '<td><span class="pill ' + st[0] + '">' + st[1] + "</span></td>" +
+          (d.all ? "<td>" + esc(r.salesName || "—") + "</td>" : "") +
+          '<td style="white-space:nowrap;text-align:right"><a class="btn ghost sm" href="tel:+' + esc(r.phone) + '" data-nochat>Call</a></td></tr>';
       }).join("") || '<tr><td colspan="' + (d.all ? 5 : 4) + '" class="empty">' + (d.all ? "No re-approach potentials yet." : "No re-approach potentials given to you yet.") + "</td></tr>") +
       "</tbody></table></div></section>";
+    var fd = el.querySelector(".rpfold"); if (fd) fd.ontoggle = function(){ S.rpFold = fd.open; };
     var again = function(){ reachPots(el); };
     document.getElementById("rprf").onclick = again;
     var sv = document.getElementById("rpsave"); if (sv) sv.onclick = function(){
@@ -1283,18 +1288,13 @@ function reachPots(el){
       if (!confirm("Give all " + rows.length + " re-approach potentials to " + who + "? They get one WhatsApp message about it.")) { ga.value = ""; return; }
       ga.disabled = true; api("/reachpots/giveall", {method: "POST", body: {uid: ga.value}}).then(function(r){ toast(plural(r.given, "potential") + " given to " + r.to); again(); }).catch(function(e){ ga.disabled = false; ga.value = ""; fail(e); });
     };
-    el.querySelectorAll("[data-rpgive]").forEach(function(s){ s.onchange = function(){
-      if (!s.value) return; var who = s.options[s.selectedIndex].text;
-      if (!confirm("Give this potential to " + who + "? They get a WhatsApp alert.")) { s.value = ""; return; }
-      s.disabled = true; api("/govcalls/" + encodeURIComponent(s.dataset.rpgive) + "/assign", {method: "POST", body: {uid: s.value}}).then(function(){ toast("Given to " + who); again(); }).catch(function(e){ s.disabled = false; s.value = ""; fail(e); });
-    }; });
     var pv = document.getElementById("rpprev"); if (pv) pv.onclick = function(){ api("/reachpots/mail").then(function(m){
       var dlg = document.getElementById("rpd"); if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "rpd"; dlg.className = "pd"; dlg.setAttribute("aria-label", "Daily summary"); document.body.appendChild(dlg); }
       dlg.innerHTML = '<div class="pd-head"><div><h2>Daily summary</h2><p class="meta" style="margin:.2rem 0 0">On WhatsApp to: ' + (m.to.length ? esc(m.to.join(", ")) : "nobody yet") + '</p></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div><pre style="white-space:pre-wrap;font:13px/1.5 inherit">' + esc(m.text) + "</pre>";
       dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); }; dlg.showModal();
     }).catch(fail); };
     var ml = document.getElementById("rpmail"); if (ml) ml.onclick = function(){ if (!confirm("Send the daily summary on WhatsApp now?")) return; ml.disabled = true; api("/reachpots/mail", {method: "POST"}).then(function(r){ toast("Sent on WhatsApp to " + r.to.join(", ")); again(); }).catch(function(e){ ml.disabled = false; fail(e); }); };
-    el.querySelectorAll("[data-rpcalled]").forEach(function(b){ b.onclick = function(){ b.disabled = true; api("/reachpots/" + encodeURIComponent(b.dataset.rpcalled) + "/called", {method: "POST", body: {on: true}}).then(function(){ toast("Marked as called – reminders stop"); again(); }).catch(function(e){ b.disabled = false; fail(e); }); }; });
+    el.querySelectorAll("[data-nochat]").forEach(function(a){ a.onclick = function(e){ e.stopPropagation(); }; });
     el.querySelectorAll("[data-rpchat]").forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); govChat(b.dataset.rpchat, d.canGive ? team : null, again); }; });
   }).catch(function(e){ el.innerHTML = '<section class="card"><h2>' + H2 + '</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
