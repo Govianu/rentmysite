@@ -94,13 +94,16 @@ function load() {
 }
 
 const db = load();
-let timer = null;
+let timer = null, firstAt = 0;
 function save() {
+  const t = Date.now();
+  if (!firstAt) firstAt = t;
   clearTimeout(timer);
-  timer = setTimeout(flush, 250);
+  timer = setTimeout(flush, t - firstAt > 5000 ? 0 : 1000);
 }
 function flush() {
   clearTimeout(timer);
+  firstAt = 0;
   // keep the file bounded
   if (db.messages.length > 60000) db.messages.splice(0, db.messages.length - 60000);
   if (db.activity.length > 60000) db.activity.splice(0, db.activity.length - 60000);

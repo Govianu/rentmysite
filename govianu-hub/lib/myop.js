@@ -71,6 +71,7 @@ async function waRequest(method, pathname, body, brand) {
       'X-MYOP-COMPANY-ID': acct.company,
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20_000),
   });
   const text = await res.text();
   let json;
@@ -142,8 +143,19 @@ function sendMedia(phone, kind, link, caption, brand) {
   return send(phone, { type: kind, context: { link, filename, caption, mime_type: mime } }, brand);
 }
 
-// brand 'pmb' lists the PMB account's templates when PMB is in its own MyOperator account
-async function listTemplates(brand) {
+// brand 'pmb' lists the PMB account's templates when PMB is in its own MyOperator account.
+// Kept 5 minutes per account and shared by every screen; creating a template refreshes it.
+const tplLists = new Map();
+function listTemplates(brand, { fresh = false } = {}) {
+  const key = String(account(brand).company || brand || '');
+  const c = tplLists.get(key);
+  if (!fresh && c && (c.pending || Date.now() - c.at < 5 * 60_000)) return c.pending || Promise.resolve(c.list);
+  const pending = fetchTemplates(brand).then((list) => { tplLists.set(key, { at: Date.now(), list }); return list; },
+    (e) => { if (c?.list) { tplLists.set(key, { at: Date.now() - 4 * 60_000, list: c.list }); return c.list; } tplLists.delete(key); throw e; });
+  tplLists.set(key, { ...(c || {}), pending });
+  return pending;
+}
+async function fetchTemplates(brand) {
   const out = [];
   for (let offset = 0; offset < 500; offset += 20) {
     const r = await waRequest('GET', `/chat/templates?limit=20&offset=${offset}`, undefined, brand);
@@ -258,6 +270,7 @@ async function wabaId() {
 }
 
 async function createTemplate(t, brand) {
+  tplLists.clear();
   if (DRY_RUN) {
     console.log('[MYOP DRY RUN] create template', t.name);
     return { data: { id: 'dry' } };
