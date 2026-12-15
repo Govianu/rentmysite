@@ -51,16 +51,48 @@ const KINDS = [
 const KIND = Object.fromEntries(KINDS.map((k) => [k.key, k]));
 const kindOf = (text) => KINDS.find((k) => k.test(String(text || ''))) || null;
 
-// one informal first message for every kind: no pitch, just a question about what they do ({{question}}, per kind),
-// to start a conversation (no line breaks inside a variable)
-const HELLO = 'pmb_seeker_hello_v2';
-const HELLO_TEXT = 'Hi {{centre}} team 👋\n\nThis is PartnerMyBusiness.ai from Bengaluru. We work with a lot of teams around {{area}} and would love to know you better.\n\nQuick question: {{question}}\n\n(Reply STOP if you\'d rather not hear from us.)';
+// The first message reads like a person texting: one short, casual line about a space they could use, written for
+// what they do (and their sub-category: wedding planners get a different line from corporate-event planners), ending
+// in a question. {{line}} carries it (no line breaks inside a variable).
+const HELLO = 'pmb_seeker_hello_v3';
+const HELLO_TEXT = 'Hi {{centre}}, {{line}}\n\nThis is PartnerMyBusiness, Bengaluru. Reply STOP if you\'d rather not get these.';
+const LINES = {
+  events: [
+    [/wedding|mandap|bridal|sangeet|marriage/i, 'got a couple of banquet halls and lawns available around {area} for upcoming weddings and sangeets, bookable by the hour. Want me to send a few?'],
+    [/birthday|kid|party|baby/i, 'have a few party halls and clubhouses available around {area} for your next birthday or party booking, by the hour. Interested?'],
+    [/corporate|mice|conference|launch|exhibit|flea|pop.?up/i, 'got some halls and rooftops available around {area} for your next corporate event or launch, by the hour, not the full day. Want to take a look?'],
+    [/./, 'I have a few venues available around {area} for your next event, banquet halls, rooftops, lawns, all by the hour. Interested?'],
+  ],
+  corporate: [
+    [/offsite|outing|team.?building|resort|retreat/i, 'planning a team offsite soon? Got resorts and farmhouses near Bengaluru open on weekdays, just for the hours you need. Interested?'],
+    [/wellness|yoga|meditat|fitness/i, 'have halls and terraces open in the mornings around {area}, good for corporate wellness sessions, by the hour. Interested?'],
+    [/train|workshop|soft skill|l&d|learning/i, 'got training rooms and halls open around {area} at set hours, so for your next session you book just the slot, not the whole day. Interested?'],
+    [/./, 'instead of renting a whole place, we have training rooms and halls around {area} that sit empty at set hours, you just book the slot you need. Worth a look?'],
+  ],
+  yoga: [[/./, 'got a couple of halls and clubhouses available around {area} in the mornings and evenings, right for batches. Looking for a space by any chance?']],
+  dance: [[/./, 'have a studio with mirrors available around {area} in the mornings and afternoons, by the hour. Need one for classes or rehearsals?']],
+  martial: [[/./, 'got school halls and clubhouses available around {area} in the evenings and on weekends. Need a space for your batches?']],
+  music: [[/./, 'have a few quiet rooms available around {area} after school hours, by the hour. Need one for your classes?']],
+  kids: [[/./, 'got school classrooms available around {area} after 3:30 and on weekends, good for classes and holiday camps. Interested?']],
+  tuition: [[/./, 'have classrooms available around {area} in the evenings and on weekends, just for your batch hours. Need one?']],
+  workshops: [[/./, 'got a couple of studios and cafes available around {area} on weekdays, by the hour, for workshops or shoots. Interested?']],
+  sports: [[/./, 'have courts and grounds with open slots around {area}, mornings and evenings, by the hour. Need one for coaching?']],
+  brokers: [[/./, 'we have halls, studios and offices available across Bengaluru by the hour, day or month. Any clients looking right now?']],
+};
+// the line for this lead: their kind, then the first sub-category match (category and sheet remarks)
+function lineFor(lead) {
+  const list = LINES[lead.kind] || LINES.events;
+  const about = `${lead.category || ''} ${lead.name || ''} ${lead.remarks || ''}`;
+  const area = one(lead.area || '').slice(0, 40);
+  const line = (list.find(([re]) => re.test(about)) || list[list.length - 1])[1];
+  return area ? line.replace('{area}', area) : line.replace(' around {area}', ' near you').replace('{area}', 'Bengaluru');
+}
 // for someone who filled the Need a space form without talking to us first
 const THANKS = 'pmb_seeker_thanks_v2';
 const THANKS_TEXT = 'Hi {{name}}, thank you for telling us about the space you need on PartnerMyBusiness.ai. Your dashboard is ready.\n\nOne last step: sign your CTA in the dashboard (My CTA, takes two minutes). As soon as you sign, we share pictures of the spaces that fit you, right here.\n\nAny must-haves we should know, like parking, AC, sound or a mirror wall, or a start date?';
 const TEMPLATES = [
   { name: HELLO, language: 'en', category: 'marketing', type: 'template',
-    components: [{ type: 'BODY', format: 'TEXT', text: HELLO_TEXT, example: { centre: 'Troyce Events', area: 'Jayanagar', question: KIND.events.ask } }] },
+    components: [{ type: 'BODY', format: 'TEXT', text: HELLO_TEXT, example: { centre: 'Troyce Events', line: LINES.events[3][1].replace('{area}', 'Jayanagar') } }] },
   { name: THANKS, language: 'en', category: 'utility', type: 'template',
     components: [{ type: 'BODY', format: 'TEXT', text: THANKS_TEXT, example: { name: 'Kavya' } }] },
 ];
@@ -70,8 +102,7 @@ const one = (x) => String(x || '').replace(/\s+/g, ' ').trim();
 // "Troyce Events - Corporate Events & Mice Planners" -> "Troyce Events"
 const shortName = (s) => one(String(s || '').split(/\s[-|–]\s|\|/)[0]).slice(0, 50) || 'there';
 function firstMessage(lead) {
-  const k = KIND[lead.kind] || KIND.events;
-  const vars = { centre: shortName(lead.name), area: one(lead.area || 'Bengaluru').slice(0, 40), question: k.ask };
+  const vars = { centre: shortName(lead.name), line: lineFor(lead) };
   return { template: HELLO, body: vars, text: HELLO_TEXT.replace(/\{\{(\w+)\}\}/g, (m, x) => vars[x] ?? m) };
 }
 // the form link for this person: their number, what they need and the area filled in already
@@ -235,5 +266,5 @@ async function sendThanks(lead) {
   return 'sent';
 }
 
-module.exports = { KINDS, KIND, kindOf, TEMPLATES, HELLO, THANKS, FORM_URL, isSeeker, firstMessage, formLink, approvedNow, templateStatus, createTemplates,
+module.exports = { lineFor, KINDS, KIND, kindOf, TEMPLATES, HELLO, THANKS, FORM_URL, isSeeker, firstMessage, formLink, approvedNow, templateStatus, createTemplates,
   importRows, importList, importSheet, stage, STAGES, stats, list, queue, unqueue, formFilled, sendThanks };
