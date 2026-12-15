@@ -42,6 +42,7 @@ const DEPARTMENTS = [
   { key: 'architecture', name: 'Architecture', tab: 'ARCHITECTS', more: ['EXECUTION.2027'], tables: ['ENGINEERS'], drive: [F('2027 Govianu.Architect', '1CzKnjxcR3Lp-jVhKkIiPMokbntW-_PAq'), F('2027 projects', '1PGU5I6nw6qirOLkYYdpvWKxc-5_hy8YG'), F('Onboarded', '1bGwPFshDaJCb_ooKKldiymt2YoQxeXSC'), F('2027 Architect', '1svb3CdH42-9IYwn4HOX_tAhSK8jqd7MI')] },
   // no tab in the department sheet yet: tasks, DPRs, POAs and attendance only
   { key: 'webdev', name: 'Web Development', drive: [] },
+  { key: 'siteeng', name: 'Site Engineer', drive: [] },
   { key: 'accounts', name: 'Accounts', tab: 'FUNDS.2027', tables: ['funds(acc)', 'ACCOUNTS'], drive: [F('2027 govianu.accounts', '1T1x4XTxb0WI669V409kePmBkegEAXGKD')] },
 ];
 // Friendly names for the tabs. A tab whose name contains "credential" or "password" is never read.

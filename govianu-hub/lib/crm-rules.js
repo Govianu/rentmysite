@@ -21,10 +21,11 @@ const HUB_URL = process.env.CRM_URL || 'https://hub.govianu.com/crm';
 // A team's own week off and day-wise hours, from a date. Sales: Tuesday is the week off and Sunday is a working day,
 // 10 AM – 6 PM (same 15-minute login buffer). Someone's own week off set on Employees → Edit still wins.
 // all: the hours on every working day (a team without weekOff keeps the office's week off).
-// Architecture (architects and site engineers): 8:30 AM – 6 PM. HR: 8:30 AM – 5:30 PM.
+// Architecture and Site Engineer: 8:30 AM – 6 PM. HR: 8:30 AM – 5:30 PM.
 const TEAM_RULES = {
   sales: { from: '2026-12-07', name: 'Sales', weekOff: [2], hours: { 0: { start: '10:00', out: '18:00' } } },
   architecture: { from: '2026-12-10', name: 'Architecture', all: { start: '08:30', out: '18:00' } },
+  siteeng: { from: '2026-12-15', name: 'Site Engineer', all: { start: '08:30', out: '18:00' } },
   hrop: { from: '2026-12-10', name: 'HR', all: { start: '08:30', out: '17:30' } },
 };
 const BUFFER = IN - START, NOLOGIN_GAP = NOLOGIN_AT - START;
