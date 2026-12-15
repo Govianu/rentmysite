@@ -158,6 +158,17 @@ async function handleSiteEvent(ev) {
     save();
     return { ok: true, phone };
   }
+  // PMB space seeker pressed "Book this" on a space our team shared in their dashboard
+  if (ev.type === 'booking') {
+    const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
+    if (!lead.brand) lead.brand = brand;
+    const what = `🗓️ Wants to book "${String(ev.title || 'a space').slice(0, 120)}"${ev.when ? ` (${String(ev.when).slice(0, 120)})` : ''} from their dashboard – confirm with the owner`;
+    lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
+    logActivity(null, 'note', lead, what);
+    await require('./engine').alertLeadTeam(lead, `🗓️ BOOKING REQUEST: ${lead.name || '+' + phone} (${lead.brand}) wants to book "${ev.title || 'a space'}"${ev.when ? ` – ${ev.when}` : ''}. Confirm with the owner, then mark it Booked on the website team dashboard.`).catch(() => {});
+    save();
+    return { ok: true, phone };
+  }
   throw new Error('unknown event type');
 }
 
