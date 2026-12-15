@@ -129,6 +129,14 @@ async function handleSiteEvent(ev) {
     lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
     logActivity(null, 'note', lead, what);
     const engine = require('./engine');
+    // PMB space seeker: potential now – the team shares pictures of spaces that fit
+    if (lead.brand === 'pmb' && (ev.role === 'seeker' || lead.segment === 'seeker')) {
+      if (!lead.segment) lead.segment = 'seeker';
+      if (ev.need && !lead.seekerNeed) lead.seekerNeed = String(ev.need).slice(0, 600);
+      await engine.markHot(lead);
+      save();
+      return { ok: true, phone };
+    }
     // RentMySite: signing starts the CRM WhatsApp group; potential once the site is ready and the KYC is sent as well
     if (lead.brand !== 'pmb') { await engine.requestGroup(lead, 'website'); await engine.markHot(lead); save(); return { ok: true, phone }; }
     await engine.markHot(lead, { quiet: true });

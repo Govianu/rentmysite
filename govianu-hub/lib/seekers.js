@@ -1,9 +1,10 @@
 // PartnerMyBusiness: approaching SPACE SEEKERS on WhatsApp, from the PMB number – event managers, yoga and fitness
 // trainers, dance, martial arts, music, kids' classes, tuition, workshops, corporate offsites and trainings, sports
-// coaches (the "All Space Seekers" sheet). The first message is informal ("are you looking for a space for …? we
-// have many options"); when they reply, the assistant takes over, turns formal, learns what they need and – once
-// they are interested – sends them to the "Need a space" form on partnermybusiness.ai (their free dashboard).
-// They become potential when they agree, or fill the form. Sending shares the PMB stream with the institution
+// coaches (the "All Space Seekers" sheet). The first message is informal and only asks about what they do ("what
+// kind of events do you plan?") – no pitch. When they reply, the assistant builds up the conversation, learns what
+// they need and – once they are interested – asks them to sign up (the "Need a space" form makes their free
+// dashboard) and sign the CTA there. They become potential when they sign the CTA; then the team shares pictures
+// of the spaces. Sending shares the PMB stream with the institution
 // outreach (lib/outreach.js: same number, same daily limit and hours), on its own on/off switch.
 const { parse } = require('csv-parse/sync');
 const { db, save, normPhone, now, logActivity } = require('./store');
@@ -14,40 +15,52 @@ const FORM_URL = 'https://partnermybusiness.ai/need-space';
 // form's "What do you need the space for?" (formNeed)
 const KINDS = [
   { key: 'events', label: 'Event managers & planners', test: (s) => /event|wedding|party|exhibition|flea|pop.?up|decorat|entertain/i.test(s),
-    need: 'venues for your client events', options: 'banquet halls, lawns, apartment clubhouses, rooftops and terraces, resorts and farmhouses', formNeed: 'event' },
+    need: 'venues for your client events', options: 'banquet halls, lawns, apartment clubhouses, rooftops and terraces, resorts and farmhouses', formNeed: 'event',
+    ask: "what kind of events do you mostly plan – weddings, birthdays, corporate events or something else? And roughly how many guests on a typical one?" },
   { key: 'corporate', label: 'Corporate offsites, trainings & wellness', test: (s) => /corporate|team.?building|offsite|soft.?skill/i.test(s),
-    need: 'spaces for corporate trainings, offsites or team events', options: 'training rooms and conference halls by the day, resorts and farmhouses for offsites, turfs, terraces and halls', formNeed: 'corporate' },
+    need: 'spaces for corporate trainings, offsites or team events', options: 'training rooms and conference halls by the day, resorts and farmhouses for offsites, turfs, terraces and halls', formNeed: 'corporate',
+    ask: "what kind of team events or trainings do you usually run – offsites, workshops, team outings? And for how many people?" },
   { key: 'yoga', label: 'Yoga & fitness', test: (s) => /yoga|fitness|gym|wellness|life coach|pilates/i.test(s),
-    need: 'a space for your yoga or fitness batches', options: 'apartment clubhouses, halls, terraces and studios that are free in the mornings and evenings', formNeed: 'yoga' },
+    need: 'a space for your yoga or fitness batches', options: 'apartment clubhouses, halls, terraces and studios that are free in the mornings and evenings', formNeed: 'yoga',
+    ask: "what kind of batches do you run – yoga, Zumba, fitness? And are they mostly mornings or evenings?" },
   { key: 'dance', label: 'Dance, Zumba & choreography', test: (s) => /dance|zumba|choreograph/i.test(s),
-    need: 'a studio or hall for your dance classes or rehearsals', options: 'studios with mirror walls, halls and clubhouses by the hour, for classes, rehearsals and sangeet practice', formNeed: 'dance' },
+    need: 'a studio or hall for your dance classes or rehearsals', options: 'studios with mirror walls, halls and clubhouses by the hour, for classes, rehearsals and sangeet practice', formNeed: 'dance',
+    ask: "which dance styles do you teach, and are your classes mostly weekday evenings or weekends?" },
   { key: 'martial', label: 'Martial arts & self-defence', test: (s) => /martial|karate|taekwondo|kung fu|self.?defen|mma|judo|kalari|silambam/i.test(s),
-    need: 'a hall or ground for your martial arts batches', options: 'halls, school grounds and apartment clubhouses for evening and weekend batches', formNeed: 'martial' },
+    need: 'a hall or ground for your martial arts batches', options: 'halls, school grounds and apartment clubhouses for evening and weekend batches', formNeed: 'martial',
+    ask: "what do you teach, and how big are your batches usually?" },
   { key: 'music', label: 'Music teachers & academies', test: (s) => /music|guitar|keyboard|vocal|carnatic|hindustani|piano|drum/i.test(s),
-    need: 'a quiet room for your music classes', options: 'quiet classrooms and studios by the hour, and small halls for recitals and exam batches', formNeed: 'music' },
+    need: 'a quiet room for your music classes', options: 'quiet classrooms and studios by the hour, and small halls for recitals and exam batches', formNeed: 'music',
+    ask: "what do you teach – vocals or instruments – and are your classes one-on-one or in small groups?" },
   { key: 'kids', label: 'Kids\' classes, camps & activities', test: (s) => /kid|camp|abacus|chess|robotic|coding|skill class|phonics|art for/i.test(s),
-    need: 'space for your kids\' classes or holiday camps', options: 'school classrooms after 3:30, apartment clubhouses and halls for weekend classes and holiday camps', formNeed: 'kids' },
+    need: 'space for your kids\' classes or holiday camps', options: 'school classrooms after 3:30, apartment clubhouses and halls for weekend classes and holiday camps', formNeed: 'kids',
+    ask: "what kind of classes or camps do you run for kids, and for which age group?" },
   { key: 'tuition', label: 'Tuition, coaching & spoken English', test: (s) => /tuition|coaching|language|spoken|english|ielts|communication|public speaking|toastmaster/i.test(s),
-    need: 'classrooms for your batches', options: 'classrooms and seminar rooms for evening batches, weekend crash courses and workshops', formNeed: 'tuition' },
+    need: 'classrooms for your batches', options: 'classrooms and seminar rooms for evening batches, weekend crash courses and workshops', formNeed: 'tuition',
+    ask: "which subjects or courses do you teach, and how big are your batches?" },
   { key: 'workshops', label: 'Workshops, art, shoots & food', test: (s) => /art|craft|potter|theatre|workshop|photograph|videograph|baker|kitchen/i.test(s),
-    need: 'a space for your workshops or shoots', options: 'studios, cafes, halls and kitchens for weekend workshops, shows and shoots', formNeed: 'workshop' },
+    need: 'a space for your workshops or shoots', options: 'studios, cafes, halls and kitchens for weekend workshops, shows and shoots', formNeed: 'workshop',
+    ask: "what kind of workshops or shoots do you usually run, and how often?" },
   { key: 'sports', label: 'Sports coaches', test: (s) => /sport|badminton|swim|skat|cricket|football|tennis|pickleball/i.test(s),
-    need: 'courts, grounds or pools for your coaching', options: 'courts, turfs, school grounds, pools and open spaces by the hour', formNeed: 'sports' },
+    need: 'courts, grounds or pools for your coaching', options: 'courts, turfs, school grounds, pools and open spaces by the hour', formNeed: 'sports',
+    ask: "which sport do you coach, and how many players in a batch?" },
   { key: 'brokers', label: 'Commercial space brokers (referral partners)', test: (s) => /broker|realtor|real estate|property consult/i.test(s),
-    need: 'spaces for your clients (offices, shops, event venues)', options: 'halls, studios, classrooms, event venues and shared spaces from our partner businesses', formNeed: '' },
+    need: 'spaces for your clients (offices, shops, event venues)', options: 'halls, studios, classrooms, event venues and shared spaces from our partner businesses', formNeed: '',
+    ask: "what kind of spaces do your clients usually ask you for – event venues, classrooms, offices or shops?" },
 ];
 const KIND = Object.fromEntries(KINDS.map((k) => [k.key, k]));
 const kindOf = (text) => KINDS.find((k) => k.test(String(text || ''))) || null;
 
-// one informal first message for every kind; only {{need}} and {{options}} change (no line breaks inside a variable)
-const HELLO = 'pmb_seeker_hello_v1';
-const HELLO_TEXT = 'Hi {{centre}} team 👋\n\nThis is PartnerMyBusiness.ai from Bengaluru. Quick one: are you looking for {{need}} around {{area}}?\n\nWe have quite a few options – {{options}} – by the hour, the day or for regular batches.\n\nShall I share a few that suit you? Reply YES, or STOP if you don\'t need this.';
+// one informal first message for every kind: no pitch, just a question about what they do ({{question}}, per kind),
+// to start a conversation (no line breaks inside a variable)
+const HELLO = 'pmb_seeker_hello_v2';
+const HELLO_TEXT = 'Hi {{centre}} team 👋\n\nThis is PartnerMyBusiness.ai from Bengaluru. We work with a lot of teams around {{area}} and would love to know you better.\n\nQuick question: {{question}}\n\n(Reply STOP if you\'d rather not hear from us.)';
 // for someone who filled the Need a space form without talking to us first
-const THANKS = 'pmb_seeker_thanks_v1';
-const THANKS_TEXT = 'Hi {{name}}, thank you for telling us about the space you need on PartnerMyBusiness.ai. Our team is now shortlisting spaces that fit your timings, size and budget, and will share the options here, usually within two working days.\n\nAny must-haves we should know, like parking, AC, sound or a mirror wall, or a start date?';
+const THANKS = 'pmb_seeker_thanks_v2';
+const THANKS_TEXT = 'Hi {{name}}, thank you for telling us about the space you need on PartnerMyBusiness.ai. Your dashboard is ready.\n\nOne last step: sign your CTA in the dashboard (My CTA, takes two minutes). As soon as you sign, we share pictures of the spaces that fit you, right here.\n\nAny must-haves we should know, like parking, AC, sound or a mirror wall, or a start date?';
 const TEMPLATES = [
   { name: HELLO, language: 'en', category: 'marketing', type: 'template',
-    components: [{ type: 'BODY', format: 'TEXT', text: HELLO_TEXT, example: { centre: 'Troyce Events', need: KIND.events.need, area: 'Jayanagar', options: KIND.events.options } }] },
+    components: [{ type: 'BODY', format: 'TEXT', text: HELLO_TEXT, example: { centre: 'Troyce Events', area: 'Jayanagar', question: KIND.events.ask } }] },
   { name: THANKS, language: 'en', category: 'utility', type: 'template',
     components: [{ type: 'BODY', format: 'TEXT', text: THANKS_TEXT, example: { name: 'Kavya' } }] },
 ];
@@ -58,7 +71,7 @@ const one = (x) => String(x || '').replace(/\s+/g, ' ').trim();
 const shortName = (s) => one(String(s || '').split(/\s[-|–]\s|\|/)[0]).slice(0, 50) || 'there';
 function firstMessage(lead) {
   const k = KIND[lead.kind] || KIND.events;
-  const vars = { centre: shortName(lead.name), need: k.need, area: one(lead.area || 'Bengaluru').slice(0, 40), options: k.options };
+  const vars = { centre: shortName(lead.name), area: one(lead.area || 'Bengaluru').slice(0, 40), question: k.ask };
   return { template: HELLO, body: vars, text: HELLO_TEXT.replace(/\{\{(\w+)\}\}/g, (m, x) => vars[x] ?? m) };
 }
 // the form link for this person: their number, what they need and the area filled in already
@@ -146,20 +159,21 @@ async function importSheet(link, tab = 'All Space Seekers') {
 // where each seeker stands
 function stage(l) {
   if (l.optedOut || l.aiFlag === 'not_interested' || l.stage === 'lost') return 'stopped';
-  if (l.seekerFormAt || l.agreedAt || l.potential === true) return 'potential';
+  if (l.ctaSignedAt || l.potential === true) return 'potential';
+  if (l.seekerFormAt || l.agreedAt) return 'interested';
   if (l.lastInboundAt || l.campaign?.state === 'replied') return 'replied';
   if (['queued', 'sent'].includes(l.campaign?.state)) return 'approaching';
   if (l.campaign?.state === 'failed') return 'failed';
   return 'new';
 }
-const STAGES = { new: 'Not messaged yet', approaching: 'Approaching (messaged, no reply yet)', replied: 'Replied – talking', potential: '🔴 Potential (interested / form filled)', stopped: 'Not interested / stopped', failed: 'Failed to send' };
+const STAGES = { new: 'Not messaged yet', approaching: 'Approaching (messaged, no reply yet)', replied: 'Replied – talking', interested: '🙋 Interested – sign-up / CTA pending', potential: '🔴 Potential – CTA signed: share pictures', stopped: 'Not interested / stopped', failed: 'Failed to send' };
 
 function stats() {
   const out = {};
   for (const l of Object.values(db.leads)) {
     if (!isSeeker(l)) continue;
     const label = KIND[l.kind]?.label || 'Other';
-    const c = (out[label] ||= { kind: l.kind, leads: 0, new: 0, approaching: 0, replied: 0, potential: 0, form: 0, stopped: 0, failed: 0 });
+    const c = (out[label] ||= { kind: l.kind, leads: 0, new: 0, approaching: 0, replied: 0, interested: 0, potential: 0, form: 0, stopped: 0, failed: 0 });
     c.leads++; c[stage(l)]++;
     if (l.seekerFormAt) c.form++;
   }
@@ -170,7 +184,7 @@ function list({ view = 'approaching', kind = '' } = {}) {
     .sort((a, b) => (b.lastInboundAt || b.campaign?.sentAt || 0) - (a.lastInboundAt || a.campaign?.sentAt || 0) || String(a.name).localeCompare(String(b.name)))
     .slice(0, 500)
     .map((l) => ({ phone: l.phone, name: l.name, kind: KIND[l.kind]?.label || '', area: l.area || '', stage: stage(l), sentAt: l.campaign?.sentAt || null, repliedAt: l.lastInboundAt || null,
-      agreed: Boolean(l.agreedAt), formAt: l.seekerFormAt || null, need: l.seekerNeed || '', summary: l.aiSummary || '', assigned: l.assignedTo || null, error: l.campaign?.error || '' }));
+      agreed: Boolean(l.agreedAt), formAt: l.seekerFormAt || null, ctaAt: l.ctaSignedAt || null, need: l.seekerNeed || '', summary: l.aiSummary || '', assigned: l.assignedTo || null, error: l.campaign?.error || '' }));
 }
 
 const settings = () => require('./outreach').settings();
@@ -192,17 +206,17 @@ function unqueue() {
   return n;
 }
 
-// They filled the Need a space form on partnermybusiness.ai (lib/site.js): potential, and the team is told
+// They filled the Need a space form on partnermybusiness.ai (lib/site.js): signed up – next they sign the CTA in
+// their dashboard (that makes them potential)
 async function formFilled(lead, ev) {
   if (!lead.segment) lead.segment = 'seeker';
   if (lead.segment === 'seeker' && !lead.kind) lead.kind = (kindOf(ev.details) || KIND.events).key;
   lead.seekerFormAt = now();
   lead.seekerNeed = String(ev.details || '').slice(0, 600);
-  const what = `📝 Filled the "Need a space" form on the website${lead.seekerNeed ? ': ' + lead.seekerNeed : ''} – shortlist spaces and share options`;
+  const what = `📝 Signed up with the "Need a space" form${lead.seekerNeed ? ': ' + lead.seekerNeed : ''} – next: they sign the CTA in their dashboard`;
   lead.notes = [...(lead.notes || []), { at: now(), by: 'website', text: what }];
   logActivity(null, 'note', lead, what);
   if (['none', 'queued', undefined].includes(lead.campaign?.state)) lead.campaign = { state: 'skipped', reason: 'filled the need-space form' };
-  await require('./engine').markHot(lead);
   save();
 }
 // a thank-you WhatsApp for someone new who filled the form (inside the 24-hour window as text, else the template)
