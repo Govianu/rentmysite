@@ -10,7 +10,7 @@ const { parse } = require('csv-parse/sync');
 const { db, save, normPhone, now, logActivity } = require('./store');
 const myop = require('./myop');
 
-const FORM_URL = 'https://partnermybusiness.ai/need-space';
+const FORM_URL = 'https://partnermybusiness.ai/find';   // the sign-up pop-up opens with #request (old /need-space links redirect here)
 // what each kind is looking for ({{need}}), the options we can offer ({{options}}), and the word that pre-picks the
 // form's "What do you need the space for?" (formNeed)
 const KINDS = [
@@ -81,7 +81,7 @@ function formLink(lead) {
   const k = KIND[lead?.kind];
   if (k?.formNeed) q.set('need', k.formNeed);
   if (lead?.area) q.set('area', one(lead.area).slice(0, 40));
-  return `${FORM_URL}${q.toString() ? '?' + q : ''}`;
+  return `${FORM_URL}${q.toString() ? '?' + q : ''}#request`;
 }
 
 const cache = { at: 0, list: [] };
