@@ -300,6 +300,9 @@ async function handleWhatsApp(ev) {
       if (pin) { lead.mapPin = pin[0]; lead.mapPinAt = at; }
       lead.waWindowUntil = Date.parse(conv.expire_at) || at + 24 * 60 * MIN;
       if (lineBrand === gov.BRAND) lead.govWindowUntil = lead.waWindowUntil;
+      // a colleague wrote to the Govianu number: lead cards waiting for them now go line by line (for their WhatsApp group)
+      const cardsWaiting = Boolean(staffChat && lineBrand === gov.BRAND && (db.settings.groupCards || {})[phone]?.length);
+      if (cardsWaiting) require('./crm').flushGroupCards(phone).catch((e) => console.error('[group card]', e.message));
       lead.myopConversationId = conv.id || lead.myopConversationId;
       advance(lead, 'replied');
       if (lead.campaign?.state === 'sent') lead.campaign.state = 'replied';
@@ -314,6 +317,7 @@ async function handleWhatsApp(ev) {
         const head = emp && !isShared(emp) ? '💬' : '💬 NEW – first to reply gets this lead:';
         for (const e of who) await alertEmployee(e, `${head} ${lead.name || fmtPhone(phone)} messaged on WhatsApp (${lead.brand}): "${text.slice(0, 120)}"`, phone);
       }
+      if (cardsWaiting) { resolvePending(phone, null, 'lead cards sent'); return save(); } // they replied to get the cards: no assistant reply
       scheduleAi(phone);
       return;
     }

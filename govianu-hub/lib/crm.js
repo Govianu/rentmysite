@@ -1468,6 +1468,7 @@ router.post('/api/govcalls/:phone/assign', h(async (req) => {
   const to = String(req.body.uid || '');
   if (!govOf().salesById(to)) throw err(400, 'Choose someone in the Sales team');
   await govOf().assign(lead, { to, by: req.u.name, why: 'given by ' + req.u.name });
+  if (govOf().isReachPot(lead)) await sendGroupCard(req.u, [lead]).catch((e) => console.error('[group card]', e.message));
   return govRow(lead);
 }));
 // ── Potentials from re-approaches: their own list (not the missed calls). Sales sees the ones given to them; HR / admin and
@@ -1505,6 +1506,40 @@ async function reachAssignedNotify(list, by = '') {
   const who = list[0].salesName || 'Sales', skip = [list[0].salesId, by].filter(Boolean); // not the person it was given to, nor whoever gave it
   if (list.length === 1) return reachTell(`📋 Re-approach lead given to ${who}${by ? ' by ' + by : ''}. You will be told if they do not call.\n\n${reachCard(list[0])}`, list[0].phone, skip);
   return reachTell(`📋 ${list.length} re-approach leads given to ${who}${by ? ' by ' + by : ''}: ${list.slice(0, 15).map((l) => l.name || phoneText(l.phone)).join(', ')}${list.length > 15 ? ' …' : ''}. You will be told about any they do not call.`, list[0].phone, skip);
+}
+// the person who assigned a lead gets the card on its own, to forward to their WhatsApp group. Line by line (a plain
+// message) when their chat with the Govianu number is open; otherwise WhatsApp only allows the template, which joins the
+// lines – then they reply anything to the Govianu number and the cards come again line by line.
+const groupWindow = (p) => { const c = hubDb().leads[p]; return Boolean(c && c.govWindowUntil && c.govWindowUntil - now() > 5 * 60_000); };
+async function groupCardText(p, lead) {
+  const myop = require('./myop'), text = reachCard(lead);
+  const r = await myop.sendText(p, text, 'govianu');
+  hubDb().messages.push({ id: 'gc' + now() + Math.random().toString(36).slice(2, 6), myopId: r?.messageId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: true, via: 'Govianu number (lead card)' });
+}
+async function sendGroupCard(user, list) {
+  const st = require('./store'), p = st.normPhone(user?.phone || '');
+  if (!p || !list.length) return 0;
+  if (groupWindow(p)) {
+    let ok = 0;
+    for (const l of list) { try { await groupCardText(p, l); ok++; } catch (e) { console.error('[group card]', e.message); } }
+    if (ok === list.length) { st.save(); return ok; }
+  }
+  const pend = (st.db.settings.groupCards ||= {});
+  pend[p] = [...new Set([...(pend[p] || []), ...list.map((l) => l.phone)])].slice(-30);
+  st.save();
+  const g = govOf();
+  if (list.length === 1) await require('./engine').alertEmployee(g.asEmp(user), `📋 Lead card for the group – reply "ok" here to get it line by line, ready to forward:\n\n${reachCard(list[0])}`, list[0].phone).catch((e) => console.error('[group card]', e.message));
+  else await require('./engine').alertEmployee(g.asEmp(user), `📋 ${list.length} lead cards for the group (${list.slice(0, 10).map((l) => l.name || phoneText(l.phone)).join(', ')}${list.length > 10 ? ' …' : ''}) – reply "ok" here to get them line by line, ready to forward.`, list[0].phone).catch((e) => console.error('[group card]', e.message));
+  return 0;
+}
+async function flushGroupCards(p) {
+  const st = require('./store'), pend = st.db.settings.groupCards || {}, list = (pend[p] || []).map((x) => hubDb().leads[x]).filter(Boolean);
+  if (!list.length) return 0;
+  delete pend[p]; st.save();
+  let n = 0;
+  for (const l of list) { try { await groupCardText(p, l); n++; } catch (e) { console.error('[group card]', e.message); } }
+  st.save();
+  return n;
 }
 // called since it was given to this person? (a call out to them, or one of theirs someone answered; or marked by hand)
 function reachCalled(lead) {
@@ -1577,6 +1612,7 @@ router.post('/api/reachpots/giveall', h(async (req) => {
   }
   st.save();
   await reachAssignedNotify(list, req.u.name).catch((e) => console.error('[reachpots] alert', e.message));
+  await sendGroupCard(req.u, list).catch((e) => console.error('[group card]', e.message));
   if (list.length) await require('./engine').alertEmployee(g.asEmp(u), `🔥 ${list.length} re-approach potential${list.length === 1 ? ' was' : 's were'} given to you by ${req.u.name}. They enquired earlier, replied to our WhatsApp and look interested – open the dashboard (Re-approach potentials), read each chat and call them.\n${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`, list[0].phone).catch((e) => console.error('[reachpots] alert', e.message));
   return { given: list.length, to: u.name };
 }));
@@ -2602,4 +2638,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachAssignedNotify, reachNewNotify, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
