@@ -526,6 +526,15 @@ r.get('/api/seekers', h(async (req) => {   // everyone on the team sees the list
 r.post('/api/seekers/import', admin, express.raw({ type: () => true, limit: '25mb' }), h((req) => require('./lib/seekers').importList(req.body)));
 r.post('/api/seekers/import-sheet', admin, h((req) => require('./lib/seekers').importSheet(String(req.body.link || ''), String(req.body.tab || 'All Space Seekers'))));
 r.post('/api/seekers/templates', admin, h(() => require('./lib/seekers').createTemplates()));
+// PMB space providers who are potential: ask for photos, price, hours and amenities (lib/listingask.js)
+r.get('/api/listing-ask', h(async () => { const la = require('./lib/listingask'); return { ...la.stats(), templates: await la.templateStatus(), text: la.ASK_TEXT }; }));
+r.post('/api/listing-ask/templates', admin, h(() => require('./lib/listingask').createTemplates()));
+r.post('/api/listing-ask/send', admin, h(async (req) => {
+  const la = require('./lib/listingask');
+  const r2 = await la.askAll();
+  logActivity(req.user.id, 'note', null, `Asked ${r2.sent} potential space providers for their listing details`);
+  return r2;
+}));
 r.post('/api/seekers/test', admin, h(async (req) => {
   const sk = require('./lib/seekers');
   const phone = require('./lib/store').normPhone(req.body.phone);

@@ -140,6 +140,8 @@ async function handleSiteEvent(ev) {
     // RentMySite: signing starts the CRM WhatsApp group; potential once the site is ready and the KYC is sent as well
     if (lead.brand !== 'pmb') { await engine.requestGroup(lead, 'website'); await engine.markHot(lead); save(); return { ok: true, phone }; }
     await engine.markHot(lead, { quiet: true });
+    // next for a PMB space provider: photos, price, hours and amenities for their listing (WhatsApp, once)
+    require('./listingask').ask(lead).catch((e) => console.error('[listing ask]', e.message));
     await engine.alertLeadTeam(lead, `✅ CTA SIGNED: ${lead.name || '+' + phone} (${lead.brand}) signed the CTA. Site readiness: ${lead.aiSummary || 'see the chat'}\nTake it forward now.`);
     save();
     return { ok: true, phone };
@@ -156,6 +158,13 @@ async function handleSiteEvent(ev) {
     }
     await require('./engine').markHot(lead);
     save();
+    return { ok: true, phone };
+  }
+  // PMB space provider published or updated a space (photos, price, hours, amenities) on the website
+  if (ev.type === 'listing') {
+    const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
+    if (!lead.brand) lead.brand = brand;
+    require('./listingask').listed(lead, ev);
     return { ok: true, phone };
   }
   // PMB space seeker pressed "Book this" on a space our team shared in their dashboard
