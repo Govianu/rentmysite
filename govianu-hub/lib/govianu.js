@@ -226,7 +226,9 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
   if (lead.govReach && !lead.govMissedAt) {
     let card = ''; try { card = crm().reachCard(lead); } catch { /* no CRM */ }
     const looksAfter = reachLeadIds().includes(u.id);
-    if (to || !looksAfter) await engine.alertEmployee(asEmp(u), card ? `🔥 Re-approach lead ${to ? 'given to you' : 'for you'}\n\n${card}\n\nPlease call them – the hub reminds you until you do.` : `🔥 Re-approach lead for you: ${lead.name || '+' + lead.phone}. Please call them.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
+    // their day off (Sales: Tuesday) or leave: held, sent the next working morning
+    if ((to || !looksAfter) && !working(u, today())) lead.reachHeldOwner = true;
+    else if (to || !looksAfter) await engine.alertEmployee(asEmp(u), card ? `🔥 Re-approach lead ${to ? 'given to you' : 'for you'}\n\n${card}\n\nPlease call them – the hub reminds you until you do.` : `🔥 Re-approach lead for you: ${lead.name || '+' + lead.phone}. Please call them.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
     try { if (to) await crm().reachAssignedNotify([lead], by); else await crm().reachNewNotify(lead); } catch (e) { console.error('[govianu] re-approach alert', e.message); }
     return u;
   }
@@ -334,4 +336,4 @@ function assignedText(lead, u, how) {
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
 }
 
-module.exports = { reachOwnerId, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { working, today, reachOwnerId, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

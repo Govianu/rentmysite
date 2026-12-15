@@ -1490,9 +1490,13 @@ function reachCard(lead) {
     `Ass to: @${u?.name || lead.salesName || 'Sales'}${u?.designation ? ' (' + u.designation + ')' : ''}`, '', ...(earlier ? [earlier] : []), `Current status: ${status || 'Replied to our WhatsApp.'}`].join('\n');
 }
 // WhatsApp to the people who look after the re-approach potentials (no email)
-const reachTell = async (text, phone, skip = []) => { const g = govOf(); let n = 0; for (const p of g.reachLeads()) { if (skip.includes(p.id) || skip.includes(p.name) || !p.phone) continue; await require('./engine').alertEmployee(g.asEmp(p), text, phone).catch((e) => console.error('[reachpots] alert', e.message)); n++; } return n; };
+// (only those working today: on their day off – Sales: Tuesday – or leave they get nothing)
+const workingToday = (u) => govOf().working(u, govOf().today());
+const reachTell = async (text, phone, skip = []) => { const g = govOf(); let n = 0; for (const p of g.reachLeads()) { if (skip.includes(p.id) || skip.includes(p.name) || !p.phone || !workingToday(p)) continue; await require('./engine').alertEmployee(g.asEmp(p), text, phone).catch((e) => console.error('[reachpots] alert', e.message)); n++; } return n; };
 // a new potential came in: they are told on WhatsApp so they can give it to the right person
 async function reachNewNotify(lead) {
+  if (!govOf().reachLeads().some(workingToday)) { lead.reachHeldNew = true; return 0; } // everyone off today: sent the next working morning
+  delete lead.reachHeldNew;
   return reachTell(`🆕 New re-approach potential – please give it to someone in Sales (dashboard → Potentials from re-approaches). It is with ${lead.salesName || 'nobody'} until then.\n\n${reachCard(lead)}\n\n${require('./govianu').leadLink(lead.phone)}`, lead.phone);
 }
 // a potential was given to someone: they get the card on WhatsApp (not the person it was given to – they get their own)
@@ -1520,13 +1524,21 @@ async function reachRemindTick() {
   let n = 0;
   for (const l of Object.values(hubDb().leads)) {
     if (!g.isReachPot(l) || l.govRemoved || l.spam || l.testNumber || l.staffChat || l.optedOut || l.aiFlag === 'not_interested' || l.stage === 'lost') continue;
+    // alerts held on a day off, sent now that they are back
+    if (l.reachHeldNew && g.reachLeads().some(workingToday)) { await reachNewNotify(l); n++; }
+    const owner = g.salesById(l.salesId);
+    if (l.reachHeldOwner && owner && workingToday(owner)) {
+      delete l.reachHeldOwner; l.reachReleasedAt = now(); n++; // first reminder counted from now, not from the day off
+      await require('./engine').alertEmployee(g.asEmp(owner), `🔥 Re-approach lead for you\n\n${reachCard(l)}\n\nPlease call them – the hub reminds you until you do.`, l.phone).catch((e) => console.error('[reachpots] alert', e.message));
+    }
+    if (owner && !workingToday(owner)) continue; // the person who has it is off today (Sales: Tuesday): no reminders
     const since = l.salesAssignedAt || 0;
     if (since < from) continue;
     if (l.reachRemindFor !== since) Object.assign(l, { reachRemindFor: since, reachRemindN: 0, reachRemindAt: 0 });
-    if (l.reachRemindN >= RR_MAX || now() < (l.reachRemindN ? l.reachRemindAt + RR_EVERY : since + RR_FIRST) || reachCalled(l)) continue;
+    if (l.reachRemindN >= RR_MAX || now() < (l.reachRemindN ? l.reachRemindAt + RR_EVERY : Math.max(since, l.reachReleasedAt || 0) + RR_FIRST) || reachCalled(l)) continue;
     l.reachRemindN++; l.reachRemindAt = now(); n++;
     const u = g.salesById(l.salesId), card = reachCard(l), who = u?.name || l.salesName || 'Sales';
-    const people = [...new Map([...(u ? [u] : []), ...g.reachLeads()].map((x) => [x.id, x])).values()];
+    const people = [...new Map([...(u ? [u] : []), ...g.reachLeads()].map((x) => [x.id, x])).values()].filter(workingToday);
     for (const p of people) await require('./engine').alertEmployee(g.asEmp(p), `⚠️ Not called yet – ${p.id === l.salesId ? 'given to you' : 'given to ' + who} ${agoText(now() - since)} (reminder ${l.reachRemindN}). Please call them now.\n\n${card}`, l.phone).catch((e) => console.error('[reachpots] reminder', e.message));
   }
   if (n) st.save();
@@ -1604,7 +1616,7 @@ function startReachMail() {
     if (now() - lastRemind >= 5 * 60_000) { lastRemind = now(); reachRemindTick().catch((e) => console.error('[reachpots remind]', e.message)); }
     const d = today();
     if (require('./crm-rules').minOf(now()) < REACH_MAIL_AT || db.notices?.[`${d}|reachpots`]) return;
-    if (!govOf().reachLeads().some((u) => u.phone)) return;
+    if (!govOf().reachLeads().some((u) => u.phone && workingToday(u))) return; // all off today (Sales: Tuesday): no summary
     db.notices ||= {}; db.notices[`${d}|reachpots`] = now(); save(); // once, even if the send fails
     sendReachMail(d).catch((e) => console.error('[reachpots mail]', e.message));
   }, 60_000);
