@@ -154,7 +154,7 @@ const TFIELD = {
 };
 const NEED = { lead: ['owner', 'client', 'phone', 'project'], pot: ['owner', 'client', 'phone', 'project', 'status'], visit: ['project', 'client', 'phone', 'report'] };
 
-function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, users, leadBook, mail }) {
+function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, users, leadBook, mail, onAllLeads = () => {} }) {
   const FILE = path.join(DATA_DIR, 'sheet-sync.json');
   const BK = path.join(DATA_DIR, 'sheet-backups');
   let st = { seen: {}, history: [], runs: [] };
@@ -292,6 +292,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         if (!want.length) continue;
         const got = G.batchGet ? await G.batchGet(p.sheetId, want.map(([t, r]) => q(t) + r)) : await Promise.all(want.map(([t, r]) => G.get(p.sheetId, q(t) + r)));
         const vals = (t) => (t ? got[want.findIndex((x) => x[0] === t)] : null);
+        if (leadT) try { onAllLeads(p.id, { tab: leadT, sheetId: p.sheetId, values: vals(leadT), at: now() }); } catch (e) { console.error('[own leads]', p.name, e.message); }
         const leads = leadT ? readPersonalTab(vals(leadT), 'lead', justAll ? allFrom() : '').rows : [];
         const visits = visitT && !justAll ? readPersonalTab(vals(visitT), 'visit').rows : [];
         const pots = potT && !justAll ? readPersonalTab(vals(potT), 'lead').rows : [];

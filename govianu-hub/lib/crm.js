@@ -1739,7 +1739,8 @@ router.post('/api/sheet/sync', mgr, h(async () => {
 // ───────── Leads data: the whole Govianu leads workbook (every tab), read-only, for HR / admin and Sales
 const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save, now });
 const ldOk = () => {}; // everyone signed in sees All leads
-const teamLeads = require('./crm-teamleads').create({ leadsData, db, save, users: () => db.users, potOf: (uid) => require('./store').db.leadBook?.[uid]?.potRows || null, hidden: (r, head) => rowMark(r, head).mark === 'delete' });
+const ownLeads = require('./crm-ownleads').create({ DATA_DIR });
+const teamLeads = require('./crm-teamleads').create({ allOf: (uid) => ownLeads.get(uid, require('./store').db.leadBook?.[uid]?.sheetId), leadsData, db, save, users: () => db.users, potOf: (uid) => require('./store').db.leadBook?.[uid]?.potRows || null, hidden: (r, head) => rowMark(r, head).mark === 'delete' });
 // the mobile numbers of a row of the leads sheet, and its mark (For review / deleted)
 const numCols = new WeakMap();
 const numCol = (head) => { if (!numCols.has(head)) numCols.set(head, head.findIndex((h) => /number|mobile|phone|contact\s*no|^no\s*:?$/i.test(String(h).trim()) && !/lead\s*id|alternate|\balt\b/i.test(h))); return numCols.get(head); };
@@ -1751,7 +1752,7 @@ const rowMark = (r, head) => {
 };
 const withMarks = (rows) => rows.map(([r, head]) => ({ phones: rowPhones(r, head), ...rowMark(r, head) }));
 // individual Sales sheets → the project-wise sheet (Enquiry tab) → the CRM; preview until an admin presses Start
-const sheetSync = require('./crm-sheetsync').create({ DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
+const sheetSync = require('./crm-sheetsync').create({ onAllLeads: ownLeads.put, DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
 const adminOnly = (req) => { if (req.u.role !== 'admin') throw err(403, 'Admins only'); };
 router.get('/api/sheetsync', mgr, h(() => sheetSync.status()));
 router.post('/api/sheetsync/preview', mgr, h(async (req) => { await sheetSync.run({ write: false, by: req.u.name }); return sheetSync.status(); }));

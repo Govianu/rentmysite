@@ -8,7 +8,20 @@ const path = require('path');
 
 const SECRET = /credential|password|passwd|secret|login|otp|\bpin\b/i;
 const MAX_ROWS = 40000, MAX_CELL = 3000;
-const clean = (c) => String(c ?? '').replace(/\r/g, '').replace(/[ \t ]+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1').slice(0, MAX_CELL);
+const tidy = (c) => String(c ?? '').replace(/\r/g, '').replace(/[ \t ]+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1').slice(0, MAX_CELL);
+// most cells are already tidy: looked over once, without the replacements (a workbook has about a million of them)
+function clean(c) {
+  if (c == null || c === '') return '';
+  if (typeof c !== 'string' || c.length > MAX_CELL) return tidy(c);
+  let was = 32;
+  for (let i = 0; i < c.length; i++) {
+    const k = c.charCodeAt(i);
+    if (k === 13 || k === 9 || k === 0xa0 || (k === 32 && was === 32) || k === 0xfeff) return tidy(c);
+    was = k;
+  }
+  const first = c.charCodeAt(0);
+  return first < 33 || first > 126 || was < 33 || was > 126 || c.endsWith('.0') ? tidy(c) : c;
+}
 
 // which group a tab belongs to (the order the groups are shown in)
 const GROUPS = ['Leads', 'Projects', 'Re-approach', 'Lists & info'];
@@ -182,4 +195,4 @@ function create({ DATA_DIR, db, save, now }) {
   return { sync, summary, page, link, start, sheetId, tab, tabs, at: () => book.at || 0, setApi: (f) => { api = f; } };
 }
 
-module.exports = { create, parse, groupOf, SECRET, dateOfCell, retry, isQuota };
+module.exports = { clean, tidy, create, parse, groupOf, SECRET, dateOfCell, retry, isQuota };

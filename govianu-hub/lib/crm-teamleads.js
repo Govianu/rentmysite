@@ -67,14 +67,27 @@ function parseNames(text) {
   return map;
 }
 
-function create({ leadsData, db, save, users, potOf = () => null, hidden = () => false }) {
+function create({ leadsData, db, save, users, potOf = () => null, allOf = () => null, hidden = () => false }) {
   // Potential Leads of a person whose own sheet has a potential-leads tab: that tab as it is (read every 30 min), not the project-wise copy
   const ownPot = (uid) => { const p = potOf(uid); return p && Array.isArray(p.rows) && p.rows.length ? p : null; };
   const ownRows = (uid) => { const p = ownPot(uid); return p ? p.rows.map((r, i) => ({ tab: p.tab || 'sales potential leads', r, head: p.head, rowNo: null, ids: [uid], at: 0, i })) : null; };
-  const everyRow = (kind, uid) => (kind === 'pot' && ownRows(uid)) || indexed(kind).filter((x) => x.ids.includes(uid));
+  // All Leads of a person with a linked Google Sheet: the "All leads" tab of their own sheet, not the project-wise copy
+  const ownAllRows = (uid) => { const o = allOf(uid); return o ? o.rows.map((r, i) => ({ tab: o.tab, r, head: o.head, rowNo: o.rowNos[i] || null, ids: [uid], at: 0, i })) : null; };
+  const everyRow = (kind, uid) => (kind === 'pot' && ownRows(uid)) || (kind === 'all' && ownAllRows(uid)) || indexed(kind).filter((x) => x.ids.includes(uid));
   const rowsOf = (kind, uid) => everyRow(kind, uid).filter((x) => !hidden(x.r, x.head)); // deleted leads are not shown
   // is this number (last 10 digits) on one of this person's rows, deleted or not?
-  const owns = (uid, ten) => Boolean(ten) && team().some((m) => m.id === uid) && Object.keys(SOURCES).some((k) => everyRow(k, uid).some((x) => x.r.some((c) => String(c || '').replace(/\D/g, '').includes(ten))));
+  // (every number of a person's rows, worked out at most once a minute)
+  const numsOf = new Map();
+  function owns(uid, ten) {
+    if (!ten || !team().some((m) => m.id === uid)) return false;
+    let x = numsOf.get(uid);
+    if (!x || Date.now() - x.at > 60_000) {
+      x = { at: Date.now(), set: new Set() };
+      for (const k of Object.keys(SOURCES)) for (const row of everyRow(k, uid)) for (const c of row.r) for (const d of String(c || '').replace(/[\s\-().+]/g, '').match(/\d{10,13}/g) || []) x.set.add(d.slice(-10));
+      numsOf.set(uid, x);
+    }
+    return x.set.has(ten);
+  }
   const cfg = () => (db.settings.teamLeads ||= {});
   const projectsText = () => cfg().projects || DEFAULT_PROJECTS;
   const namesText = () => cfg().names ?? DEFAULT_NAMES;
@@ -189,7 +202,7 @@ function create({ leadsData, db, save, users, potOf = () => null, hidden = () =>
     const m = team().find((x) => x.id === uid);
     if (!m) throw Object.assign(new Error('Not in the Sales team'), { status: 404 });
     const mine = rowsOf(kind, uid);
-    const own = kind === 'pot' ? ownPot(uid) : null;
+    const own = kind === 'pot' ? ownPot(uid) : kind === 'all' ? allOf(uid) : null;
     const rows = mine.filter((x) => matchQ(q)(x.r));
     per = Math.max(10, Math.min(200, Number(per) || 50));
     const pages = Math.max(1, Math.ceil(rows.length / per));
