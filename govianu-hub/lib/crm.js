@@ -1874,8 +1874,8 @@ router.post('/api/allleads/fill', mgr, h(async (req) => {
 router.post('/api/leadsdata/sync', mgr, h(async (req) => { ldOk(req); try { const r = await inTime(leadsData.sync()); return r === LATE ? { ...leadsData.summary(), ...still } : r; } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));
 router.post('/api/leadsdata/link', mgr, h(async (req) => { leadsData.link(req.body.link); const r = await inTime(leadsData.sync().catch(() => leadsData.summary())); return r === LATE ? { ...leadsData.summary(), ...still } : r; }));
 
-// ───────── End-of-day report: one email for the whole office – each team's DPRs summed up in 2-3 lines (AI), and
-// each Sales person's calls and potential leads – from info@govianu.com (CRM_EOD_FROM) to support with Mahesh in copy. Goes at CRM_EOD_AT (21:00 India time) on any day
+// ───────── End-of-day report: one email for the whole office – each team's DPRs summed up in 2-3 lines (AI), one line
+// for each person, and each Sales person's calls and potential leads – from info@govianu.com (CRM_EOD_FROM) to support with Mahesh in copy. Goes at CRM_EOD_AT (21:00 India time) on any day
 // someone in Sales worked; HR / admin can preview it or send it again from Sales calls.
 const EOD_AT = (() => { const m = String(process.env.CRM_EOD_AT || '21:00').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : 1170; })();
 const mins = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
@@ -1925,11 +1925,22 @@ async function eodReport(date = today()) {
   };
   for (const p of sales) p.msgs = msgsOf(p);
   if (sales.length) L.push(`Sales today: ${st("calls")} call${st("calls") === 1 ? "" : "s"} (${st('connected')} connected, talk time ${mins(st('talkSec'))}) · ${sales.reduce((n, p) => n + (p.msgs || 0), 0)} messages sent · missed ${missedIds.size}, ${openIds.size} not called back · potential leads ${st('potential')}`);
+  // every other team: one line for each person, from their own DPR
+  const workOf = (t, p) => {
+    const own = p.dprs.map(dprText).filter(Boolean).join('; ');
+    if (own) { const s = String(ai?.people?.[t.name + '|' + p.u.name] || own).replace(/\s*\n\s*/g, '; ').replace(/\s+/g, ' ').trim(); return s.length > 220 ? s.slice(0, 219).replace(/\s+\S*$/, '') + '…' : s; }
+    if (p.leave) return 'on leave';
+    let works = true; try { works = rules.workingFor(p.u.id, date); } catch { /* as a working day */ }
+    return works || p.present ? 'no DPR' : 'day off';
+  };
   for (const t of all) {
     L.push('', `■ ${t.name.toUpperCase()}`);
-    const sum = summaryOf(t.name);
+    const others = t.people.filter((p) => !p.c);
+    // a team where only one person wrote a DPR: their own line says it, no summary above it
+    const sum = others.length && !t.people.some((p) => p.c) && others.filter((p) => p.dprs.length).length < 2 ? null : summaryOf(t.name);
     if (sum) for (const x of sum.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 3)) L.push('  ' + x.replace(/^[-•*]\s*/, ''));
-    else L.push('  No DPRs today.');
+    else if (sum !== null) L.push('  No DPRs today.');
+    if (others.length) L.push(...(sum === null ? [] : ['', '  Work by person:']), ...others.map((p) => `  • ${p.u.name}: ${workOf(t, p)}`));
     const sp = t.people.filter((p) => p.c);
     if (sp.length) {
       L.push('', '  Calls and messages by person:');

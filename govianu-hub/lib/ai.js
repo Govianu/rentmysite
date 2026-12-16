@@ -462,6 +462,7 @@ Example status: "Asked about RERA approval and map location. Call to confirm RER
 const TeamSummaries = z.object({
   teams: z.array(z.object({ team: z.string(), summary: z.string().describe('2-3 short lines, separated by newlines') })),
   messages: z.array(z.object({ name: z.string(), count: z.number().describe('messages (WhatsApp / SMS) this person says they sent today; 0 when the DPR does not say') })).describe('one entry per person in the Sales team'),
+  people: z.array(z.object({ team: z.string(), name: z.string(), line: z.string().describe('one short plain line, at most 160 characters') })).describe('one entry per person who sent a DPR, in every team except Sales'),
 });
 async function summariseDprs(teams) {
   if (!aiConfigured() || !teams.length) return null;
@@ -469,13 +470,13 @@ async function summariseDprs(teams) {
   const text = teams.map((t) => `TEAM: ${t.team}\n${t.dprs.map((d) => `- ${d.by}: ${d.text}`).join('\n')}`).join('\n\n');
   try {
     const res = await client.beta.messages.parse({
-      model: MODEL, max_tokens: 3000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-      system: 'You write the end-of-day report for the director of Govianu, a Bangalore real-estate company. For each team, read its employees\' daily progress reports (DPRs) and summarise the main work the team did today in 2-3 short plain lines (one line per point, no bullets, no names unless they matter, no filler). Lead with outcomes: site visits, bookings, tokens, negotiations, approvals, drawings, legal papers, site progress. Use only what the DPRs say. Return every team given, with its exact name. Also, for every person in the Sales team, the number of messages (WhatsApp / SMS / texts) their DPR says they sent today (add them up if several are mentioned; 0 if not mentioned).',
+      model: MODEL, max_tokens: 8000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      system: 'You write the end-of-day report for the director of Govianu, a Bangalore real-estate company. For each team, read its employees\' daily progress reports (DPRs) and summarise the main work the team did today in 2-3 short plain lines (one line per point, no bullets, no names unless they matter, no filler). Lead with outcomes: site visits, bookings, tokens, negotiations, approvals, drawings, legal papers, site progress. Use only what the DPRs say. Return every team given, with its exact name. Also, for every person in the Sales team, the number of messages (WhatsApp / SMS / texts) their DPR says they sent today (add them up if several are mentioned; 0 if not mentioned). And for every person in every other team who sent a DPR, one short plain line saying what they did today, with the important numbers and project names they gave; do not start it with their name. Use the team and the name exactly as given.',
       output_config: { effort: 'low', format: betaZodOutputFormat(TeamSummaries) },
       messages: [{ role: 'user', content: text }],
     });
     if (res.stop_reason === 'refusal' || !res.parsed_output) return null;
-    return { teams: Object.fromEntries(res.parsed_output.teams.map((t) => [t.team, t.summary])), messages: Object.fromEntries((res.parsed_output.messages || []).map((m) => [m.name, m.count])) };
+    return { teams: Object.fromEntries(res.parsed_output.teams.map((t) => [t.team, t.summary])), messages: Object.fromEntries((res.parsed_output.messages || []).map((m) => [m.name, m.count])), people: Object.fromEntries((res.parsed_output.people || []).map((p) => [p.team + '|' + p.name, p.line])) };
   } catch (e) {
     console.error('[ai] dpr summary:', e.message);
     return null;
