@@ -110,13 +110,15 @@ const PFIELD = {
     date: (h) => /^date$/i.test(h),
   },
 };
-function readPersonalTab(rows, kind = 'lead') {
+// since (YYYY-MM-DD): only rows dated on/after it – years of old rows are passed over without keeping them in memory
+function readPersonalTab(rows, kind = 'lead', since = '') {
   const F = PFIELD[kind];
-  rows = (rows || []).map((r) => (r || []).map(clean));
+  rows = rows || [];
+  const top = rows.slice(0, 6).map((r) => (r || []).map(clean));
   let hi = -1, best = 0;
-  rows.slice(0, 6).forEach((r, i) => { const n = r.filter((h) => h && Object.values(F).some((f) => f(h))).length; if (n > best) { best = n; hi = i; } });
+  top.forEach((r, i) => { const n = r.filter((h) => h && Object.values(F).some((f) => f(h))).length; if (n > best) { best = n; hi = i; } });
   if (hi < 0) return { rows: [], why: 'no header row' };
-  const head = rows[hi];
+  const head = top[hi];
   const cols = {};
   for (const [k, f] of Object.entries(F)) { const i = head.findIndex((h) => h && f(h)); if (i >= 0) cols[k] = i; }
   if (cols.phone == null) return { rows: [], why: 'no NUMBER column' };
@@ -124,6 +126,8 @@ function readPersonalTab(rows, kind = 'lead') {
   const fcols = head.map((h, i) => ({ n: Number((h.match(/^f\s*(\d+)$/i) || [])[1]), i })).filter((x) => x.n).sort((a, b) => b.n - a.n);
   const out = [];
   rows.slice(hi + 1).forEach((r, i) => {
+    if (since && !(cols.date != null && r && dateOfCell(r[cols.date]) && dayKey(r[cols.date]) >= since)) return;
+    r = (r || []).map(clean);
     const ph = phones10(r[cols.phone]);
     if (!ph.length) return;
     const g = (k) => (cols[k] != null ? r[cols[k]] || '' : '');
@@ -158,6 +162,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   const keep = () => { st.history = st.history.slice(-5000); st.runs = st.runs.slice(-60); fs.writeFileSync(FILE, JSON.stringify(st)); };
   // forget "added to <tab> earlier" for rows an Undo removed, so the next run may add them again (rows the team deletes stay out)
   const forgetAdded = (tab, phones) => { for (const [id, v] of Object.entries(st.seen)) if (v.ins?.[tab] && id.split('|').some((x) => phones.has(x))) { delete v.ins[tab]; if (v.missing) delete v.missing[tab]; } };
+  // All leads rows that were only looked at (not added by us) need no memory of their own
+  for (const [id, v] of Object.entries(st.seen)) if (id.split('|')[1] === 'A' && !v.ins) delete st.seen[id];
   // one-time: every run so far was undone before Undo did this itself
   if (!st.undoForgets) { for (const v of Object.values(st.seen)) { delete v.ins; delete v.missing; delete v.goneNoted; } st.undoForgets = true; try { keep(); } catch { /* no data dir yet */ } }
   const cfg = () => (db.settings.sheetSync ||= {});
@@ -286,7 +292,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         if (!want.length) continue;
         const got = G.batchGet ? await G.batchGet(p.sheetId, want.map(([t, r]) => q(t) + r)) : await Promise.all(want.map(([t, r]) => G.get(p.sheetId, q(t) + r)));
         const vals = (t) => (t ? got[want.findIndex((x) => x[0] === t)] : null);
-        const leads = leadT ? readPersonalTab(vals(leadT), 'lead').rows : [];
+        const leads = leadT ? readPersonalTab(vals(leadT), 'lead', justAll ? allFrom() : '').rows : [];
         const visits = visitT && !justAll ? readPersonalTab(vals(visitT), 'visit').rows : [];
         const pots = potT && !justAll ? readPersonalTab(vals(potT), 'lead').rows : [];
         // columns in another order than the template (DATE, LEAD OWNER, CUSTOMER NAME, NUMBER, SOURCE, PROJECT…) would put
@@ -309,7 +315,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         if (!justAll) for (const l of leads) if (!onlyPot || potPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
         if (onlyPot) for (const l of pots) if (!byPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: potT });
         for (const l of pots) add({ ...l, source: sourceName(l.source), potential: true, kind: 'pot', uid: p.id, who: p.name, owner: l.owner || byPh.get(l.phone)?.owner || p.owner, tab: potT });
-        if (onlyAll || allOn()) for (const l of leads) add({ ...l, source: sourceName(l.source), kind: 'all', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
+        if (onlyAll || allOn()) for (const l of leads) if (fromOk({ date: l.date, kind: 'all' })) add({ ...l, source: sourceName(l.source), kind: 'all', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
         for (const v of visits) { const l = byPh.get(v.phone) || {}; add({ ...v, kind: 'visit', uid: p.id, who: p.name, owner: l.owner || p.owner, source: sourceName(v.source || l.source || ''), day: dayKey(v.date), tab: visitT }); }
         src.push(...mine.values());
       } catch (e) {
@@ -390,7 +396,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
 
   let running = null;
   // only: 'all' = fill the All Leads tab and touch nothing else
-  async function run({ write = Boolean(cfg().write), older = 0, by = 'auto', only = '' } = {}) {
+  async function run({ write = Boolean(cfg().write), older = 0, by = 'auto', only = '', reread = true } = {}) {
     const justAll = only === 'all';
     if (running) return running;
     running = (async () => {
@@ -549,7 +555,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       Object.assign(result, { written: true, backup: file, tabs: touched, checkFailed: bad.length > 0 });
       noteAll();
       st.runs.push(result); if (!justAll) st.lastRun = result; if (!bad.length && !justAll) st.lastError = null; keep();
-      leadsData.sync().catch(() => {}); // the CRM shows it straight away
+      if (reread) leadsData.sync({ fresh: true }).catch(() => {}); // the CRM shows it straight away
       return result;
     })().finally(() => { running = null; });
     return running;
@@ -574,7 +580,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     let n = 0;
     for (let k = 0; k < 10; k++) {
       while (running) await running.catch(() => {});
-      const r = await run({ write: true, by, only: 'all' });
+      const r = await run({ write: true, by, only: 'all', reread: false }); // the caller reads the sheet once, at the end
       n += r.written ? r.add : 0;
       if (r.error || r.checkFailed || !r.olderMissing) break;
     }
@@ -646,7 +652,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     const w = stamp(now());
     try { await G.append(id, q(LOG_TAB) + '!A1', del.map((d) => [w, by, '', d.phone, '', d.t, `removed (undo of ${when})`, '', '', 'undo on the dashboard'])); } catch (e) { console.error('[sheet sync] log tab', e.message); }
     st.history.push({ at: now(), who: by, action: 'undo', text: `removed the ${del.length} rows added at ${when} (backup ${file})` }); keep();
-    leadsData.sync().catch(() => {});
+    leadsData.sync({ fresh: true }).catch(() => {});
     const per = {}; for (const d of del) per[d.t] = (per[d.t] || 0) + 1;
     return { removed: del.length, tabs: per, backup: file };
   }

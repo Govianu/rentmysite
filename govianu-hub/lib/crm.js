@@ -1816,7 +1816,7 @@ router.post('/api/allleads/fill', mgr, h(async (req) => {
   adminOnly(req);
   let out;
   try { out = await sheetSync.fillAll(req.u.name); } catch (e) { throw err(400, e.message); }
-  await leadsData.sync().catch(() => {});
+  await leadsData.sync({ fresh: true }).catch(() => {});
   return out;
 }));
 router.post('/api/leadsdata/sync', mgr, h(async (req) => { ldOk(req); try { return await leadsData.sync(); } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));

@@ -90,8 +90,9 @@ function create({ DATA_DIR, db, save, now }) {
   }
 
   let running = null;
-  async function sync() {
-    if (running) return running;
+  // fresh: after a write – a read already under way may have the rows from before it, so read once more after that one
+  async function sync({ fresh = false } = {}) {
+    if (running) return fresh ? running.catch(() => {}).then(() => sync()) : running;
     running = (async () => {
       const id = sheetId();
       if (!id) throw new Error('No leads sheet yet – paste its link on the Leads data page');
@@ -99,7 +100,9 @@ function create({ DATA_DIR, db, save, now }) {
       const titles = (await retry(() => sh.titles())).filter((t) => !SECRET.test(t));
       const rng = (t) => `'${t.replace(/'/g, "''")}'`;
       // read 8 tabs per request (48 tabs = 6 reads instead of 48)
-      const raw = new Map(), failed = new Map();
+      // (each tab is parsed as soon as its part arrives and the raw reply let go, so the whole workbook is never in memory twice)
+      const done = new Map(), failed = new Map();
+      const raw = { set: (title, values) => { try { done.set(title, { t: parse(values) }); } catch (e) { done.set(title, { e }); } } };
       for (let i = 0; i < titles.length; i += 8) {
         const part = titles.slice(i, i + 8);
         try {
@@ -113,7 +116,9 @@ function create({ DATA_DIR, db, save, now }) {
         // a tab that could not be read this time keeps its last good copy
         if (failed.has(title)) { const o = old.get(title); tabs.push(o && o.rows?.length ? { ...o, stale: failed.get(title) } : { title, group: groupOf(title), head: [], rows: [], total: 0, error: failed.get(title) }); continue; }
         try {
-          const t = parse(raw.get(title));
+          const { t, e: bad } = done.get(title) || { t: parse([]) };
+          done.delete(title);
+          if (bad) throw bad;
           // newest first when the tab has dates (rows without a date keep their place at the end)
           let order = t.rows.map((_, i) => i);
           if (t.dates) order = order.sort((a, b) => (t.dates[b] || -1) - (t.dates[a] || -1) || a - b);
@@ -121,7 +126,14 @@ function create({ DATA_DIR, db, save, now }) {
         } catch (e) { tabs.push({ title, group: groupOf(title), head: [], rows: [], total: 0, error: String(e.message).slice(0, 160) }); }
       }
       book = { at: now(), error: '', id, tabs };
-      fs.writeFileSync(FILE, JSON.stringify(book));
+      // written tab by tab: one string of the whole workbook would need a lot of memory
+      const tmp = FILE + '.tmp', fd = fs.openSync(tmp, 'w');
+      try {
+        fs.writeSync(fd, JSON.stringify({ ...book, tabs: [] }).replace(/"tabs":\[\]\}$/, '"tabs":['));
+        for (const [i, t] of tabs.entries()) { fs.writeSync(fd, (i ? ',' : '') + JSON.stringify(t)); await new Promise((r) => setImmediate(r)); }
+        fs.writeSync(fd, ']}');
+      } finally { fs.closeSync(fd); }
+      fs.renameSync(tmp, FILE);
       return summary();
     })().catch((e) => { book.error = String(e.message).slice(0, 200); book.errorAt = now(); throw e; }).finally(() => { running = null; });
     return running;
