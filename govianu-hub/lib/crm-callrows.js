@@ -1,9 +1,10 @@
 // The Sales team's calls, one line per person and number, for the All Leads tab of the project-wise sheet
 // (lib/crm-sheetsync.js): calls to re-approach leads, calls from their own phones (Callyzer) and calls on the Govianu
 // number (MyOperator). Calls they made or answered; a missed call is not one of theirs until they call back.
-const IST = 'Asia/Kolkata';
-const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: IST }).replace(/\//g, '.');
-const clock = (ms) => new Date(ms).toLocaleTimeString('en-US', { timeZone: IST, hour: 'numeric', minute: '2-digit' });
+// India time, worked out by hand: formatting thousands of dates with toLocaleString is slow
+const ist = (ms) => new Date(ms + 5.5 * 3_600_000), two = (n) => String(n).padStart(2, '0');
+const day = (ms) => { const d = ist(ms); return `${two(d.getUTCDate())}.${two(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`; };
+const clock = (ms) => { const d = ist(ms), h = d.getUTCHours(); return `${h % 12 || 12}:${two(d.getUTCMinutes())} ${h < 12 ? 'AM' : 'PM'}`; };
 const talk = (s) => (s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}` : `${s} s`);
 const ten = (p) => String(p || '').replace(/\D/g, '').slice(-10);
 
