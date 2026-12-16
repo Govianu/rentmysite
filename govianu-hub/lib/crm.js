@@ -1763,13 +1763,19 @@ const rowMark = (r, head) => {
 const withMarks = (rows) => rows.map(([r, head]) => ({ phones: rowPhones(r, head), ...rowMark(r, head) }));
 // individual Sales sheets → the project-wise sheet (Enquiry tab) → the CRM; preview until an admin presses Start
 // (the reading and writing happens in a separate process, lib/sheet-worker.js, which gets only the settings it needs)
+// the team's calls on the CRM → the All Leads tab; a problem here never holds up the sheets
+const callRows = () => {
+  try { const ids = new Set(teamLeads.team().map((m) => m.id)); return require('./crm-callrows').rows({ team: db.users.filter((u) => ids.has(u.id)), from: sheetSync.allStatus().from, staff: staffPhones() }); }
+  catch (e) { console.error('[sheet sync] calls', e.message); return []; }
+};
 const syncRemote = (fn, params) => sheetJobs.run('sheetsync', () => ({
   DATA_DIR, fn, params,
   settings: { leadsSheetId: db.settings.leadsSheetId, sheetSync: db.settings.sheetSync || {}, teamLeads: db.settings.teamLeads || {} },
   users: db.users.map(({ id, name, sheetName, departments, active, role, email }) => ({ id, name, sheetName, departments, active, role, email })),
   leadBook: Object.fromEntries(Object.entries(require('./store').db.leadBook || {}).map(([k, b]) => [k, { sheetId: b.sheetId, file: b.file }])),
+  calls: ['run', 'fillAll', 'startWriting', 'addOlder'].includes(fn) ? callRows() : [],
 }), (to, subject, text) => { Promise.resolve(mailer(to, subject, text)).catch((e) => console.error('[sheet sync] mail', e.message)); });
-const sheetSync = require('./crm-sheetsync').create({ remote: syncRemote, onAllLeads: ownLeads.put, DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
+const sheetSync = require('./crm-sheetsync').create({ remote: syncRemote, calls: () => callRows(), onAllLeads: ownLeads.put, DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
 const adminOnly = (req) => { if (req.u.role !== 'admin') throw err(403, 'Admins only'); };
 router.get('/api/sheetsync', mgr, h(() => sheetSync.status()));
 // long work: the answer comes after 25 seconds at the latest (a browser waiting longer gets a proxy error); it carries on by itself

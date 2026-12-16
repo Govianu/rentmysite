@@ -64,6 +64,14 @@ function calledBackAfter(c) {
   return allCalls().some((x) => x.phone === c.phone && x.id !== c.id && (x.startedAt || x.createdAt) > at && (x.direction === 'outgoing' || x.status === 'bridged'));
 }
 
+// every call from a moment on, without the copies a forwarded company line leaves on a phone (see summary)
+function since(ms) {
+  const { db } = hub(), ourLines = new Set();
+  for (const c of Object.values(db.calls)) if (c.did) ourLines.add(String(c.did).replace(/\D/g, '').slice(-10));
+  for (const l of require('./myop').lines()) if (l.digits) ourLines.add(l.digits);
+  return allCalls().filter((c) => (c.startedAt || c.createdAt) >= ms && !(c.source === 'callyzer' && ourLines.has(String(c.phone || '').replace(/\D/g, '').slice(-10))));
+}
+
 // One person's day (or days): the numbers and every call
 function summary(u, from, to = from) {
   if (!isDate(from) || !isDate(to)) throw Object.assign(new Error('Choose a date'), { status: 400 });
@@ -147,4 +155,4 @@ function canOpen(u, callId, manager) {
   return manager || partIn(c, identity(u)) === 'talked' ? c : null;
 }
 
-module.exports = { summary, linked, identity, canOpen, dayOf, isDate };
+module.exports = { since, partIn, summary, linked, identity, canOpen, dayOf, isDate };

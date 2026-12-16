@@ -1,5 +1,7 @@
 // Automatic sync: each Sales person's own Google Sheet → the project-wise leads sheet → the CRM.
-//  - "All leads" tab of a personal sheet → the Enquiry tab AND the project's own tab (GD21 → "GD21", GGOVI →
+//  - The Sales team's calls on the CRM (re-approach, own phones, Govianu number) → the All Leads tab, also when the
+//    person did not write the lead in their own sheet.
+//  - "All leads" tab of a personal sheet (every row) → the Enquiry tab, the All Leads tab AND the project's own tab (GD21 → "GD21", GGOVI →
 //    "G-NAKSHATRA /GG0VI", … – the list is editable on the Sheet sync page).
 //  - "Site Visits" tab → the Visit tab (Tumakuru projects → "TUMKUR Site Visits").
 //  - "sales potential leads" tab → the Potential Leads tab (BDM Name = the lead owner).
@@ -10,7 +12,8 @@
 //    response) go into its own "CRM sync" columns at the far right of the tab. A cell the team typed is never
 //    overwritten, and no row is ever deleted or moved.
 //  - Same lead = same mobile number + same project (a project tab: same number). Another project is another record.
-//    A site visit = number + project + date. Rows without a project yet are waited for, not added.
+//    A site visit = number + project + date. A lead without a project goes to Enquiry only; the
+//    project is filled in there (and its own tab gets the lead) once it is written. Potentials and visits wait for it.
 //  - Before every write every tab about to change is saved to DATA_DIR/sheet-backups (gzip JSON; Google's own version
 //    history keeps every change too). All changes of a run go to Google in one atomic request.
 //  - Header rows are checked before writing and every written row's number is read back after; anything unexpected,
@@ -68,6 +71,7 @@ BELAGUMBA = ENQTUMKUR
 JAGANATHPURA = ENQTUMKUR
 ANTHARASANAHALLI = ENQTUMKUR
 TUMKUR = ENQTUMKUR`;
+const CALLS = '(CRM calls)'; // "CRM sync: from" of a row that came from the calls
 const clean = (c) => String(c ?? '').replace(/\r/g, '').replace(/[ \t ]+/g, ' ').trim().replace(/^(\d+)\.0$/, '$1');
 const same = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase();
 
@@ -80,7 +84,7 @@ function phones10(v) {
   return all.length >= 10 && all.length <= 13 ? [all.slice(-10)] : [];
 }
 // how the team writes sources in the project-wise sheet
-const SOURCE_NAMES = [[/^p[\s.-]*(network|n)$|^pn$|^prof+es+ional\s*network$/i, 'Professional Network'], [/^mo\s*call$/i, 'MO CALL'], [/^mo\s*missed\s*call$/i, 'MO Missed Call']];
+const SOURCE_NAMES = [[/^p[\s.-]*(network|n)$|^pn$|^prof+es+ional\s*network$/i, 'Professional Network'], [/^old\s*(data|leads?)$/i, 'Old Data'], [/^mo\s*call$/i, 'MO CALL'], [/^mo\s*missed\s*call$/i, 'MO Missed Call']];
 const sourceName = (v) => { const t = clean(v); const m = SOURCE_NAMES.find(([re]) => re.test(t)); return m ? m[1] : t; };
 const ddmmyyyy = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '.');
 const stamp = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false }).replace(',', '');
@@ -111,7 +115,8 @@ const PFIELD = {
   },
 };
 // since (YYYY-MM-DD): only rows dated on/after it – years of old rows are passed over without keeping them in memory
-function readPersonalTab(rows, kind = 'lead', since = '') {
+// also: numbers whose rows are kept whatever their date
+function readPersonalTab(rows, kind = 'lead', since = '', also = null) {
   const F = PFIELD[kind];
   rows = rows || [];
   const top = rows.slice(0, 6).map((r) => (r || []).map(clean));
@@ -126,7 +131,7 @@ function readPersonalTab(rows, kind = 'lead', since = '') {
   const fcols = head.map((h, i) => ({ n: Number((h.match(/^f\s*(\d+)$/i) || [])[1]), i })).filter((x) => x.n).sort((a, b) => b.n - a.n);
   const out = [];
   rows.slice(hi + 1).forEach((r, i) => {
-    if (since && !(cols.date != null && r && dateOfCell(r[cols.date]) && dayKey(r[cols.date]) >= since)) return;
+    if (since && !(cols.date != null && r && dateOfCell(r[cols.date]) && dayKey(r[cols.date]) >= since) && !(also && r && phones10(r[cols.phone]).some((p) => also.has(p)))) return;
     r = (r || []).map(clean);
     const ph = phones10(r[cols.phone]);
     if (!ph.length) return;
@@ -148,13 +153,13 @@ function readPersonalTab(rows, kind = 'lead', since = '') {
 
 // the columns of a tab in the project-wise sheet
 const TFIELD = {
-  lead: { date: /^date$/i, owner: /^(lead\s*)?owner(\s*name)?$/i, client: /^(client|customer)\s*name$/i, phone: /^number$/i, source: /^source$/i, project: /^projects?$/i, status: /present\s*status/i, feedback: /^(feedback|comments?)$|^f\s*1$/i },
+  lead: { date: /^date$/i, owner: /^(lead\s*)?owner(\s*name)?$/i, client: /^(client|customer)\s*name$/i, phone: /^number$/i, source: /^source$/i, project: /^projects?$/i, status: /present\s*status|^interested$/i, feedback: /^(feedback|comments?)$|^f\s*1$/i },
   pot: { owner: /^bdm(\s*name)?$|^(lead\s*)?owner/i, client: /^(client|customer)\s*name$/i, phone: /^(client\s*)?(number|mobile)/i, project: /^projects?$/i, status: /current\s*status|^status$/i },
   visit: { project: /^projects?$/i, date: /^date$/i, client: /^cx\s*name$|^(client|customer)\s*name$/i, phone: /^mobile(\s*no)?$|^number$/i, source: /^source$/i, report: /^report$|site\s*visit\s*report/i, status: /^status$/i, by: /^lead\s*owner|^visit\s*(by|done)/i },
 };
 const NEED = { lead: ['owner', 'client', 'phone', 'project'], pot: ['owner', 'client', 'phone', 'project', 'status'], visit: ['project', 'client', 'phone', 'report'] };
 
-function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, users, leadBook, mail, onAllLeads = () => {}, remote = null }) {
+function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, users, leadBook, mail, onAllLeads = () => {}, calls = () => [], remote = null }) {
   const FILE = path.join(DATA_DIR, 'sheet-sync.json');
   const BK = path.join(DATA_DIR, 'sheet-backups');
   let st = { seen: {}, history: [], runs: [] };
@@ -164,7 +169,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   // forget "added to <tab> earlier" for rows an Undo removed, so the next run may add them again (rows the team deletes stay out)
   const forgetAdded = (tab, phones) => { for (const [id, v] of Object.entries(st.seen)) if (v.ins?.[tab] && id.split('|').some((x) => phones.has(x))) { delete v.ins[tab]; if (v.missing) delete v.missing[tab]; } };
   // All leads rows that were only looked at (not added by us) need no memory of their own
-  for (const [id, v] of Object.entries(st.seen)) if (id.split('|')[1] === 'A' && !v.ins) delete st.seen[id];
+  for (const [id, v] of Object.entries(st.seen)) if (/^[AC]$/.test(id.split('|')[1]) && !v.ins) delete st.seen[id];
   // one-time: every run so far was undone before Undo did this itself
   if (!st.undoForgets) { for (const v of Object.values(st.seen)) { delete v.ins; delete v.missing; delete v.goneNoted; } st.undoForgets = true; try { keep(); } catch { /* no data dir yet */ } }
   const cfg = () => (db.settings.sheetSync ||= {});
@@ -260,6 +265,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     }
     const codes = s.codes;
     let m = codes.length ? c.filter((x) => x.codes.some((k) => codes.includes(k))) : s.project ? c.filter((x) => x.raw === s.project.toUpperCase().trim()) : null;
+    // the same person's row still without a project is this lead: the project is filled in
+    if (m && !m.length && codes.length && T.kind === 'lead') m = c.filter((x) => !x.raw && same(T.rows[x.i][T.col.owner], s.owner));
     if (!m) return c.length === 1 && how !== 'visit' ? { i: c[0].i } : { unclear: 'no project written and this number has several rows' };
     const dms = (d) => (/^\d{4}-\d\d-\d\d$/.test(d) ? Date.parse(d) : NaN);
     if (how === 'visit' && s.day) m = m.filter((x) => !x.day || x.day === s.day || Math.abs(dms(x.day) - dms(s.day)) <= 3 * 86_400_000);
@@ -280,6 +287,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   async function readPeople(onlyAll = false) {
     const src = [], problems = [];
     const G = await g();
+    const called = new Map(), book = new Map(); // person → their calls by number; person|number → the row in their own sheet
+    if (onlyAll || allOn()) for (const c of calls()) { if (!called.has(c.uid)) called.set(c.uid, new Map()); called.get(c.uid).set(c.phone, c); }
     for (const p of people()) {
       const justAll = onlyAll || !p.on; // not ticked: only their All leads rows, for the All Leads tab
       if (justAll && !onlyAll && !allOn()) continue;
@@ -294,7 +303,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const got = G.batchGet ? await G.batchGet(p.sheetId, want.map(([t, r]) => q(t) + r)) : await Promise.all(want.map(([t, r]) => G.get(p.sheetId, q(t) + r)));
         const vals = (t) => (t ? got[want.findIndex((x) => x[0] === t)] : null);
         if (leadT) try { onAllLeads(p.id, { tab: leadT, sheetId: p.sheetId, values: vals(leadT), at: now() }); } catch (e) { console.error('[own leads]', p.name, e.message); }
-        const leads = leadT ? readPersonalTab(vals(leadT), 'lead', justAll ? allFrom() : '').rows : [];
+        const leads = leadT ? readPersonalTab(vals(leadT), 'lead', justAll ? allFrom() : '', called.get(p.id)).rows : [];
         const visits = visitT && !justAll ? readPersonalTab(vals(visitT), 'visit').rows : [];
         const pots = potT && !justAll ? readPersonalTab(vals(potT), 'lead').rows : [];
         // columns in another order than the template (DATE, LEAD OWNER, CUSTOMER NAME, NUMBER, SOURCE, PROJECT…) would put
@@ -309,21 +318,33 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const bad = [leadT && odd(leads, leadT), potT && odd(pots, potT)].filter(Boolean);
         if (bad.length) { problems.push({ who: p.name, error, why: bad.join('; ') + ' – the columns do not match the template, so this sheet is not synced. Put the columns in the template order.' }); continue; }
         const byPh = new Map(leads.map((l) => [l.phone, l]));
+        for (const l of leads) if (called.get(p.id)?.has(l.phone)) { const k = p.id + '|' + l.phone, had = book.get(k); if (!had || (dateOfCell(l.date) || 0) >= (dateOfCell(had.date) || 0)) book.set(k, l); }
         const mine = new Map();
         const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : x.kind === 'all' ? `A|${x.phone}|${pk}` : `${x.phone}|${pk}`; const had = mine.get(x.key); if (had && (dateOfCell(had.date) || 0) > (dateOfCell(x.date) || 0)) return; mine.set(x.key, x); }; // the same lead twice: the newest row
         const potPh = new Set(pots.map((l) => l.phone));
-        // only potential leads go to the project-wise sheet: the All leads row when there is one, else the potential-leads row itself
-        const onlyPot = cfg().onlyPotential !== false;
+        // every row of All leads goes to the project-wise sheet, and a potential lead that is missing there as well
+        const onlyPot = cfg().onlyPotential === true;
         if (!justAll) for (const l of leads) if (!onlyPot || potPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
-        if (onlyPot) for (const l of pots) if (!byPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: potT });
+        if (!justAll) for (const l of pots) if (!byPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: potT });
         for (const l of pots) add({ ...l, source: sourceName(l.source), potential: true, kind: 'pot', uid: p.id, who: p.name, owner: l.owner || byPh.get(l.phone)?.owner || p.owner, tab: potT });
         if (onlyAll || allOn()) for (const l of leads) if (fromOk({ date: l.date, kind: 'all' })) add({ ...l, source: sourceName(l.source), kind: 'all', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
         for (const v of visits) { const l = byPh.get(v.phone) || {}; add({ ...v, kind: 'visit', uid: p.id, who: p.name, owner: l.owner || p.owner, source: sourceName(v.source || l.source || ''), day: dayKey(v.date), tab: visitT }); }
-        src.push(...mine.values());
+        // the same lead once without and once with a project: the one with the project
+        const full = new Set([...mine.values()].filter((x) => x.project).map((x) => x.kind + '|' + x.phone));
+        src.push(...[...mine.values()].filter((x) => x.project || !/^(lead|all)$/.test(x.kind) || !full.has(x.kind + '|' + x.phone)));
       } catch (e) {
         const m = e.message + ' ' + JSON.stringify(e.response?.data || '');
         problems.push({ who: p.name, error, why: /403|permission/i.test(m) ? `share this sheet with ${serviceEmail() || 'the service account'} (Viewer is enough)` : /Office file|not supported for this document|FAILED_PRECONDITION/i.test(m) ? 'this is an Excel file in Drive – File → Save as Google Sheets and link the new sheet' : String(e.message).slice(0, 160) });
       }
+    }
+    // calls on the CRM → All Leads: a lead they wrote in their sheet keeps their own words (the call only when they wrote
+    // nothing), every other number they called gets a row
+    const sheetRow = new Map(src.filter((s) => s.kind === 'all').map((s) => [s.uid + '|' + s.phone, s]));
+    for (const p of people()) for (const c of called.get(p.id)?.values() || []) {
+      const k = p.id + '|' + c.phone, own = sheetRow.get(k), l = book.get(k) || {};
+      if (own) { if (!own.status && !own.feedback) own.feedback = c.text; continue; }
+      const project = l.project || (teamLeads.projectsIn(c.project).length ? c.project : '');
+      src.push({ kind: 'all', call: true, uid: p.id, who: p.name, owner: l.owner || p.owner, phone: c.phone, phoneRaw: c.phone, name: l.name || c.name, project, codes: teamLeads.projectsIn(project), source: c.source || sourceName(l.source) || 'Individual call', date: ddmmyyyy(c.at), status: '', feedback: c.text, key: `C|${c.phone}|`, tab: '' });
     }
     return { src, problems };
   }
@@ -336,9 +357,9 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     const seenNow = new Set();
     for (const s of src) {
       const id = s.uid + '|' + s.key; seenNow.add(id);
-      const prev = st.seen[id];
+      let prev = st.seen[id];
       if (!fromOk(s)) { tooOld++; continue; } // only rows dated on/after the start date are ever touched
-      if (!s.project && s.kind !== 'all') { skipped.push({ ...s, why: 'no project written yet – waits until it is' }); continue; }
+      if (!s.project && !/^(all|lead)$/.test(s.kind)) { skipped.push({ ...s, why: 'no project written yet – waits until it is' }); continue; }
       for (const t of targetsOf(s)) {
         const T = TT.get(t.tab);
         if (!T || T.error) { skipped.push({ ...s, target: t.tab, why: T?.error || `tab "${t.tab}" not found in the project-wise sheet` }); continue; }
@@ -349,19 +370,29 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
           add.push({ ...s, target: t.tab });
           continue;
         }
+        const row = T.rows[m.i] || [], ours = T.sync[3] >= 0 && clean(row[T.sync[3]]); // a row the sync wrote
+        if (T.kind === 'lead' && ours) { // its blanks are filled once the person writes them
+          if (s.project && !clean(row[T.col.project])) upd.push({ ...s, target: t.tab, i: m.i, field: 'project', old: '', value: s.project });
+          if (s.name && /^(na)?$/i.test(clean(row[T.col.client])) && !/^na$/i.test(s.name)) upd.push({ ...s, target: t.tab, i: m.i, field: 'name', old: '', value: s.name });
+        }
+        // it came from a call, now the person wrote it in their sheet: their words follow
+        if (s.kind === 'all' && !s.call && ours && clean(row[T.sync[2]]).endsWith(CALLS)) prev = { f: { status: clean(row[T.sync[0]]), feedback: clean(row[T.sync[1]]) } };
         if (!prev || (!base && s.kind !== 'all')) continue; // first time seen: remembered, nothing to write
         const n0 = upd.length;
         for (const f of ['status', 'feedback']) if (s[f] && s[f] !== (prev.f?.[f] || '')) upd.push({ ...s, target: t.tab, i: m.i, field: f, old: prev.f?.[f] || '', value: s[f] });
         // a row the sync wrote whose note cell is still empty while the sheet has a note now: fill it
-        const nc = T.kind === 'lead' ? T.col.feedback : T.col.status, row = T.rows[m.i] || [];
+        const nc = T.kind === 'lead' ? T.col.feedback : T.col.status;
         const note = T.kind === 'pot' ? [s.status, s.feedback].filter(Boolean).join(' – ') : T.kind === 'lead' ? s.status || s.feedback : s.status;
         if (T.kind === 'visit' && s.by && T.col.by >= 0 && !clean(row[T.col.by]) && T.sync[3] >= 0 && clean(row[T.sync[3]])) upd.push({ ...s, target: t.tab, i: m.i, field: 'by', old: '', value: s.by });
         if (upd.length === n0 && nc >= 0 && note && !clean(row[nc]) && T.sync[3] >= 0 && clean(row[T.sync[3]])) upd.push({ ...s, target: t.tab, i: m.i, field: 'note', old: '', value: note });
       }
     }
+    const alive = new Set(src.filter((s) => /^(lead|all)$/.test(s.kind)).map((s) => `${s.uid}|${s.kind === 'all' ? 'A|' : ''}${s.phone}`));
+    // a call that is in their sheet now, or a lead that got its project: not gone
+    const moved = (id) => id.split('|')[1] === 'C' || (id.endsWith('|') && alive.has(id.slice(0, -1)));
     const part = (uid, all) => uid + (all ? '|A' : '');
     const readOk = new Set(src.map((s) => part(s.uid, s.kind === 'all')));
-    for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !v.goneNoted && readOk.has(part(v.uid, id.split('|')[1] === 'A')) && v.ins && Object.keys(v.ins).length) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer synced from ${v.who}'s sheet (removed there, or not a potential lead any more) – kept in the project-wise sheet`, id });
+    for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !moved(id) && !v.goneNoted && readOk.has(part(v.uid, id.split('|')[1] === 'A')) && v.ins && Object.keys(v.ins).length) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer synced from ${v.who}'s sheet (removed there, or not a potential lead any more) – kept in the project-wise sheet`, id });
     // the project tabs and potentials first, then All Leads; newest first
     add.sort((a, b) => (a.kind === 'all') - (b.kind === 'all') || (dateOfCell(b.date) || 0) - (dateOfCell(a.date) || 0));
     const cap = older > 0 ? Math.min(older, MAX_NEW) : MAX_NEW;
@@ -390,10 +421,71 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
   function stopAll(why) { cfg().allOn = false; cfg().allWhy = why; cfg().allStoppedAt = now(); save(); }
   function stopWriting(why) { cfg().write = false; cfg().stoppedAt = now(); cfg().stoppedWhy = why; save(); }
-  const fromText = (s) => `${s.who}'s sheet${s.tab ? ' (' + s.tab + ')' : ''}`;
+  const fromText = (s) => s.call ? `${s.who} ${CALLS}` : `${s.who}'s sheet${s.tab ? ' (' + s.tab + ')' : ''}`;
   function report(s) {
     const long = String(s.feedback || '').length > 200 || /\n/.test(s.feedback || '');
     return [`Lead Owner: ${s.owner}`, s.by ? `Site Visit Done By: ${s.by}` : '', s.date ? `Dated: ${s.date}` : '', s.status ? `Status: ${s.status}` : '', s.feedback && !long ? `Response: ${s.feedback}` : '', '', long ? s.feedback : '', s.summary || ''].filter((x, i) => x || i === 5).join('\n').trim();
+  }
+
+  // the first row the team made by hand (from before the sync): the one with the coloured dropdown chips
+  const teamRow = (T) => T.rows.findIndex((r, i) => i > T.hi && r.some((v) => v) && !(T.sync[3] >= 0 && clean(r[T.sync[3]])) && (!(T.col.date >= 0) || (/^\d{4}-/.test(dayKey(r[T.col.date])) && dayKey(r[T.col.date]) < fromDay())));
+  async function enquiry(G, id, metaOf, have) {
+    const m = metaOf(ENQ), M = have.get(ENQ) || (m && { ...readTarget(m.title, 'lead', await G.get(id, q(m.title))), sheetId: m.sheetId });
+    return M && !M.error ? M : null;
+  }
+  // Colours: Google only keeps the chips of a dropdown when a cell is copied inside the sheet, not when it is written. So
+  // after the rows are in (and checked), the team's own row is copied onto them – look and dropdowns, no values. Apart from
+  // the writing, because Google refuses it on a tab with a filter on: then only the colours are missing.
+  async function paint(G, id, metaOf, tabs, placed) {
+    const runsOf = (rows) => { const out = []; for (const r of [...new Set(rows)].sort((a, b) => a - b)) { const l = out[out.length - 1]; if (l && l[1] === r) l[1]++; else out.push([r, r + 1]); } return out; };
+    const listOf = (v) => (v?.dataValidation?.condition?.type === 'ONE_OF_LIST' ? (v.dataValidation.condition.values || []).map((x) => x.userEnteredValue) : null);
+    for (const [t, T] of tabs) {
+      try {
+        if (!G.look) return;
+        let M = T, mi = teamRow(T);
+        if (mi < 0 && same(t, ALL)) { // All Leads has no look of its own: the Enquiry tab's
+          M = await enquiry(G, id, metaOf, tabs);
+          if (!M) continue;
+          mi = teamRow(M);
+        }
+        if (mi < 0) continue;
+        const cells = (await G.look(id, `${q(M.title)}!A${mi + 1}:${mi + 1}`))[0] || [];
+        const end = Math.min(...[M.width, ...M.sync].filter((c) => c >= 0)), reqs = [];
+        // [from column, to column] pairs: the whole row in the same tab, field by field into another one
+        const pairs = M === T ? Array.from({ length: end }, (_, c) => [c, c]) : Object.keys(T.col).filter((k) => T.col[k] >= 0 && M.col[k] >= 0).map((k) => [M.col[k], T.col[k]]);
+        const copy = (sr, sc, dc, n, rows, type) => { for (const [a, b] of runsOf(rows)) reqs.push({ copyPaste: { source: { sheetId: M.sheetId, startRowIndex: sr, endRowIndex: sr + 1, startColumnIndex: sc, endColumnIndex: sc + n }, destination: { sheetId: T.sheetId, startRowIndex: a, endRowIndex: b, startColumnIndex: dc, endColumnIndex: dc + n }, pasteType: type, pasteOrientation: 'NORMAL' } }); };
+        const fresh = placed.filter((p) => p.t === t && p.isNew).map((p) => p.row), isNew = new Set(fresh);
+        // once per tab: the rows written before this existed
+        let older = [], bare = [];
+        if (!st.painted?.[t]) {
+          older = T.rows.map((_, i) => i).filter((i) => i > T.hi && !isNew.has(i) && phones10(T.rows[i][T.col.phone]).length && (M !== T || clean(T.rows[i][T.sync[3]])));
+          if (M !== T && older.length) { const L = await G.look(id, `${q(T.title)}!A1:${T.rows.length}`); bare = older.filter((i) => !(L[i] || []).some((v) => v.userEnteredFormat?.backgroundColor)); } // a row someone coloured keeps its colour
+        }
+        if (M === T) copy(mi, 0, 0, end, fresh, 'PASTE_FORMAT'); else for (const [sc, dc] of pairs) copy(mi, sc, dc, 1, [...fresh, ...bare], 'PASTE_FORMAT');
+        const other = new Map(); // a value the team's dropdown does not have (e.g. "Old Data"): a row whose dropdown has it, with its colour
+        for (const [sc, dc] of pairs) {
+          const list = listOf(cells[sc]), chip = [], by = new Map();
+          if (!list) { if (cells[sc]?.dataValidation) copy(mi, sc, dc, 1, fresh, 'PASTE_DATA_VALIDATION'); continue; }
+          for (const i of [...fresh, ...older]) {
+            const v = clean(T.rows[i][dc]);
+            if (!v || list.some((x) => clean(x) === v)) { chip.push(i); continue; }
+            const k = sc + '|' + v;
+            if (!other.has(k)) {
+              let hit = -1;
+              const had = other.size < 20 ? M.rows.map((_, r) => r).filter((r) => r > M.hi && !(M === T && isNew.has(r)) && clean(M.rows[r][sc]) === v).slice(0, 1) : [];
+              for (const r of had) if ((listOf(((await G.look(id, `${q(M.title)}!A${r + 1}:${r + 1}`))[0] || [])[sc]) || []).some((x) => clean(x) === v)) hit = r;
+              other.set(k, hit);
+            }
+            if (other.get(k) >= 0) { if (!by.has(other.get(k))) by.set(other.get(k), []); by.get(other.get(k)).push(i); }
+            else if (isNew.has(i) || M !== T) chip.push(i);
+          }
+          copy(mi, sc, dc, 1, chip, 'PASTE_DATA_VALIDATION');
+          for (const [r, rows] of by) copy(r, sc, dc, 1, rows.filter((i) => M !== T || i !== r), 'PASTE_DATA_VALIDATION');
+        }
+        if (reqs.length) await G.batch(id, reqs);
+        (st.painted ||= {})[t] = now();
+      } catch (e) { console.error('[sheet sync] colours', t, String(e.message).slice(0, 200)); }
+    }
   }
 
   let running = null;
@@ -411,7 +503,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const metaOf = (t) => meta.find((x) => same(x.title, t));
       // the tabs this run may touch, read fresh
       const want = new Map();
-      for (const s of src) if (s.kind === 'all' ? fromOk(s) : s.project) for (const t of targetsOf(s)) want.set(t.tab, t.kind);
+      for (const s of src) if (s.kind === 'all' ? fromOk(s) : s.project || s.kind === 'lead') for (const t of targetsOf(s)) want.set(t.tab, t.kind);
       if (justAll) want.set(ALL, 'lead'); else if (!want.size) want.set(ENQ, 'lead');
       const TT = new Map(), raw = {};
       const found = [...want.keys()].filter((t) => metaOf(t));
@@ -470,26 +562,39 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const n = adds.length;
         // the team's own first row: its look (colours, fonts, bold dates, dropdown chips) is copied onto new rows,
         // and its dropdown lists say how a value must be spelt
-        const model = T.rows.findIndex((r, i) => i > T.hi && r.some((v) => v));
+        const first = T.rows.findIndex((r, i) => i > T.hi && r.some((v) => v));
+        const model = teamRow(T) > 0 ? teamRow(T) : first;
         const opts = [];
         let modelCells = null; // format + dropdown of each cell of the team's row, put on the new rows (works with filters on)
         const listOf = (v) => (v?.dataValidation?.condition?.type === 'ONE_OF_LIST' ? (v.dataValidation.condition.values || []).map((x) => x.userEnteredValue) : null);
         if (model > 0) {
           try {
-            const range = `${q(T.title)}!A${model + 1}:${model + 5}`;
-            if (G.look) { const rows = await G.look(id, range); modelCells = rows[0] || []; for (const r of rows) r.forEach((v, c) => { const o = listOf(v); if (o && !opts[c]) opts[c] = o; }); }
-            else if (G.dropdowns) for (const r of await G.dropdowns(id, range)) r.forEach((o, c) => { if (o && !opts[c]) opts[c] = o; });
+            for (const at of new Set([model, first])) {
+              const range = `${q(T.title)}!A${at + 1}:${at + 5}`;
+              const take = (r) => r.forEach((o, c) => { if (o) opts[c] = [...new Set([...(opts[c] || []), ...o])]; });
+              if (G.look) { const rows = await G.look(id, range); modelCells ||= rows[0] || []; for (const r of rows) take(r.map(listOf)); }
+              else if (G.dropdowns) for (const r of await G.dropdowns(id, range)) take(r);
+            }
+          } catch (e) { console.error('[sheet sync] row look', e.message); }
+        }
+        if (same(t, ALL) && teamRow(T) < 0 && G.look) { // All Leads has no dropdowns of its own: the Enquiry tab's lists
+          try {
+            const M = await enquiry(G, id, metaOf, TT), mi = M ? teamRow(M) : -1;
+            if (mi > 0) for (const r of await G.look(id, `${q(M.title)}!A${mi + 1}:${mi + 1}`)) for (const k of ['owner', 'source', 'project']) { const o = listOf(r[M.col[k]]); if (o && T.col[k] >= 0) opts[T.col[k]] = [...new Set([...(opts[T.col[k]] || []), ...o])]; }
           } catch (e) { console.error('[sheet sync] row look', e.message); }
         }
         const key = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-        const fit = (c, v) => { const o = opts[c]; if (!o || !v) return v; return o.find((x) => x === v) || o.find((x) => key(x) === key(v)) || v; };
+        // the dropdown's own spelling; a project by any of its names ("NAKSHATRA" → GGOVI)
+        const byCode = (o, v) => { const k = teamLeads.projectsIn(v); return k.length === 1 ? o.find((x) => { const y = teamLeads.projectsIn(x); return y.length === 1 && y[0] === k[0]; }) : null; };
+        const fit = (c, v) => { const o = opts[c]; if (!o || !v) return v; return o.find((x) => x === v) || o.find((x) => key(x) === key(v)) || (c === T.col.project && byCode(o, v)) || v; };
         if (n) {
           reqs.push({ insertDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: T.hi + 1, endIndex: T.hi + 1 + n }, inheritFromBefore: false } });
           T.fit = fit;
           adds.forEach((s, k) => {
             const r = new Array(need).fill(null);
             const set = (c, v) => { if (c >= 0 && v && r[c] == null) r[c] = T.fit(c, v); };
-            set(T.col.date, s.date || ddmmyyyy(now())); set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone);
+            set(T.col.date, ddmmyyyy(dateOfCell(s.date) || now())); // one way of writing dates: 16.12.2026
+            set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone);
             set(T.col.source, s.source); set(T.col.project, s.project);
             // "Status" written as a sentence is a comment: it goes to Feedback / Comments, not into the status dropdown
             if (T.kind === 'pot') { set(T.col.owner, s.owner); set(T.col.status, [s.status, s.feedback].filter(Boolean).join(' – ')); }
@@ -502,12 +607,13 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
             set(syncCol[0], s.status); set(syncCol[1], s.feedback); set(syncCol[2], fromText(s)); set(syncCol[3], when);
             const look = (v, c) => { const m = (modelCells && c < T.width && modelCells[c]) || {}; const o = v == null ? {} : cell(v); if (m.userEnteredFormat) o.userEnteredFormat = m.userEnteredFormat; if (m.dataValidation) o.dataValidation = m.dataValidation; return o; };
             reqs.push({ updateCells: { start: { sheetId: sid, rowIndex: T.hi + 1 + k, columnIndex: 0 }, rows: [{ values: r.map(look) }], fields: modelCells ? 'userEnteredValue,userEnteredFormat,dataValidation' : 'userEnteredValue' } });
-            placed.push({ t, row: T.hi + 1 + k, phone: s.phone });
+            placed.push({ t, row: T.hi + 1 + k, phone: s.phone, isNew: true });
           });
         }
         const at = (i) => (i > T.hi ? i + n : i);
         for (const u of ups) {
-          if (u.field === 'by') put(at(u.i), T.col.by, [fit(T.col.by, u.value)]);
+          const own = { by: T.col.by, project: T.col.project, name: T.col.client }[u.field];
+          if (own != null) put(at(u.i), own, [fit(own, u.value)]);
           else if (u.field !== 'note') put(at(u.i), syncCol[u.field === 'status' ? 0 : 1], [u.value]);
           put(at(u.i), syncCol[2], [fromText(u), when]);
           placed.push({ t, row: at(u.i), phone: u.phone });
@@ -529,17 +635,19 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         halt(why); noteAll(why); await alert('stopped – could not write to the sheet', why); throw new Error(why);
       }
       // 3. read back: every written row must carry the number we meant
-      const bad = [];
+      const bad = [], now2 = new Map();
       const back = G.batchGet ? await G.batchGet(id, touched.map((t) => q(TT.get(t).title))) : await Promise.all(touched.map((t) => G.get(id, q(TT.get(t).title))));
       for (const [ti, t] of touched.entries()) {
-        const A = readTarget(t, TT.get(t).kind, back[ti]);
+        const A = readTarget(TT.get(t).title, TT.get(t).kind, back[ti]);
         if (A.error) { bad.push(A.error); continue; }
+        now2.set(t, Object.assign(A, { sheetId: TT.get(t).sheetId }));
         for (const p of placed.filter((x) => x.t === t)) if (!phones10(A.rows[p.row]?.[A.col.phone]).includes(p.phone)) bad.push(`${t} row ${p.row + 1} (${p.phone})`);
       }
       if (bad.length) {
         const why = `After writing, these rows do not show the expected number: ${bad.slice(0, 10).join(', ')}. The tabs as they were are saved in backup ${file}; Google Sheets version history also has them.`;
         halt(why); await alert('stopped – a check after writing failed', why);
       }
+      else await paint(G, id, metaOf, now2, placed);
       // 4. history: in the sheet's "CRM Sync Log" tab and in the dashboard
       const log = [...P.add.map((s) => [when, s.who, s.name, s.phoneRaw || s.phone, s.project, s.target, s.kind === 'visit' ? 'new site visit' : s.kind === 'pot' ? 'new potential lead' : 'new lead', '', s.status || s.feedback || '', fromText(s)]),
         ...P.upd.map((u) => [when, u.who, u.name, u.phoneRaw || u.phone, u.project, u.target, u.field, u.old, u.value, fromText(u)])];

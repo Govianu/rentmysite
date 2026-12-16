@@ -7,12 +7,12 @@ const JOBS = {
     return require('./crm-leadsdata').readBook({ DATA_DIR, id, prev });
   },
   // Sales sheets → the project-wise sheet (lib/crm-sheetsync.js)
-  async sheetsync({ DATA_DIR, fn, params, settings, users, leadBook }) {
+  async sheetsync({ DATA_DIR, fn, params, settings, users, leadBook, calls = [] }) {
     const db = { settings }, was = JSON.stringify(settings.sheetSync || {});
     const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save() {}, now: Date.now, reads: false });
     const teamLeads = require('./crm-teamleads').create({ leadsData, db, save() {}, users: () => users });
     const own = require('./crm-ownleads').create({ DATA_DIR });
-    const ss = require('./crm-sheetsync').create({ DATA_DIR, db, save() {}, leadsData, teamLeads, users: () => users, leadBook: () => leadBook, onAllLeads: own.put, mail: async (to, subject, text) => { process.send({ mail: [to, subject, text] }); } });
+    const ss = require('./crm-sheetsync').create({ DATA_DIR, db, save() {}, leadsData, teamLeads, users: () => users, leadBook: () => leadBook, calls: () => calls, onAllLeads: own.put, mail: async (to, subject, text) => { process.send({ mail: [to, subject, text] }); } });
     const changed = () => { const a = JSON.parse(was), b = db.settings.sheetSync || {}, out = {}; for (const k of Object.keys(b)) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out[k] = b[k]; return out; };
     try { return { value: await ss[fn](...params), cfg: changed() }; }
     catch (e) { e.cfg = changed(); throw e; }
