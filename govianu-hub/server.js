@@ -477,7 +477,7 @@ r.get('/api/outreach', admin, h(async () => {
     const l = Object.values(db.leads).find((x) => out.isInstitution(x) && x.kind === c.kind && (x.campaign?.state || 'none') === 'none') || Object.values(db.leads).find((x) => out.isInstitution(x) && x.kind === c.kind);
     if (l) samples[label] = { to: l.name, text: out.firstMessage(l).text };
   }
-  return { settings: out.settings(), lists, samples, templates: await out.templateStatus(), running: Boolean(db.outreachRunning), status: db.outreachStatus || 'off', pausedReason: db.outreachPausedReason || '',
+  return { settings: out.settings(), lists, samples, templates: await out.templateStatus(), running: Boolean(db.outreachRunning), status: `${db.outreachStatus || 'off'}. ${out.todayText()}`, pausedReason: db.outreachPausedReason || '',
     sentToday: db.sentToday.date === today ? db.sentToday.pmb || 0 : 0, pmbNumber: Boolean(myop.pmbWaId()) };
 }));
 // upload a list: the .xlsx as it is (or a CSV)
@@ -522,7 +522,7 @@ r.get('/api/seekers', h(async (req) => {   // everyone on the team sees the list
     const l = Object.values(db.leads).find((x) => sk.isSeeker(x) && x.kind === k.key);
     if (l) samples[k.label] = { to: l.name, text: sk.firstMessage(l).text };
   }
-  return { settings: out.settings(), on: Boolean(out.settings().seekerAutopilot), status: db.seekerStatus || 'off', pausedReason: db.outreachPausedReason || '',
+  return { settings: out.settings(), on: Boolean(out.settings().seekerAutopilot), status: `${db.seekerStatus || 'off'}. ${out.todayText()}`, pausedReason: db.outreachPausedReason || '',
     stats: sk.stats(), stages: sk.STAGES, kinds: sk.KINDS.map((k) => ({ key: k.key, label: k.label })), samples, templates: await sk.templateStatus(),
     list: sk.list({ view: String(req.query.view || 'approaching'), kind: String(req.query.kind || '') }),
     sentToday: db.sentToday.date === today ? db.sentToday.pmb || 0 : 0, pmbNumber: Boolean(myop.pmbWaId()), formUrl: sk.FORM_URL };

@@ -224,6 +224,27 @@ async function autopilotTick(skipReason) {
   save();
 }
 
+// today's first messages from the PMB number in words: who they went to (both streams share the daily limit) and what
+// WhatsApp did with them. A message WhatsApp refuses is accepted first and reported as failed a little later.
+function todayText() {
+  const day = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), today = day(Date.now()), since = Date.now() - 86_400_000;
+  const by = { seeker: [], institution: [] };
+  for (const m of db.messages) {
+    if (!(m.at > since) || m.dir !== 'out' || m.by !== 'campaign' || m.channel === 'email' || day(m.at) !== today) continue;
+    const l = db.leads[m.phone];
+    if (isOutreach(l)) by[l.segment].push(m);
+  }
+  const line = (name, list) => {
+    if (!list.length) return `${name}: 0`;
+    const n = (...s) => list.filter((m) => s.includes(m.status)).length, why = {};
+    for (const m of list) if (m.status === 'failed') { const w = m.error ? require('./govianu').waError(m.error) : 'no reason given'; why[w] = (why[w] || 0) + 1; }
+    const top = Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([w, c]) => `${c}× ${w}`).join('; ');
+    const parts = [[n('delivered', 'read'), 'delivered'], [n('queued', 'sent'), 'not confirmed yet'], [n('failed'), 'failed']].filter(([c]) => c).map(([c, w]) => `${c} ${w}`);
+    return `${name}: ${list.length} (${parts.join(', ')}${top ? ' – ' + top : ''})`;
+  };
+  return `Today – ${line('space seekers', by.seeker)} · ${line('space providers', by.institution)}`;
+}
+
 const OPT_OUT = /^\s*(stop|unsubscribe|not interested|no thanks|not now|remove me)[\s.!]*$/i;
 
-module.exports = { isInstitution, approvedNow, KINDS, KIND, kindOf, TEMPLATES, templateOf, settings, isOutreach, firstMessage, templateStatus, createTemplates, importList, stats, autopilotTick, OPT_OUT, personName };
+module.exports = { todayText, isInstitution, approvedNow, KINDS, KIND, kindOf, TEMPLATES, templateOf, settings, isOutreach, firstMessage, templateStatus, createTemplates, importList, stats, autopilotTick, OPT_OUT, personName };
