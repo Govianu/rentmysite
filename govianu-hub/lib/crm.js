@@ -1527,7 +1527,7 @@ async function reachAssignedNotify(list, by = '') {
 // lines – then they reply anything to the Govianu number and the cards come again line by line.
 const groupWindow = (p) => { const c = hubDb().leads[p]; return Boolean(c && c.govWindowUntil && c.govWindowUntil - now() > 5 * 60_000); };
 async function groupCardText(p, lead) {
-  const myop = require('./myop'), text = reachCard(lead);
+  const myop = require('./myop'), text = require('./plain').plain(reachCard(lead));
   const r = await myop.sendText(p, text, 'govianu');
   hubDb().messages.push({ id: 'gc' + now() + Math.random().toString(36).slice(2, 6), myopId: r?.messageId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: true, via: 'Govianu number (lead card)' });
 }

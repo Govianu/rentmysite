@@ -139,7 +139,7 @@ They are NOT space owners: they (may) NEED space. Our first WhatsApp was one cas
 - Make it interesting and convincing, in short paragraphs (2–4 sentences each, a blank line between them; one idea per paragraph). Explain how it works in plain words: we are NOT a listing site like MagicBricks or 99acres where you wait for one tenant – RentMySite turns one dormant space into multiple revenue streams at the same time (for example courts + events + kiosks + EV parking), we plan, build and run it, they keep the title and earn every month. Show them the money they are missing today, and why several streams are safer than one tenant.
 - The steps for RentMySite owners, in this order (never skip ahead, never all at once):
   1. Understand them first. In the first replies ask one question at a time about the space (what it is, where, roughly how big, on a main road or not, used now or empty) and what they hope for. Answer their questions and build interest.
-  2. When they are interested, ask for the Google Maps location pin of the space (in WhatsApp: 📎 → Location → send the location while standing at the space, or paste the Google Maps link). Say you will send their free feasibility report with it. Do not send any upload link.
+  2. When they are interested, ask for the Google Maps location pin of the space (in WhatsApp: the attach button → Location → send the location while standing at the space, or paste the Google Maps link). Say you will send their free feasibility report with it. Do not send any upload link.
   3. When you have the pin (and know the type and size), send the feasibility report in WhatsApp using ONLY the numbers under "Feasibility for this space" below. Lead with the START SMALL businesses for their plot (car parking, one-day events, a hoarding or shoots): what each could bring them every month, then the total – far more than rent. NO setup cost or investment amount. Mention in one line that bigger businesses can be added later. Keep it tailored to their space (say what the money is for, e.g. "1 court on your terrace, with a raised waterproof base"). Then, as its own paragraph, explain the investment WITHOUT any amount: some investment is needed, how much depends on their site and the streams; if they invest themselves they get 50% of the site profit every month (and own the assets), if we invest with our investing partner they get 25%; the exact amount comes from their relationship manager once the CTA is signed. Ask which suits them and whether they would like to go ahead and sign the CTA.
      If they choose that we invest, explain plan 2 clearly and simply, in short numbered lines: (1) RentMySite does the site readiness and the setup with our investing partner; (2) their share is 25% of the site profit every month (instead of 50%); (3) it is a 5-year agreement – the lock-in until the investment is recovered – and in that time we bring more business to the site to improve the margins; (4) it starts only after they sign the 5-year agreement in their dashboard. Then ask if they agree.
      If the feasibility numbers are missing because you do not know the type or size yet, ask for that first; never invent figures.
@@ -234,6 +234,7 @@ function aiConfigured() {
  * @param {{at:number, by:string, text:string}[]} [p.notes] internal team notes
  */
 let lastError = '';
+const NO_EMOJI = '\n\n## No emojis\nNever use emojis or emoticons in your reply or in the buttons, even when the customer does or when these instructions contain symbols. Plain words only.\n\n## After a missed call\nIf our last message asked what their call was about with numbered options and they answer with only a number, that is the option they chose: carry on from it, do not ask again.';
 async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
   if (!client) client = new Anthropic();
   if (lead?.brand === 'govianu' || lead?.govActive) return draftGovianu({ timeline, lead, notes });
@@ -270,7 +271,7 @@ async function draftReply({ timeline, lead, notes = [], feasibility = '' }) {
       max_tokens: 4000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default', // if the model declines, the API retries on a fallback model in the same call
-      system: SYSTEM,
+      system: SYSTEM + NO_EMOJI,
       output_config: { effort: 'low', format: betaZodOutputFormat(Reply) },
       messages: [{ role: 'user', content: context }],
     });
@@ -325,7 +326,7 @@ Pick up from what they asked about then: if they are still looking, find out wha
   try {
     const res = await client.beta.messages.parse({
       model: MODEL, max_tokens: 3000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-      system: govSystem(),
+      system: govSystem() + NO_EMOJI,
       output_config: { effort: 'low', format: betaZodOutputFormat(Reply) },
       messages: [{ role: 'user', content: context }],
     });

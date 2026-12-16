@@ -17,8 +17,8 @@ const TEMPLATE = {
   components: [{ type: 'BODY', format: 'TEXT', text: TEXT, example: { name: 'Ravi', interest: 'a 3BHK in Govianu Nakshatra' } }],
 };
 // the casual opener (used once approved; until then the one above)
-const HI_NAME = 'govianu_hi_v1';
-const HI_TEXT = 'Hi {{name}} 👋 It\'s Govianu here – how have you been?';
+const HI_NAME = 'govianu_hi_v2', HI_OLD = 'govianu_hi_v1'; // v1 had an emoji: no longer sent
+const HI_TEXT = 'Hi {{name}}, it\'s Govianu here – how have you been?';
 const HI = { name: HI_NAME, language: 'en', category: 'marketing', type: 'template', components: [{ type: 'BODY', format: 'TEXT', text: HI_TEXT, example: { name: 'Ravi' } }] };
 const MAIN_NUMBER = () => String(process.env.GOVIANU_WA_NUMBER || '8069156374').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
 // project codes in the sheet → how we name them to the customer (the team can add more in the Projects tab)
@@ -363,7 +363,7 @@ function sheetStatus(r, text, lead) {
   return 'RNR';
 }
 function feedback(r, text, lastIn, lead) {
-  const parts = [`WhatsApp re-approach from ${r.from || MAIN_NUMBER()} on ${ddmmyyyy(r.sentAt)}${r.template === HI_NAME ? ' ("Hi")' : ''} – ${/Visit/.test(r.kind || '') ? 'visited' : 'enquired about'} ${r.interest || 'our projects'}.`];
+  const parts = [`WhatsApp re-approach from ${r.from || MAIN_NUMBER()} on ${ddmmyyyy(r.sentAt)}${[HI_NAME, HI_OLD].includes(r.template) ? ' ("Hi")' : ''} – ${/Visit/.test(r.kind || '') ? 'visited' : 'enquired about'} ${r.interest || 'our projects'}.`];
   if (/^Failed/.test(text)) parts.push(`Not delivered – ${text.replace(/^Failed\s*[–:-]\s*/, '')}.`);
   else if (text === 'Sent') parts.push('Sent, not delivered yet.');
   else if (text === 'Delivered') parts.push('Delivered, no reply yet.');
@@ -586,4 +586,6 @@ function start() {
   setInterval(() => { if (sourceId() && now() - (st().importedAt || 0) > 20 * 3600_000) importLeads().catch((e) => console.error('[re-approach import]', e.message)); }, 60 * 60_000).unref();
 }
 
-module.exports = { rowOf: (phone) => st().rows[phone] || null, makeTest, fixTestNumbers, spamList, bringBack, aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
+// the WhatsApp accounts the re-approach sends from (scripts/missed-call-templates.js)
+const accounts = () => [...new Set(senders().map((x) => acctOf(x.key)))];
+module.exports = { HI, accounts, rowOf: (phone) => st().rows[phone] || null, makeTest, fixTestNumbers, spamList, bringBack, aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };

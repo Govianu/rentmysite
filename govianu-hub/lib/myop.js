@@ -2,6 +2,7 @@
 // (documenter.getpostman.com/view/38426694/2sAXqy3evq).
 const { randomUUID } = require('crypto');
 const { db } = require('./store');
+const { plainAll } = require('./plain');
 
 const BASE = process.env.MYOP_BASE || 'https://publicapi.myoperator.co';
 const CALL_BASE = 'https://developers.myoperator.co';
@@ -102,6 +103,8 @@ function phoneNumberId(brand) {
 
 // Returns { messageId, refId }. brand 'pmb' sends from the PartnerMyBusiness number when it is set up.
 async function send(phone, data, brand) {
+  data = plainAll(data); // no emojis in any WhatsApp
+  if (data.type === 'text' && !String(data.context?.body || '').trim()) throw new Error('Nothing to send: the message has only emojis, and messages go without emojis');
   const refId = randomUUID();
   if (DRY_RUN) {
     console.log(`[MYOP DRY RUN] → ${phone}${waIdOf(brand) ? ` (from the ${reachIdOf(brand) ? 'Govianu re-approach ' + reachIdOf(brand) : brand} number)` : ''}: ${JSON.stringify(data).slice(0, 160)}`);

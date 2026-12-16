@@ -23,6 +23,7 @@
 //  - Deleting a row anywhere never deletes it elsewhere; it is noted in the history.
 // Every change is written to the "CRM Sync Log" tab of the same sheet and kept in the dashboard's history.
 const fs = require('fs');
+const { statusOf } = require('./crm-status');
 const path = require('path');
 const zlib = require('zlib');
 const { dateOfCell, retry } = require('./crm-leadsdata');
@@ -167,7 +168,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   load();
   const keep = () => { st.history = st.history.slice(-5000); st.runs = st.runs.slice(-60); fs.writeFileSync(FILE, JSON.stringify(st)); };
   // forget "added to <tab> earlier" for rows an Undo removed, so the next run may add them again (rows the team deletes stay out)
-  const forgetAdded = (tab, phones) => { for (const [id, v] of Object.entries(st.seen)) if (v.ins?.[tab] && id.split('|').some((x) => phones.has(x))) { delete v.ins[tab]; if (v.missing) delete v.missing[tab]; } };
+  const forgetAdded = (tab, phones) => { for (const k of Object.keys(st.autoStatus || {})) { const [t, p] = k.split('|'); if (t === tab && phones.has(p)) delete st.autoStatus[k]; } for (const [id, v] of Object.entries(st.seen)) if (v.ins?.[tab] && id.split('|').some((x) => phones.has(x))) { delete v.ins[tab]; if (v.missing) delete v.missing[tab]; } };
   // All leads rows that were only looked at (not added by us) need no memory of their own
   for (const [id, v] of Object.entries(st.seen)) if (/^[AC]$/.test(id.split('|')[1]) && !v.ins) delete st.seen[id];
   // one-time: every run so far was undone before Undo did this itself
@@ -509,6 +510,49 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     }
     return out;
   }
+  // Present Status from the Feedback, for the same rows: only an empty one, or one written here that the feedback no longer
+  // matches. A status the team chose (or emptied) stays theirs. st.autoStatus: what was written, per tab + number + person + date.
+  function statusesOf(T, t) {
+    const c = T.col || {};
+    if (T.error || T.kind !== 'lead' || !(c.status >= 0 && c.feedback >= 0 && c.date >= 0)) return [];
+    const out = [], had = st.autoStatus || {};
+    for (let i = T.hi + 1; i < T.rows.length; i++) {
+      const r = T.rows[i], k = dayKey(r[c.date]);
+      if (!/^\d{4}-\d\d-\d\d$/.test(k)) continue;
+      if (k < fromDay()) break;
+      const ph = phones10(r[c.phone])[0], v = ph && statusOf(r[c.feedback]);
+      if (!v) continue;
+      const id = [t, ph, clean(r[c.owner]).toLowerCase(), k].join('|'), is = clean(r[c.status]), was = had[id];
+      if (same(is, v) || (is ? !was || !same(is, was) : was && same(was, v))) continue;
+      out.push({ i, id, v });
+    }
+    return out;
+  }
+  async function fillStatus(G, id, tabs) {
+    let n = 0;
+    for (const [t, T] of tabs) {
+      try {
+        if ((!T.sheetId && T.sheetId !== 0) || !statusesOf(T, t).length) continue;
+        const N = readTarget(T.title, T.kind, await G.get(id, q(T.title))), todo = statusesOf(N, t); // as it is right now
+        if (!todo.length) continue;
+        // the column's dropdown says what may be written there, and how it is spelt
+        let list = null;
+        if (G.look) for (const at of new Set([todo[0].i, teamRow(N)].filter((x) => x >= 0))) {
+          const d = ((await G.look(id, `${q(T.title)}!A${at + 1}:${at + 1}`))[0] || [])[N.col.status]?.dataValidation?.condition;
+          if (d) { list = d.type === 'ONE_OF_LIST' ? (d.values || []).map((x) => x.userEnteredValue) : []; break; }
+        }
+        const word = (v) => String(v).toLowerCase().replace(/[^a-z]/g, '');
+        const put = todo.map((x) => ({ ...x, v: list ? list.find((o) => word(o) === word(x.v)) : x.v })).filter((x) => x.v);
+        if (!put.length) continue;
+        await G.batch(id, put.map((x) => ({ updateCells: { start: { sheetId: T.sheetId, rowIndex: x.i, columnIndex: N.col.status }, rows: [{ values: [{ userEnteredValue: { stringValue: x.v } }] }], fields: 'userEnteredValue' } })));
+        for (const x of put) (st.autoStatus ||= {})[x.id] = x.v;
+        n += put.length;
+      } catch (e) { console.error('[sheet sync] status', t, String(e.message).slice(0, 200)); }
+    }
+    const keys = Object.keys(st.autoStatus || {});
+    for (const k of keys.slice(0, Math.max(0, keys.length - 30000))) delete st.autoStatus[k];
+    return n;
+  }
   async function latestFirst(G, id, tabs) {
     for (const [t, T] of tabs) {
       try {
@@ -567,7 +611,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         }
       };
       if (!write || (!P.add.length && !P.upd.length)) {
-        if (write) { remember(); noteAll(); await latestFirst(G, id, TT); }
+        if (write) { remember(); noteAll(); result.statuses = await fillStatus(G, id, TT); await latestFirst(G, id, TT); }
         st.runs.push(result); if (!justAll) st.lastRun = result; if (write && !justAll && !problems.some((p) => p.error)) st.lastError = null; keep();
         return result;
       }
@@ -632,7 +676,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
             // "Status" written as a sentence is a comment: it goes to Feedback / Comments, not into the status dropdown
             if (T.kind === 'pot') { set(T.col.owner, s.owner); set(T.col.status, [s.status, s.feedback].filter(Boolean).join(' – ')); }
             else if (T.kind === 'lead') {
-              // Present Status is left for the team (not decided yet); their Status note → Comments / Feedback, like the team does
+              // Present Status: fillStatus, from the feedback. Their Status note → Comments / Feedback, like the team does
               set(T.col.owner, s.owner);
               set(T.col.feedback, s.status || s.feedback);
             }
@@ -680,7 +724,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const why = `After writing, these rows do not show the expected number: ${bad.slice(0, 10).join(', ')}. The tabs as they were are saved in backup ${file}; Google Sheets version history also has them.`;
         halt(why); await alert('stopped – a check after writing failed', why);
       }
-      else { await paint(G, id, metaOf, now2, placed); await latestFirst(G, id, new Map([...TT, ...now2])); }
+      else { const all = new Map([...TT, ...now2]); await paint(G, id, metaOf, now2, placed); result.statuses = await fillStatus(G, id, all); await latestFirst(G, id, all); }
       // 4. history: in the sheet's "CRM Sync Log" tab and in the dashboard
       const log = [...P.add.map((s) => [when, s.who, s.name, s.phoneRaw || s.phone, s.project, s.target, s.kind === 'visit' ? 'new site visit' : s.kind === 'pot' ? 'new potential lead' : 'new lead', '', s.status || s.feedback || '', fromText(s)]),
         ...P.upd.map((u) => [when, u.who, u.name, u.phoneRaw || u.phone, u.project, u.target, u.field, u.old, u.value, fromText(u)])];

@@ -1,5 +1,6 @@
 const { db, save, normPhone, fill, uid, now, employee, logActivity, notify, BRANDS } = require('./store');
 const myop = require('./myop');
+const { plain } = require('./plain');
 const { draftReply, aiConfigured } = require('./ai');
 const { sendMail, mailConfigured } = require('./mail');
 const { upsertLead, autoAssign, skipReason } = require('./leads');
@@ -152,6 +153,7 @@ async function alertEmployee(emp, text, phone, { email = false } = {}) {
   notify(emp.id, text, phone);
   // On the phone the alert opens the lead itself (or the "waiting for reply" list for a reminder about several)
   text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;
+  text = plain(text); // WhatsApp goes without emojis
   const p = normPhone(emp.phone);
   if (p && myop.configured()) {
     const { templateName, variable } = db.settings.staffAlert;
@@ -549,20 +551,29 @@ async function finalizeCall(c) {
       if (had) await gov.alertSales(lead, `📞 ${lead.name || fmtPhone(lead.phone)} called the Govianu number again and we missed it. Please call back.`);
       return;
     }
-    await missedCallReply(lead).catch((e) => console.error('[missed-call reply]', lead.phone, e.message));
+    await missedCallReply(lead, c.lineBrand || lead.brand).catch((e) => console.error('[missed-call reply]', lead.phone, e.message));
     const owner = employee(lead.assignedTo);
     if (shouldAlert(lead)) for (const e of owner && !isShared(owner) ? [owner] : alertTeam(lead.brand)) await alertEmployee(e, `📞 Missed call from ${lead.name || fmtPhone(lead.phone)} (${lead.brand}). Please call back${owner && !isShared(owner) ? '' : ' – first to call gets this lead'}.`, lead.phone);
   }
 }
 
-// WhatsApp to a caller we missed: "busy right now, we will call you back as soon as possible".
+// WhatsApp to a caller we missed: what was the call about? – by the number they called (RentMySite / PartnerMyBusiness,
+// lib/missedcall.js). Until WhatsApp approves that template: "busy right now, which project did you call about?".
 // Free text inside the 24-hour window, otherwise the approved template. At most once per repeatAfterHours.
-async function missedCallReply(lead) {
+async function missedCallReply(lead, brand) {
   const m = db.settings.missedCall || {};
   if (!m.enabled || !myop.configured()) return;
   if (lead.missedReplyAt && now() - lead.missedReplyAt < (m.repeatAfterHours || 6) * 60 * MIN) return;
   const first = String(lead.name || '').trim().split(/\s+/)[0];
   const name = first && /^[A-Za-z][A-Za-z.]{1,20}$/.test(first) ? first[0].toUpperCase() + first.slice(1).toLowerCase() : 'there';
+  const own = require('./missedcall'), q = own.ASK[brand];
+  if (q && (windowOpen(lead) || await own.approved(q.name, waBrandOf(lead)))) {
+    const shown = q.text.replace('{{name}}', name);
+    await hubSend(null, lead.phone, windowOpen(lead) ? { text: shown, by: 'ai' } : { template: q.name, templateBody: { name }, shownText: shown, by: 'ai' });
+    lead.missedReplyAt = now();
+    logActivity(null, 'ai_reply', lead, `Missed call on the ${BRANDS[brand]?.name || brand} number – asked on WhatsApp what the call was about`);
+    return save();
+  }
   const text = String(m.text || '').replace(/^Hi,/, 'Hi {{name}},').replace(/\{\{name\}\}/g, name);
   if (windowOpen(lead) && text) {
     await hubSend(null, lead.phone, { text, by: 'ai' });
@@ -642,6 +653,9 @@ async function hubSend(user, phone, { text, template, templateBody, headerMediaU
   const lead = db.leads[phone];
   if (!lead) throw new Error('Unknown lead');
   const via = waBrandOf(lead);
+  // no emojis in what goes out; the chat shows what was sent
+  if (text && !template && !plain(text)) throw new Error('Messages go without emojis – please write a few words');
+  text = plain(text); shownText = plain(shownText); buttons = (buttons || []).map((b) => plain(String(b)));
   let r;
   let shown;
   if (template) {
@@ -855,7 +869,7 @@ async function aiReply(phone) {
   lead.aiSummary = out.summary; lead.aiSummaryAt = now();
   if (isGov) {
     if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
-    if (out.reply.trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; console.log(`[ai] answered …${String(phone).slice(-4)} from ${lead.waVia || 'govianu'}`); }
+    if (plain(out.reply).trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; console.log(`[ai] answered …${String(phone).slice(-4)} from ${lead.waVia || 'govianu'}`); }
     else console.log(`[ai] …${String(phone).slice(-4)}: no reply needed (${out.stage})`);
     if (lead.staffChat) return save(); // a colleague testing: never given to Sales
     // a re-approached lead who looks like a buyer: on the potentials list, not assigned – the people who look after them are told
@@ -897,7 +911,7 @@ async function aiReply(phone) {
     nurture();
   }
   await markHot(lead);
-  if (out.reply.trim() && out.stage !== 'no_reply_needed') {
+  if (plain(out.reply).trim() && out.stage !== 'no_reply_needed') {
     await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons });
     pend.aiReplied = true;
   }
@@ -1220,4 +1234,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { rmsSteps, ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { finalizeCall, rmsSteps, ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
