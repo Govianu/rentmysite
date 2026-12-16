@@ -344,7 +344,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const k = p.id + '|' + c.phone, own = sheetRow.get(k), l = book.get(k) || {};
       if (own) { if (!own.status && !own.feedback) own.feedback = c.text; continue; }
       const project = l.project || (teamLeads.projectsIn(c.project).length ? c.project : '');
-      src.push({ kind: 'all', call: true, uid: p.id, who: p.name, owner: l.owner || p.owner, phone: c.phone, phoneRaw: c.phone, name: l.name || c.name, project, codes: teamLeads.projectsIn(project), source: c.source || sourceName(l.source) || 'Individual call', date: ddmmyyyy(c.at), status: '', feedback: c.text, key: `C|${c.phone}|`, tab: '' });
+      src.push({ kind: 'all', call: true, uid: p.id, who: p.name, owner: l.owner || p.owner, phone: c.phone, phoneRaw: c.raw || c.phone, name: l.name || c.name, project, codes: teamLeads.projectsIn(project), source: c.source || sourceName(l.source) || 'Individual call', date: ddmmyyyy(c.at), status: '', feedback: c.text, key: `C|${c.phone}|`, tab: '' });
     }
     return { src, problems };
   }

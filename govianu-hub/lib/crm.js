@@ -1765,7 +1765,7 @@ const withMarks = (rows) => rows.map(([r, head]) => ({ phones: rowPhones(r, head
 // (the reading and writing happens in a separate process, lib/sheet-worker.js, which gets only the settings it needs)
 // the team's calls on the CRM → the All Leads tab; a problem here never holds up the sheets
 const callRows = () => {
-  try { const ids = new Set(teamLeads.team().map((m) => m.id)); return require('./crm-callrows').rows({ team: db.users.filter((u) => ids.has(u.id)), from: sheetSync.allStatus().from, staff: staffPhones() }); }
+  try { const ids = new Set(teamLeads.team().map((m) => m.id)); return require('./crm-callrows').rows({ team: db.users.filter((u) => ids.has(u.id)), from: sheetSync.allStatus().from }); }
   catch (e) { console.error('[sheet sync] calls', e.message); return []; }
 };
 const syncRemote = (fn, params) => sheetJobs.run('sheetsync', () => ({
