@@ -189,7 +189,7 @@ async function importSheet(link, tab = 'All Space Seekers') {
 
 // where each seeker stands
 function stage(l) {
-  if (l.optedOut || l.aiFlag === 'not_interested' || l.stage === 'lost') return 'stopped';
+  if (l.optedOut || l.aiFlag === 'not_interested' || l.stage === 'lost' || require('./leadmark').muted(l.phone)) return 'stopped';
   if (l.ctaSignedAt || l.potential === true) return 'potential';
   if (l.seekerFormAt || l.agreedAt) return 'interested';
   if (l.lastInboundAt || l.campaign?.state === 'replied') return 'replied';

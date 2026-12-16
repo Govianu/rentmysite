@@ -1343,6 +1343,7 @@ const deskSees = (u, lead) => onDesk(u) && (!lead.salesId || govOf().deskIds().i
 // looks after the re-approach potentials (HR / admin pick them; any team): sees them all and can give them to anyone in Sales
 const reachMgr = (u) => Boolean(u && govOf().reachLeadIds().includes(u.id));
 const reachSees = (u, lead) => reachMgr(u) && Boolean(lead.govReach) && !lead.govMissedAt;
+const marks = require('./leadmark');
 function govLead(req) {
   const lead = hubDb().leads[require('./store').normPhone(req.params.phone) || String(req.params.phone)];
   if (!lead || !govOf().everGov(lead)) throw err(404, 'Caller not found');
@@ -1377,6 +1378,7 @@ function govRow(lead) {
   const status = lead.spam ? 'spam' : cb.connected ? 'called' : cb.at ? 'tried' : lastHuman && (!lastIn || lastHuman.at > lastIn.at) ? 'replied' : lastIn ? 'waiting' : lead.missedReplyAt ? 'asked' : 'new';
   return {
     phone: lead.phone, name: lead.name || '', salesId: lead.salesId || '', salesName: lead.salesName || '', assignedAt: lead.salesAssignedAt || null,
+    mark: marks.get(lead.phone)?.m || '', markBy: marks.get(lead.phone)?.by || '',
     missedAt: lead.govMissedAt || null, missedCount: lead.govMissedCount || 0, calledBackAt: cb.at, calledBack: cb.connected, triedBy: cb.triedBy, spam: Boolean(lead.spam), spamBy: lead.spamBy || '',
     assignedBy: lead.salesAssignedBy === 'turn' ? 'in turn' : lead.salesAssignedBy ? 'by ' + lead.salesAssignedBy : '',
     pickedBy: cb.by, pickedAt: cb.pickedAt, pickedHow: cb.how, calledAt: ins.length ? ins[ins.length - 1].at : lead.govMissedAt || null, callsIn: ins.length, callsMissed: ins.filter((c) => c.status !== 'bridged').length,
@@ -1563,7 +1565,7 @@ async function reachRemindTick() {
   const from = (st.db.settings.reachRemindFrom ||= now()); // only potentials given from when this started (not every old one at once)
   let n = 0;
   for (const l of Object.values(hubDb().leads)) {
-    if (!g.isReachPot(l) || l.govRemoved || l.spam || l.testNumber || l.staffChat || l.optedOut || l.aiFlag === 'not_interested' || l.stage === 'lost') continue;
+    if (!g.isReachPot(l) || marks.muted(l.phone) || l.govRemoved || l.spam || l.testNumber || l.staffChat || l.optedOut || l.aiFlag === 'not_interested' || l.stage === 'lost') continue;
     // alerts held on a day off, sent now that they are back
     if (l.reachHeldNew && g.reachLeads().some(workingToday)) { await reachNewNotify(l); n++; }
     if (!l.salesId) continue; // not assigned yet
@@ -1610,7 +1612,7 @@ router.post('/api/reachpots/giveall', h(async (req) => {
   if (!canReach(req)) throw err(403, 'HR or admin only');
   const g = govOf(), u = g.salesById(String(req.body.uid || ''));
   if (!u) throw err(400, 'Choose someone in the Sales team');
-  const st = require('./store'), list = Object.values(hubDb().leads).filter((l) => g.isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !l.salesId);
+  const st = require('./store'), list = Object.values(hubDb().leads).filter((l) => g.isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !l.salesId && !marks.muted(l.phone));
   for (const l of list) {
     delete l.reachHeldNew;
     Object.assign(l, { salesId: u.id, salesName: u.name, salesAssignedAt: Date.now(), salesAssignedBy: req.u.name });
@@ -1633,7 +1635,7 @@ function reachMail(date = today()) {
   const reachSet = new Set(reach.map((l) => l.phone));
   const ins = hdb.messages.filter((m) => m.dir === 'in' && reachSet.has(m.phone));
   const repliedEver = new Set(ins.map((m) => m.phone)), repliedToday = new Set(ins.filter((m) => m.at >= start && m.at < end).map((m) => m.phone));
-  const rows = reachPotRows(null, true), newToday = rows.filter((r) => r.potAt >= start && r.potAt < end), blank = rows.filter((r) => !r.salesId), notCalled = rows.filter((r) => r.salesId && !r.reachCalled);
+  const rows = reachPotRows(null, true).filter((r) => !r.mark), newToday = rows.filter((r) => r.potAt >= start && r.potAt < end), blank = rows.filter((r) => !r.salesId), notCalled = rows.filter((r) => r.salesId && !r.reachCalled);
   const who = (r) => `${r.name || phoneText(r.phone)} (${r.salesId ? 'given to ' + r.salesName : 'not assigned yet'})`;
   const text = [`📊 Re-approach – ${longDay(date)}`,
     `Today: ${repliedToday.size} responded · ${newToday.length} new potential${newToday.length === 1 ? '' : 's'}${newToday.length ? ': ' + newToday.slice(0, 8).map(who).join(', ') + (newToday.length > 8 ? ' …' : '') : ''}`,
@@ -1737,7 +1739,17 @@ router.post('/api/sheet/sync', mgr, h(async () => {
 // ───────── Leads data: the whole Govianu leads workbook (every tab), read-only, for HR / admin and Sales
 const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save, now });
 const ldOk = () => {}; // everyone signed in sees All leads
-const teamLeads = require('./crm-teamleads').create({ leadsData, db, save, users: () => db.users, potOf: (uid) => require('./store').db.leadBook?.[uid]?.potRows || null });
+const teamLeads = require('./crm-teamleads').create({ leadsData, db, save, users: () => db.users, potOf: (uid) => require('./store').db.leadBook?.[uid]?.potRows || null, hidden: (r, head) => rowMark(r, head).mark === 'delete' });
+// the mobile numbers of a row of the leads sheet, and its mark (For review / deleted)
+const numCols = new WeakMap();
+const numCol = (head) => { if (!numCols.has(head)) numCols.set(head, head.findIndex((h) => /number|mobile|phone|contact\s*no|^no\s*:?$/i.test(String(h).trim()) && !/lead\s*id|alternate|\balt\b/i.test(h))); return numCols.get(head); };
+const rowPhones = (r, head) => { const c = numCol(head); return c >= 0 ? require('./crm-sheetsync').phones10(r[c]) : []; };
+const rowMark = (r, head) => {
+  const book = hubDb().settings.leadMarks; if (!book) return { mark: '' };
+  for (const p of rowPhones(r, head)) if (book[p]) return { mark: book[p].m, by: book[p].by };
+  return { mark: '' };
+};
+const withMarks = (rows) => rows.map(([r, head]) => ({ phones: rowPhones(r, head), ...rowMark(r, head) }));
 // individual Sales sheets → the project-wise sheet (Enquiry tab) → the CRM; preview until an admin presses Start
 const sheetSync = require('./crm-sheetsync').create({ DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
 const adminOnly = (req) => { if (req.u.role !== 'admin') throw err(403, 'Admins only'); };
@@ -1757,7 +1769,10 @@ router.get('/api/leadsdata/tab', h((req) => {
   ldOk(req);
   const title = String(req.query.title || ''), on = teamSees(req);
   const project = on ? String(req.query.project || '') : '';
-  const out = leadsData.page(title, { q: req.query.q, page: req.query.page, per: req.query.per, filter: teamLeads.projectFilter(title, project) });
+  const byProject = teamLeads.projectFilter(title, project);
+  const out = leadsData.page(title, { q: req.query.q, page: req.query.page, per: req.query.per, filter: (r, head) => (!byProject || byProject(r, head)) && rowMark(r, head).mark !== 'delete' });
+  Object.assign(out, { marks: withMarks(out.rows.map((r) => [r, out.head])), canMark: Boolean(req.mgr) && numCol(out.head) >= 0 });
+  if (req.mgr && title === 'All Leads') out.fill = { ...sheetSync.allStatus(), admin: req.u.role === 'admin' };
   return on ? { ...out, projects: teamLeads.projectOptions(title), project } : out;
 }));
 // Team Wise Leads: the Sales team (from the dashboard), then one person's All leads / Potential leads / Site visits
@@ -1775,7 +1790,35 @@ router.get('/api/teamleads/sync-plan', mgr, h(() => {
     people: teamLeads.team().map((m) => { const i = lb.info(m.id); return { name: m.name, linked: i.linked, source: i.source, sheetUrl: i.sheetUrl, file: i.file, tabs: i.tabs || [], error: i.error || '' }; }),
   };
 }));
-router.get('/api/teamleads/:uid', h((req) => { teamOk(req); return teamLeads.member(String(req.params.uid), String(req.query.kind || 'all'), { q: req.query.q, page: req.query.page, per: req.query.per }); }));
+router.get('/api/teamleads/:uid', h((req) => {
+  teamOk(req);
+  const out = teamLeads.member(String(req.params.uid), String(req.query.kind || 'all'), { q: req.query.q, page: req.query.page, per: req.query.per });
+  return { ...out, marks: withMarks(out.full.map((x) => [x.row, x.head])), canMark: Boolean(req.mgr || (isSales(req.u) && req.u.id === String(req.params.uid))) };
+}));
+// For review / Delete on any lead, by its number(s): while marked nobody gets an alert or reminder about it.
+// HR / admin: every lead. Sales: the ones given to them or on their own lists. The re-approach people: those potentials.
+const mayMark = (req, phone) => {
+  if (req.mgr) return true;
+  const ten = marks.ten(phone), lead = hubDb().leads[require('./store').normPhone(ten)];
+  if (marks.get(ten)?.byId === req.u.id) return true;
+  if (lead && (lead.salesId === req.u.id || reachSees(req.u, lead))) return true;
+  return isSales(req.u) && teamLeads.owns(req.u.id, ten);
+};
+router.post('/api/leadmark', h((req) => {
+  const phones = [...new Set((Array.isArray(req.body.phones) ? req.body.phones : [req.body.phone]).map(marks.ten).filter(Boolean))].slice(0, 5), m = String(req.body.mark || '');
+  if (!phones.length) throw err(400, 'This lead has no mobile number');
+  if (!phones.every((p) => mayMark(req, p))) throw err(403, 'This lead is with someone else in Sales');
+  for (const p of phones) if (m) marks.set(p, m, { by: req.u.name, byId: req.u.id, name: String(req.body.name || '').slice(0, 80) }); else marks.clear(p, req.u.name);
+  return { ok: true, mark: m };
+}));
+router.get('/api/leadmarks', h((req) => ({ rows: marks.list().filter((x) => mayMark(req, x.phone)).slice(0, 500).map(({ byId, ...x }) => x) })));
+router.post('/api/allleads/fill', mgr, h(async (req) => {
+  adminOnly(req);
+  let out;
+  try { out = await sheetSync.fillAll(req.u.name); } catch (e) { throw err(400, e.message); }
+  await leadsData.sync().catch(() => {});
+  return out;
+}));
 router.post('/api/leadsdata/sync', mgr, h(async (req) => { ldOk(req); try { return await leadsData.sync(); } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));
 router.post('/api/leadsdata/link', mgr, h(async (req) => { leadsData.link(req.body.link); return leadsData.sync().catch(() => leadsData.summary()); }));
 

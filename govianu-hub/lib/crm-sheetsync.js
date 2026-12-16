@@ -33,6 +33,7 @@ const TUMKUR_CODES = new Set(['BELAGUMBA', 'JAGANATHPURA', 'ANTHARASANAHALLI', '
 const LOG_TAB = 'CRM Sync Log';
 const SYNC_COLS = ['CRM sync: status', 'CRM sync: feedback', 'CRM sync: from', 'CRM sync: updated'];
 const MAX_NEW = Number(process.env.SHEETSYNC_MAX_NEW) || 150;
+const MAX_ALL = Number(process.env.SHEETSYNC_MAX_ALL) || 500; // All Leads rows per run (its own limit, so potentials never wait for them)
 const MAX_UPDATES = Number(process.env.SHEETSYNC_MAX_UPDATES) || 600;
 const LEAD_TAB = /^\s*all\s*leads?\s*$/i;
 const VISIT_TAB = /^\s*site\s*visits?\s*$/i;
@@ -163,8 +164,10 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   const targetId = () => leadsData.sheetId();
   // rows dated before this day (or with no readable date) are never added or updated
   const fromDay = () => cfg().from || process.env.SHEET_SYNC_FROM || '2026-12-12';
-  const allFrom = () => cfg().allFrom || process.env.SHEET_SYNC_ALL_FROM || '2026-12-16';
+  const allFrom = () => cfg().allFrom || process.env.SHEET_SYNC_ALL_FROM || '2026-12-14';
   const fromOk = (s) => { const t = dateOfCell(s.date); return Boolean(t) && dayKey(s.date) >= (s.kind === 'all' ? allFrom() : fromDay()); };
+  // the All Leads tab fills by itself from everyone's linked sheet, also while the rest of the sync is off or a person is not ticked
+  const allOn = () => cfg().allOn !== false;
   const tabsText = () => cfg().tabs || DEFAULT_TABS;
   const tabMap = () => { const m = new Map(); for (const l of tabsText().split('\n')) { const [c, ...t] = l.split('='); if (c && t.length && clean(t.join('='))) m.set(clean(c).toUpperCase(), clean(t.join('='))); } return m; };
 
@@ -267,21 +270,25 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
 
   // read the two tabs of every personal sheet
-  async function readPeople() {
+  async function readPeople(onlyAll = false) {
     const src = [], problems = [];
     const G = await g();
-    for (const p of chosen()) {
+    for (const p of people()) {
+      const justAll = onlyAll || !p.on; // not ticked: only their All leads rows, for the All Leads tab
+      if (justAll && !onlyAll && !allOn()) continue;
+      const error = p.on; // a sheet nobody ticked never stops or alarms the sync
       if (!p.sheetId) { problems.push({ who: p.name, why: p.file ? 'uploaded a file, not a Google Sheet – cannot sync' : 'no sheet linked' }); continue; }
       try {
         const titles = (await G.meta(p.sheetId)).filter((x) => !x.hidden).map((x) => x.title);
         const leadT = titles.find((t) => LEAD_TAB.test(t)), visitT = titles.find((t) => VISIT_TAB.test(t)), potT = titles.find((t) => POT_TAB.test(t));
         if (!leadT) problems.push({ who: p.name, why: 'no "All leads" tab in their sheet' });
-        const want = [[leadT, '!A1:Z8000'], [visitT, '!A1:Z4000'], [potT, '!A1:Z4000']].filter((x) => x[0]);
+        const want = [[leadT, '!A1:Z8000'], [visitT, '!A1:Z4000'], [potT, '!A1:Z4000']].filter((x) => x[0] && (!justAll || x[0] === leadT));
+        if (!want.length) continue;
         const got = G.batchGet ? await G.batchGet(p.sheetId, want.map(([t, r]) => q(t) + r)) : await Promise.all(want.map(([t, r]) => G.get(p.sheetId, q(t) + r)));
         const vals = (t) => (t ? got[want.findIndex((x) => x[0] === t)] : null);
         const leads = leadT ? readPersonalTab(vals(leadT), 'lead').rows : [];
-        const visits = visitT ? readPersonalTab(vals(visitT), 'visit').rows : [];
-        const pots = potT ? readPersonalTab(vals(potT), 'lead').rows : [];
+        const visits = visitT && !justAll ? readPersonalTab(vals(visitT), 'visit').rows : [];
+        const pots = potT && !justAll ? readPersonalTab(vals(potT), 'lead').rows : [];
         // columns in another order than the template (DATE, LEAD OWNER, CUSTOMER NAME, NUMBER, SOURCE, PROJECT…) would put
         // every value in the wrong column of the project-wise sheet: such a tab is not synced at all
         const odd = (rows, name) => {
@@ -292,22 +299,22 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
           return '';
         };
         const bad = [leadT && odd(leads, leadT), potT && odd(pots, potT)].filter(Boolean);
-        if (bad.length) { problems.push({ who: p.name, error: true, why: bad.join('; ') + ' – the columns do not match the template, so this sheet is not synced. Put the columns in the template order.' }); continue; }
+        if (bad.length) { problems.push({ who: p.name, error, why: bad.join('; ') + ' – the columns do not match the template, so this sheet is not synced. Put the columns in the template order.' }); continue; }
         const byPh = new Map(leads.map((l) => [l.phone, l]));
         const mine = new Map();
-        const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : x.kind === 'all' ? `A|${x.phone}|${pk}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
+        const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : x.kind === 'all' ? `A|${x.phone}|${pk}` : `${x.phone}|${pk}`; const had = mine.get(x.key); if (had && (dateOfCell(had.date) || 0) > (dateOfCell(x.date) || 0)) return; mine.set(x.key, x); }; // the same lead twice: the newest row
         const potPh = new Set(pots.map((l) => l.phone));
         // only potential leads go to the project-wise sheet: the All leads row when there is one, else the potential-leads row itself
         const onlyPot = cfg().onlyPotential !== false;
-        for (const l of leads) if (!onlyPot || potPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
+        if (!justAll) for (const l of leads) if (!onlyPot || potPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
         if (onlyPot) for (const l of pots) if (!byPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: potT });
         for (const l of pots) add({ ...l, source: sourceName(l.source), potential: true, kind: 'pot', uid: p.id, who: p.name, owner: l.owner || byPh.get(l.phone)?.owner || p.owner, tab: potT });
-        for (const l of leads) add({ ...l, source: sourceName(l.source), kind: 'all', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
+        if (onlyAll || allOn()) for (const l of leads) add({ ...l, source: sourceName(l.source), kind: 'all', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
         for (const v of visits) { const l = byPh.get(v.phone) || {}; add({ ...v, kind: 'visit', uid: p.id, who: p.name, owner: l.owner || p.owner, source: sourceName(v.source || l.source || ''), day: dayKey(v.date), tab: visitT }); }
         src.push(...mine.values());
       } catch (e) {
         const m = e.message + ' ' + JSON.stringify(e.response?.data || '');
-        problems.push({ who: p.name, error: true, why: /403|permission/i.test(m) ? `share this sheet with ${serviceEmail() || 'the service account'} (Viewer is enough)` : /Office file|not supported for this document|FAILED_PRECONDITION/i.test(m) ? 'this is an Excel file in Drive – File → Save as Google Sheets and link the new sheet' : String(e.message).slice(0, 160) });
+        problems.push({ who: p.name, error, why: /403|permission/i.test(m) ? `share this sheet with ${serviceEmail() || 'the service account'} (Viewer is enough)` : /Office file|not supported for this document|FAILED_PRECONDITION/i.test(m) ? 'this is an Excel file in Drive – File → Save as Google Sheets and link the new sheet' : String(e.message).slice(0, 160) });
       }
     }
     return { src, problems };
@@ -334,7 +341,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
           add.push({ ...s, target: t.tab });
           continue;
         }
-        if (!prev || !base) continue; // first time seen: remembered, nothing to write
+        if (!prev || (!base && s.kind !== 'all')) continue; // first time seen: remembered, nothing to write
         const n0 = upd.length;
         for (const f of ['status', 'feedback']) if (s[f] && s[f] !== (prev.f?.[f] || '')) upd.push({ ...s, target: t.tab, i: m.i, field: f, old: prev.f?.[f] || '', value: s[f] });
         // a row the sync wrote whose note cell is still empty while the sheet has a note now: fill it
@@ -344,12 +351,15 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         if (upd.length === n0 && nc >= 0 && note && !clean(row[nc]) && T.sync[3] >= 0 && clean(row[T.sync[3]])) upd.push({ ...s, target: t.tab, i: m.i, field: 'note', old: '', value: note });
       }
     }
-    const readOk = new Set(src.map((s) => s.uid));
-    for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !v.goneNoted && readOk.has(v.uid) && v.ins && Object.keys(v.ins).length) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer synced from ${v.who}'s sheet (removed there, or not a potential lead any more) – kept in the project-wise sheet`, id });
+    const part = (uid, all) => uid + (all ? '|A' : '');
+    const readOk = new Set(src.map((s) => part(s.uid, s.kind === 'all')));
+    for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !v.goneNoted && readOk.has(part(v.uid, id.split('|')[1] === 'A')) && v.ins && Object.keys(v.ins).length) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer synced from ${v.who}'s sheet (removed there, or not a potential lead any more) – kept in the project-wise sheet`, id });
     // the project tabs and potentials first, then All Leads; newest first
     add.sort((a, b) => (a.kind === 'all') - (b.kind === 'all') || (dateOfCell(b.date) || 0) - (dateOfCell(a.date) || 0));
     const cap = older > 0 ? Math.min(older, MAX_NEW) : MAX_NEW;
-    olderMissing.push(...add.splice(cap));
+    const alls = add.filter((s) => s.kind === 'all'), rest = add.filter((s) => s.kind !== 'all');
+    add.length = 0; add.push(...rest.splice(0, cap), ...alls.splice(0, MAX_ALL));
+    olderMissing.push(...rest, ...alls);
     return { add, upd, olderMissing, skipped, gone, tooOld, from: fromDay(), allFrom: allFrom() };
   }
 
@@ -370,6 +380,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     const to = users().filter((u) => u.role === 'admin' && u.active !== false && u.email).map((u) => u.email);
     for (const e of to) await Promise.resolve(mail(e, `Govianu sheet sync: ${subject}`, `${subject}\n\n${text || ''}\n\nAll leads → Sheet sync on the dashboard shows the details.`)).catch(() => {});
   }
+  function stopAll(why) { cfg().allOn = false; cfg().allWhy = why; cfg().allStoppedAt = now(); save(); }
   function stopWriting(why) { cfg().write = false; cfg().stoppedAt = now(); cfg().stoppedWhy = why; save(); }
   const fromText = (s) => `${s.who}'s sheet${s.tab ? ' (' + s.tab + ')' : ''}`;
   function report(s) {
@@ -378,19 +389,22 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
 
   let running = null;
-  async function run({ write = Boolean(cfg().write), older = 0, by = 'auto' } = {}) {
+  // only: 'all' = fill the All Leads tab and touch nothing else
+  async function run({ write = Boolean(cfg().write), older = 0, by = 'auto', only = '' } = {}) {
+    const justAll = only === 'all';
     if (running) return running;
     running = (async () => {
       const id = targetId();
       if (!id) throw new Error('No project-wise leads sheet connected (All leads → Connect the leads sheet)');
       const G = await g();
-      const { src, problems } = await readPeople();
+      const { src, problems } = await readPeople(justAll);
+      const halt = justAll ? stopAll : stopWriting;
       const meta = await G.meta(id);
       const metaOf = (t) => meta.find((x) => same(x.title, t));
       // the tabs this run may touch, read fresh
       const want = new Map();
       for (const s of src) if (s.kind === 'all' ? fromOk(s) : s.project) for (const t of targetsOf(s)) want.set(t.tab, t.kind);
-      if (!want.size) want.set(ENQ, 'lead');
+      if (justAll) want.set(ALL, 'lead'); else if (!want.size) want.set(ENQ, 'lead');
       const TT = new Map(), raw = {};
       const found = [...want.keys()].filter((t) => metaOf(t));
       for (let i = 0; i < found.length; i += 8) {
@@ -404,10 +418,12 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         TT.set(t, { ...readTarget(m.title, kind, raw[t]), sheetId: m.sheetId, cols: m.gridProperties?.columnCount || 0 });
       }
       if (TT.get(ENQ)?.error) { if (write) { stopWriting(TT.get(ENQ).error); await alert('stopped – the Enquiry tab looks different', TT.get(ENQ).error); } throw new Error(TT.get(ENQ).error); }
+      if (justAll && TT.get(ALL)?.error) throw new Error(TT.get(ALL).error);
       const P = plan(TT, src, { older });
-      const result = { at: now(), by, write, people: chosen().length, rows: src.length, add: P.add.length, upd: P.upd.length, olderMissing: P.olderMissing.length, skipped: P.skipped.length, problems, written: false };
+      const noteAll = (error = '') => { st.lastAll = { at: now(), by, add: error ? 0 : P.add.filter((s) => s.kind === 'all').length, upd: error ? 0 : P.upd.filter((s) => s.kind === 'all').length, left: P.olderMissing.filter((s) => s.kind === 'all').length, problems: problems.map((x) => ({ who: x.who, why: x.why })), error }; };
+      const result = { at: now(), by, write, only, people: justAll ? people().filter((p) => p.sheetId).length : chosen().length, rows: src.length, add: P.add.length, upd: P.upd.length, olderMissing: P.olderMissing.length, skipped: P.skipped.length, problems, written: false };
       const slim = (x) => ({ who: x.who, name: x.name, phone: x.phone, phoneRaw: x.phoneRaw, project: x.project, kind: x.kind, target: x.target, status: x.status, field: x.field, old: x.old, value: x.value, why: x.why, date: x.date });
-      st.preview = { at: now(), add: P.add.slice(0, 300).map(slim), upd: P.upd.slice(0, 300).map(slim), olderMissing: P.olderMissing.slice(0, 300).map(slim), olderTotal: P.olderMissing.length, skipped: P.skipped.slice(0, 200).map(slim), gone: P.gone.slice(0, 200).map(slim), problems, tooOld: P.tooOld, from: P.from, allFrom: P.allFrom };
+      if (!justAll) st.preview = { at: now(), add: P.add.slice(0, 300).map(slim), upd: P.upd.slice(0, 300).map(slim), olderMissing: P.olderMissing.slice(0, 300).map(slim), olderTotal: P.olderMissing.length, skipped: P.skipped.slice(0, 200).map(slim), gone: P.gone.slice(0, 200).map(slim), problems, tooOld: P.tooOld, from: P.from, allFrom: P.allFrom };
       if (problems.some((p) => p.error)) await alert('some personal sheets could not be read', problems.filter((p) => p.error).map((p) => `${p.who}: ${p.why}`).join('\n'));
       const remember = () => {
         for (const s of src) { const k = s.uid + '|' + s.key; const prev = st.seen[k]; st.seen[k] = { ...(prev || {}), uid: s.uid, who: s.who, project: s.project, f: { status: s.status, feedback: s.feedback }, at: prev?.at || now(), fresh: prev ? prev.fresh : Boolean(st.baselineAt) }; }
@@ -418,13 +434,13 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         }
       };
       if (!write || (!P.add.length && !P.upd.length)) {
-        if (write) remember();
-        st.runs.push(result); st.lastRun = result; if (write && !problems.some((p) => p.error)) st.lastError = null; keep();
+        if (write) { remember(); noteAll(); }
+        st.runs.push(result); if (!justAll) st.lastRun = result; if (write && !justAll && !problems.some((p) => p.error)) st.lastError = null; keep();
         return result;
       }
       if (P.upd.length > MAX_UPDATES) {
         const why = `${P.upd.length} updates in one run (limit ${MAX_UPDATES}) – nothing written. Check Sheet sync, then press Start again.`;
-        stopWriting(why); await alert('stopped – too many changes at once', why);
+        halt(why); noteAll(why); await alert('stopped – too many changes at once', why);
         result.error = why; st.runs.push(result); keep(); return result;
       }
       // 1. backup of every tab about to change
@@ -502,7 +518,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       try { await G.batch(id, reqs); }
       catch (e) {
         const why = /403|permission|PERMISSION_DENIED/i.test(e.message + JSON.stringify(e.response?.data || '')) ? `The dashboard cannot edit the project-wise sheet. Share it with ${serviceEmail() || 'the service account'} as an Editor.` : String(e.message).slice(0, 200);
-        stopWriting(why); await alert('stopped – could not write to the sheet', why); throw new Error(why);
+        halt(why); noteAll(why); await alert('stopped – could not write to the sheet', why); throw new Error(why);
       }
       // 3. read back: every written row must carry the number we meant
       const bad = [];
@@ -514,7 +530,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       }
       if (bad.length) {
         const why = `After writing, these rows do not show the expected number: ${bad.slice(0, 10).join(', ')}. The tabs as they were are saved in backup ${file}; Google Sheets version history also has them.`;
-        stopWriting(why); await alert('stopped – a check after writing failed', why);
+        halt(why); await alert('stopped – a check after writing failed', why);
       }
       // 4. history: in the sheet's "CRM Sync Log" tab and in the dashboard
       const log = [...P.add.map((s) => [when, s.who, s.name, s.phoneRaw || s.phone, s.project, s.target, s.kind === 'visit' ? 'new site visit' : s.kind === 'pot' ? 'new potential lead' : 'new lead', '', s.status || s.feedback || '', fromText(s)]),
@@ -531,7 +547,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       remember();
       for (const s of P.add) { const k = s.uid + '|' + s.key; if (st.seen[k]) (st.seen[k].ins ||= {})[s.target] = true; }
       Object.assign(result, { written: true, backup: file, tabs: touched, checkFailed: bad.length > 0 });
-      st.runs.push(result); st.lastRun = result; if (!bad.length) st.lastError = null; keep();
+      noteAll();
+      st.runs.push(result); if (!justAll) st.lastRun = result; if (!bad.length && !justAll) st.lastError = null; keep();
       leadsData.sync().catch(() => {}); // the CRM shows it straight away
       return result;
     })().finally(() => { running = null; });
@@ -544,14 +561,27 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const r = await run({ write: false, by });
       if (r.problems.some((p) => p.error)) throw Object.assign(new Error('Some personal sheets could not be read – fix them first: ' + r.problems.filter((p) => p.error).map((p) => p.who).join(', ')), { status: 400 });
       const { src } = await readPeople();
-      for (const s of src) st.seen[s.uid + '|' + s.key] = { uid: s.uid, who: s.who, project: s.project, f: { status: s.status, feedback: s.feedback }, at: now() };
+      for (const s of src) st.seen[s.uid + '|' + s.key] = { ...(st.seen[s.uid + '|' + s.key] || {}), uid: s.uid, who: s.who, project: s.project, f: { status: s.status, feedback: s.feedback }, at: now() };
       st.baselineAt = now();
     }
-    Object.assign(cfg(), { write: true, startedBy: by, startedAt: now(), stoppedWhy: '' }); save();
+    Object.assign(cfg(), { allOn: true, allWhy: '', write: true, startedBy: by, startedAt: now(), stoppedWhy: '' }); save();
     st.history.push({ at: now(), who: by, action: 'started', text: 'automatic updates switched on' }); keep();
     return status();
   }
-  function stop(by) { stopWriting(`switched off by ${by}`); st.history.push({ at: now(), who: by, action: 'stopped', text: 'automatic updates switched off' }); keep(); return status(); }
+  // fill the All Leads tab now (all of it, in lots of MAX_ALL), and keep it filled every 15 minutes
+  async function fillAll(by) {
+    cfg().allOn = true; cfg().allWhy = ''; save();
+    let n = 0;
+    for (let k = 0; k < 10; k++) {
+      while (running) await running.catch(() => {});
+      const r = await run({ write: true, by, only: 'all' });
+      n += r.written ? r.add : 0;
+      if (r.error || r.checkFailed || !r.olderMissing) break;
+    }
+    return { ...allStatus(), added: n };
+  }
+  const allStatus = () => ({ on: allOn(), why: cfg().allWhy || '', from: allFrom(), last: st.lastAll || null, people: people().map((p) => ({ name: p.name, linked: Boolean(p.sheetId) })) });
+  function stop(by) { stopAll(`switched off by ${by}`); stopWriting(`switched off by ${by}`); st.history.push({ at: now(), who: by, action: 'stopped', text: 'automatic updates switched off' }); keep(); return status(); }
   async function addOlder(by, count) {
     if (!cfg().write) throw Object.assign(new Error('Start the automatic updates first'), { status: 400 });
     return run({ write: true, older: Math.max(1, Math.min(MAX_NEW, Number(count) || MAX_NEW)), by });
@@ -623,7 +653,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
 
   function status() {
     return {
-      write: Boolean(cfg().write), baselineAt: st.baselineAt || null, startedBy: cfg().startedBy || '', startedAt: cfg().startedAt || null, stoppedWhy: cfg().stoppedWhy || '', stoppedAt: cfg().stoppedAt || null,
+      all: allStatus(), write: Boolean(cfg().write), baselineAt: st.baselineAt || null, startedBy: cfg().startedBy || '', startedAt: cfg().startedAt || null, stoppedWhy: cfg().stoppedWhy || '', stoppedAt: cfg().stoppedAt || null,
       lastRun: st.lastRun || null, lastError: st.lastError || null, preview: st.preview || null, history: st.history.slice(-200).reverse(), backups: backups(),
       serviceEmail: serviceEmail(), people: people().map((p) => ({ id: p.id, name: p.name, owner: p.owner, linked: Boolean(p.sheetId), file: p.file, on: p.on })), limits: { MAX_NEW, MAX_UPDATES }, cols: SYNC_COLS, logTab: LOG_TAB, tabsText: tabsText(),
     };
@@ -634,11 +664,11 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     if (started || !process.env.GOOGLE_SERVICE_ACCOUNT_FILE) return;
     started = true;
     const min = Math.max(10, Number(process.env.CRM_SHEETSYNC_MIN) || 15);
-    const tick = () => { if (cfg().write) run().catch((e) => { console.error('[sheet sync]', e.message); alert('a sync run failed', e.message).catch(() => {}); }); };
+    const tick = () => { if (cfg().write || allOn()) (cfg().write ? run() : run({ write: true, only: 'all' })).catch((e) => { console.error('[sheet sync]', e.message); alert('a sync run failed', e.message).catch(() => {}); }); };
     setTimeout(tick, 3 * 60_000).unref?.();
     setInterval(tick, min * 60_000).unref?.();
   }
-  return { run, startWriting, stop, addOlder, setTabs, setPeople, runs, undo, status, start, setApi: (a) => { api = a; }, _state: () => st };
+  return { fillAll, allStatus, run, startWriting, stop, addOlder, setTabs, setPeople, runs, undo, status, start, setApi: (a) => { api = a; }, _state: () => st };
 }
 
 module.exports = { create, readPersonalTab, phones10, SYNC_COLS, DEFAULT_TABS };

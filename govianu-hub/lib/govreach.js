@@ -296,6 +296,7 @@ async function sendOne(r, snd = { key: 'govianu', number: MAIN_NUMBER() }, tpl =
   const s = st(), engine = require('./engine'), gov = require('./govianu');
   let lead = db.leads[r.phone];
   if (lead && (lead.optedOut || lead.dnd)) { r.status = 'skipped: opted out'; save(); return r; }
+  if (require('./leadmark').muted(r.phone)) { r.status = 'skipped: marked for review / deleted'; save(); return r; }
   if (!lead) lead = require('./leads').upsertLead(r.phone, { name: r.name, source: 'Re-approach' }, { brand: gov.BRAND }).lead;
   else if (lead.brand !== gov.BRAND) gov.setActive(lead, true);
   const casual = tpl === HI_NAME;
@@ -532,6 +533,7 @@ function makeTest(phone, by) {
   let l = db.leads[p];
   if (!l) l = require('./leads').upsertLead(p, { name: '', source: 'Test number' }, { brand: 'govianu' }).lead;
   Object.assign(l, { testNumber: true, testBy: by || '', testAt: now(), staffChat: true, spam: false, spamBy: '', spamAt: null, govRemoved: false, govRemovedBy: '', govRemovedAt: null, aiPaused: false, aiPausedManual: false, aiPausedBy: null });
+  require('./leadmark').drop(l.phone);
   require('./engine').resolvePending(l.phone, null, 'test number');
   logActivity(null, 'gov_test', l, (by || 'Someone') + ' made this a test number – the assistant answers, no alerts or reminders');
   save();
@@ -550,6 +552,7 @@ function bringBack(phone, by) {
   const l = db.leads[normPhone(phone) || phone];
   if (!l || !(l.spam || l.govRemoved || l.testNumber)) throw new Error('Not in the spam / test list');
   Object.assign(l, { testNumber: false, spam: false, spamBy: '', spamAt: null, govRemoved: false, govRemovedBy: '', govRemovedAt: null, aiPaused: false, aiPausedManual: false, aiPausedBy: null });
+  require('./leadmark').drop(l.phone);
   logActivity(null, 'ai_resumed', l, (by || 'Someone') + ' brought this contact back (not spam) – the assistant answers them again');
   save();
   return { phone: l.phone, name: l.name || '' };

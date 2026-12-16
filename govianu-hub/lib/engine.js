@@ -94,7 +94,9 @@ const aiHandles = (lead) => Boolean(db.settings.ai.enabled && aiConfigured() && 
 // re-approached leads nobody has been given yet: no alerts (they come once the assistant finds them interested)
 // marked as spam or removed from the Sales list on the dashboard (test numbers): never a missed call, alert or reminder
 // test numbers: the assistant still answers them
-const ignored = (lead) => Boolean(lead?.spam || lead?.govRemoved || lead?.testNumber);
+// marked for review / deleted (lib/leadmark.js): no alerts or reminders either
+const marks = require('./leadmark');
+const ignored = (lead) => Boolean(lead?.spam || lead?.govRemoved || lead?.testNumber || marks.muted(lead?.phone));
 const shouldAlert = (lead) => !ignored(lead) && !reach().quiet(lead) && (isHot(lead) || !aiHandles(lead));
 const reach = () => require('./govreach');
 async function alertLeadTeam(lead, text) {
@@ -146,6 +148,7 @@ Then mark "Group created" on the lead.`);
 
 async function alertEmployee(emp, text, phone, { email = false } = {}) {
   if (!emp) return;
+  if (phone && marks.muted(phone)) return; // marked for review or deleted: nobody is alerted or reminded
   notify(emp.id, text, phone);
   // On the phone the alert opens the lead itself (or the "waiting for reply" list for a reminder about several)
   text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;
@@ -268,7 +271,9 @@ async function handleWhatsApp(ev) {
       else console.log(`[whatsapp] received on number id ${p.phone_number_id || ev.system_identifier || '?'} (not a Govianu / PMB number in the settings) from …${String(phone).slice(-4)}`);
       if (isStaff && !staffChat) return; // staff replying to an alert on the main number
       const text = textOf(p.data);
-      if (db.leads[phone]?.spam || db.leads[phone]?.govRemoved) { // spam / removed: the message is kept, nothing else happens
+      // deleted from the sheet list before they ever wrote to us: kept like any other deleted contact
+      if (!db.leads[phone] && marks.deleted(phone)) Object.assign(upsertLead(phone, { name: conv.customer_name, source: 'WhatsApp' }, { brand: lineBrand || undefined }).lead, { govRemoved: true, aiPaused: true, aiPausedManual: true });
+      if (db.leads[phone]?.spam || db.leads[phone]?.govRemoved || marks.deleted(phone)) { // spam / removed: the message is kept, nothing else happens
         const l = db.leads[phone];
         db.messages.push({ id: uid(), myopId: p.id, phone, brand: l.brand, dir: 'in', by: 'customer', text, at: Date.parse(p.created || ev.timestamp) || now(), status: 'received' });
         console.log(`[whatsapp] …${String(phone).slice(-4)} is marked as spam / removed: no alerts, no reply`);
@@ -533,7 +538,7 @@ async function finalizeCall(c) {
     if (emp) humanTookOver(lead, emp.id);
     resolvePending(lead.phone, emp?.id, out ? 'call' : 'answered call');
   } else if (!out) {
-    if (ignored(lead)) { resolvePending(lead.phone, null, 'marked as spam'); return; } // marked as spam / removed on the dashboard: kept in the call log, no WhatsApp, no alerts
+    if (lead.spam || lead.govRemoved || lead.testNumber || marks.deleted(lead.phone)) { resolvePending(lead.phone, null, 'marked as spam'); return; } // marked as spam / removed on the dashboard: kept in the call log, no WhatsApp, no alerts
     openPending(lead, 'missed_call', `Missed call (${c.status})`, c.startedAt || now());
     if (gov.isGov(lead)) {
       lead.govMissedAt = c.startedAt || now(); lead.govMissedCount = (lead.govMissedCount || 0) + 1;

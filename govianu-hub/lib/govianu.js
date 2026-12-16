@@ -146,6 +146,7 @@ const alertIds = () => (db.settings.govAlert || []).filter((id) => salesById(id)
 const alertList = () => alertIds().map(salesById);
 function setAlert(ids) { db.settings.govAlert = [...new Set((ids || []).map(String))].filter((id) => salesById(id)); save(); return alertList(); }
 // a caller someone removed from the list (test calls): no alerts, not shown
+const marks = require('./leadmark'); // marked for review / deleted: no alerts, no reminders
 const removed = (lead) => Boolean(lead?.govRemoved || lead?.testNumber); // test numbers: nobody is alerted
 // Re-approach potentials (an earlier enquiry who replied and looks interested): nobody has a new one until HR / admin or one
 // of the people who look after them (any team; they see them all and are told on WhatsApp) gives it to someone in Sales.
@@ -243,6 +244,7 @@ async function assign(lead, { to, by = null, byId = '', why = 'missed call' } = 
   if (!to && lead.govReach && !lead.govMissedAt) { await newReachPot(lead); return null; } // never given out by itself
   const u = to ? salesById(to) : pickSales();
   if (!u) { console.warn('[govianu] no one in the Sales team to give', lead.phone, 'to'); return null; }
+  if (to) marks.clear(lead.phone, by || 'HR'); // given to someone by hand: a normal lead again
   const before = lead.salesId;
   if (lead.govReach && !lead.govMissedAt) lead.reachPotAt ||= lead.salesAssignedAt || now();
   Object.assign(lead, { salesId: u.id, salesName: u.name, salesAssignedAt: now(), salesAssignedBy: to ? by || 'HR' : 'turn' });
@@ -335,7 +337,7 @@ async function callbackTick() {
       await teamNotify(lead, `✅ Govianu caller ${lead.name || '+' + lead.phone} – ${text.charAt(0).toLowerCase() + text.slice(1)}, ${fmtWhen(cb.at)}${lead.govMissedAt ? ` (missed call ${fmtWhen(lead.govMissedAt)}, given to ${lead.salesName || '—'})` : ''}`);
       continue;
     }
-    if (!OFFICE()) continue;
+    if (!OFFICE() || marks.muted(lead.phone)) continue;
     if (givenOpen(lead)) continue; // reassigned by hand: its own 2-hour alerts (givenTick), not these as well
     if (now() - (lead.govRemindAt || lead.salesAssignedAt || lead.govMissedAt) < REMIND_MIN() * 60_000) continue;
     const d = today(), own = salesOf(lead), n = (lead.govReminders || 0) + 1;
@@ -356,7 +358,7 @@ async function callbackTick() {
 const GIVEN_MS = () => (Number(process.env.GOV_GIVEN_HOURS) || 2) * 3_600_000;
 const givenCalled = (lead) => callsWith(lead).some((c) => c.at >= lead.govGiven.at && (c.out || c.connected));
 const givenOpen = (lead) => Boolean(lead.govGiven && watchIds().length && lead.govGiven.uid === lead.salesId && now() - lead.govGiven.at < 7 * 86_400_000
-  && !removed(lead) && !lead.spam && !lead.optedOut && lead.aiFlag !== 'not_interested' && !staffPhone(lead) && !givenCalled(lead));
+  && !removed(lead) && !marks.muted(lead.phone) && !lead.spam && !lead.optedOut && lead.aiFlag !== 'not_interested' && !staffPhone(lead) && !givenCalled(lead));
 const givenWhat = (lead) => [`Caller: ${lead.name || 'not known'} (+${lead.phone})`,
   lead.govMissedAt ? `Called 8088 330 330: ${fmtWhen(lead.govMissedAt)}${lead.govMissedCount > 1 ? ` (${lead.govMissedCount} missed calls)` : ''}` : 'Wrote to the Govianu WhatsApp',
   ...(lead.aiSummary ? ['About: ' + lead.aiSummary] : [])].join('\n');
@@ -393,7 +395,7 @@ async function givenTick() {
 }
 // a team member's own phone (a test call): never a missed call to chase
 const staffPhone = (lead) => { try { return require('./engine').isStaffPhone(lead.phone); } catch { return false; } };
-const needsCallback = (lead) => Boolean(everGov(lead) && !lead.spam && !lead.govRemoved && !lead.testNumber && !staffPhone(lead) && lead.govMissedAt &&(lead.govCalledBackAt || 0) < lead.govMissedAt);
+const needsCallback = (lead) => Boolean(everGov(lead) && !marks.muted(lead.phone) && !lead.spam && !lead.govRemoved && !lead.testNumber && !staffPhone(lead) && lead.govMissedAt &&(lead.govCalledBackAt || 0) < lead.govMissedAt);
 
 // ── The team list (GOVIANU_TEAM_NOTIFY: the numbers of everyone in the Govianu calls WhatsApp group) ──
 // WhatsApp's official API cannot post into a group, so the same update goes to each of them from the company number:

@@ -972,7 +972,7 @@ function leadsTab(){
     var inGroup = tabs.filter(function(t){ return t.group === st.group; });
     if (st.group !== TEAMG && !special && !inGroup.some(function(t){ return t.title === st.tab; })) { st.tab = inGroup.length ? inGroup.slice().sort(function(a, b){ return b.total - a.total; })[0].title : ""; st.page = 1; st.q = ""; }
     V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">All leads</h1><p class="meta">Every Govianu lead – enquiries, site visits, each project, re-approach – updated by itself every 15 minutes' +
-        (d.at ? " (last updated <b>" + esc(agoShort(d.at)) + "</b>)" : "") + "." + (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a>' : "") + '</p></div>' + (d.connected && S.me.manager ? '<button class="btn ghost sm" id="ldsync">Sync now</button>' : "") + "</div>" +
+        (d.at ? " (last updated <b>" + esc(agoShort(d.at)) + "</b>)" : "") + "." + (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a>' : "") + '</p></div>' + (d.connected && S.me.manager ? '<div style="display:flex;gap:.8rem;align-items:center;flex:0 0 auto"><button class="linkbtn" id="ldmarked" type="button">Marked leads</button><button class="btn ghost sm" id="ldsync">Read the sheet again</button></div>' : "") + "</div>" +
       (d.error && S.me.manager ? '<p class="meta" style="color:var(--bad)">Last sync failed: ' + esc(d.error) + "</p>" : "") +
       (tabs.length ? '<div class="ldgroups" role="tablist" aria-label="Groups">' + groups.map(function(g){ var c = LDG[g] || LDG.Leads; var names = tabs.filter(function(t){ return t.group === g; }).map(function(t){ return t.title.trim(); }); var sub = g === TEAMG ? (team.preview ? "Preview – only HR / admin see this" : "Each Sales person’s leads, potentials and visits") : names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : ""); return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><b>' + esc(g) + "</b><small>" + esc(sub) + "</small></button>"; }).join("") + "</div>" +
         (S.me.manager ? '<p class="meta" style="margin:-.4rem 0 .9rem">HR / admin: <button class="linkbtn" data-ldg="__plan">Sheet sync (automatic updates)</button></p>' : "") +
@@ -980,8 +980,9 @@ function leadsTab(){
           : special ? '<section class="card" id="ldbox"><p class="empty">Loading…</p></section>'
           : '<div class="ldtabs" style="--c1:' + (LDG[st.group] || LDG.Leads)[0] + '">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + "</button>"; }).join("") + "</div>" +
         '<section class="card" id="ldbox"><p class="empty">Loading…</p></section>') + '<dialog id="ldd" class="pd" aria-label="Row"></dialog>'
-      : '<section class="card empty">' + (d.connected ? (S.me.manager ? "The sheet has not been read yet – press <b>Sync now</b>." : "The leads are being loaded – check back in a few minutes.") : S.me.manager ? "Connect the leads sheet below." : "HR / admin has not connected the leads sheet yet.") + "</section>") +
+      : '<section class="card empty">' + (d.connected ? (S.me.manager ? "The sheet has not been read yet – press <b>Read the sheet again</b>." : "The leads are being loaded – check back in a few minutes.") : S.me.manager ? "Connect the leads sheet below." : "HR / admin has not connected the leads sheet yet.") + "</section>") +
       (S.me.manager ? '<details class="lsform" style="margin-top:1rem"' + (d.connected ? "" : " open") + '><summary class="linkbtn">' + (d.connected ? "Change the sheet" : "Connect the leads sheet") + '</summary><form class="row" id="ldlink" style="align-items:flex-end;margin:.5rem 0 1rem"><div style="flex:1 1 320px"><label>Google Sheet link</label><input name="link" placeholder="https://docs.google.com/spreadsheets/d/…" required></div><div style="flex:0 0 auto"><button class="btn">Connect and sync</button></div></form><p class="meta">Share the sheet with the dashboard’s Google service account as a Viewer first. Tabs named like credentials or passwords are never read.</p></details>' : "");
+    var mk = document.getElementById("ldmarked"); if (mk) mk.onclick = function(){ markedLeads(leadsTab); };
     var sy = document.getElementById("ldsync"); if (sy) sy.onclick = function(){ sy.disabled = true; sy.textContent = "Reading the sheet…"; api("/leadsdata/sync", {method: "POST"}).then(function(){ toast("All leads are up to date"); leadsTab(); }).catch(function(e){ fail(e); leadsTab(); }); };
     var lf = document.getElementById("ldlink"); if (lf) lf.onsubmit = function(e){ e.preventDefault(); var b = lf.querySelector("button"); b.disabled = true; b.textContent = "Reading…"; api("/leadsdata/link", {method: "POST", body: {link: lf.link.value}}).then(function(){ toast("Connected"); leadsTab(); }).catch(function(x){ b.disabled = false; b.textContent = "Connect and sync"; fail(x); }); };
     V().querySelectorAll("[data-ldg]").forEach(function(b){ b.onclick = function(){ st.group = b.dataset.ldg; st.tab = ""; leadsTab(); }; });
@@ -991,6 +992,63 @@ function leadsTab(){
     else if (st.group === "__plan") planView();
     else if (st.tab) ldTable();
   }).catch(fail);
+}
+// "Mark as…" on every lead: For review (stays here, labelled) or Delete (not shown any more). Either way nobody is alerted or reminded.
+function markSel(phones, mark, name, spam){
+  if (!phones || !phones.length) return "";
+  return '<select class="mksel' + (mark ? " on" : "") + '" data-mark="' + esc(phones.join(",")) + '" data-was="' + esc(mark || "") + '" data-name="' + esc(name || "") + '" aria-label="Mark ' + esc(name || phones[0]) + '">' +
+    (mark ? opt("review", "For review", mark) + opt("clear", "Back to normal", "") : opt("", "Mark as…", "") + opt("review", "For review", "")) + opt("delete", "Delete", "") + (spam && !mark ? opt("spam", "Spam", "") : "") + "</select>";
+}
+function markCss(){
+  if (document.getElementById("mkcss")) return;
+  var c = document.createElement("style"); c.id = "mkcss"; c.textContent = ".mksel{width:auto!important;min-width:0;font-size:.8rem!important;padding:.2rem .35rem!important;margin:0}.mksel.on{background:#fff4d6;border-color:#d9a520;font-weight:600;color:#5c4300}td.mkc{width:1%;white-space:nowrap}"; document.head.appendChild(c);
+}
+function wireMarks(el, again){
+  markCss();
+  el.querySelectorAll("[data-mark]").forEach(function(s){
+    s.onclick = function(e){ e.stopPropagation(); };
+    s.onchange = function(){
+      var v = s.value, who = s.dataset.name || "this lead", ph = s.dataset.mark.split(","), back = function(){ s.disabled = false; s.value = s.dataset.was; };
+      if (!v || v === s.dataset.was) return;
+      if (v === "delete" && !confirm("Delete " + who + "? They are not shown here any more, and nobody gets an alert or reminder about them. The row in the Google Sheet stays. You can bring them back under “Marked leads”.")) return back();
+      if (v === "spam" && !confirm("Mark " + who + " as spam? Our assistant stops, and no more WhatsApp messages, reminders or alerts go out for them – even if they call again.")) return back();
+      s.disabled = true;
+      (v === "spam" ? api("/govcalls/" + encodeURIComponent(ph[0]) + "/spam", {method: "POST", body: {on: true}}) : api("/leadmark", {method: "POST", body: {phones: ph, mark: v === "clear" ? "" : v, name: s.dataset.name}}))
+        .then(function(){ toast(v === "review" ? "For review – no alerts or reminders" : v === "delete" ? "Deleted – no alerts or reminders" : v === "spam" ? "Marked as spam – no more alerts" : "Back to normal – alerts are on again"); again(); }).catch(function(e){ back(); fail(e); });
+    };
+  });
+  el.querySelectorAll("[data-marked]").forEach(function(b){ b.onclick = function(){ markedLeads(again); }; });
+}
+var MARKED_BTN = '<button class="linkbtn" data-marked type="button">Marked leads</button>';
+// everything marked For review or deleted, to bring back
+function markedLeads(again){
+  var dl = document.getElementById("mkd"), changed = false; if (!dl) { dl = document.createElement("dialog"); dl.id = "mkd"; dl.className = "pd"; dl.setAttribute("aria-label", "Marked leads"); document.body.appendChild(dl); }
+  dl.onclose = function(){ if (changed && again) again(); };
+  var draw = function(){ api("/leadmarks").then(function(d){
+    var sec = function(m, t){ var l = d.rows.filter(function(x){ return x.m === m; }); return "<h3>" + t + " (" + l.length + ")</h3>" + (l.length ? '<div class="tw"><table class="ptable"><tbody>' + l.map(function(x){ return "<tr><td><b>" + esc(x.name || showPhone(x.phone)) + '</b><div class="meta" style="margin:0;padding:0">' + (x.name ? esc(showPhone(x.phone)) : "") + '</div></td><td class="meta">by ' + esc(x.by || "—") + " · " + when(x.at) + '</td><td style="text-align:right"><button class="btn ghost sm" data-unmark="' + esc(x.phone) + '">' + (m === "delete" ? "Bring back" : "Back to normal") + "</button></td></tr>"; }).join("") + "</tbody></table></div>" : '<p class="meta">None.</p>'); };
+    dl.innerHTML = '<div class="pd-head"><div><h2>Marked leads</h2><p class="meta" style="margin:.2rem 0 0">Nobody gets an alert or reminder about these.</p></div><button class="btn ghost sm" data-x aria-label="Close">✕</button></div>' + sec("review", "For review") + sec("delete", "Deleted");
+    dl.querySelector("[data-x]").onclick = function(){ dl.close(); };
+    dl.querySelectorAll("[data-unmark]").forEach(function(b){ b.onclick = function(){ b.disabled = true; api("/leadmark", {method: "POST", body: {phone: b.dataset.unmark, mark: ""}}).then(function(){ changed = true; toast("Back to normal – alerts are on again"); draw(); }).catch(function(e){ b.disabled = false; fail(e); }); }; });
+    if (!dl.open) dl.showModal();
+  }).catch(fail); };
+  draw();
+}
+// one lead's row in a leads table: the mark goes first
+function markCol(t){ return t.canMark || (t.marks || []).some(function(m){ return m.mark; }); }
+function markCell(t, i, r){
+  if (!markCol(t)) return "";
+  var m = (t.marks || [])[i] || {phones: [], mark: ""}, h = t.full ? t.full[i].head : t.head, row = t.full ? t.full[i].row : r;
+  var c = h.findIndex(function(x){ return /^(client|customer|cx)\s*name$|^name\s*:?$/i.test(String(x).trim()); });
+  return '<td class="mkc">' + (t.canMark ? markSel(m.phones, m.mark, c >= 0 ? row[c] : "") : m.mark ? '<span class="pill warn">For review</span>' : "") + "</td>";
+}
+// the All Leads tab: where its rows come from, and the button that fills it now
+function fillStrip(f){
+  if (!f) return "";
+  var l = f.last, bad = l ? l.problems || [] : [], from = esc(f.from.split("-").reverse().join("."));
+  return '<div style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:0 0 .7rem">' + (f.on ? '<span class="pill ok">Fills by itself</span>' : '<span class="pill bad">Stopped</span>') +
+    '<span class="meta" style="flex:1 1 300px">' + (f.on ? "Every 15 minutes, from each Sales person’s own sheet – leads dated " + from + " onwards." : esc(f.why)) + (l ? " Last " + when(l.at) + (l.error ? ': <span style="color:var(--bad)">' + esc(l.error) + "</span>" : ": " + plural(l.add, "lead") + " added" + (l.left ? ", " + l.left + " more next time" : "")) + "." : " Not filled yet.") + "</span>" +
+    (f.admin ? '<button class="btn sm" id="ldfill" type="button">Bring in the leads now</button>' : "") + "</div>" +
+    (bad.length ? '<details style="margin:0 0 .7rem"><summary style="cursor:pointer"><span class="pill warn">' + plural(bad.length, "sheet") + ' could not be read</span></summary><ul class="meta" style="margin:.4rem 0 0">' + bad.map(function(x){ return "<li><b>" + esc(x.who) + "</b> – " + esc(x.why) + "</li>"; }).join("") + "</ul></details>" : "");
 }
 function ldCell(c){
   c = String(c || "");
@@ -1008,14 +1066,17 @@ function ldTable(){
     var pj = t.projects ? '<select id="ldproj" aria-label="Project" style="flex:0 0 auto;max-width:15rem"><option value="">All Projects</option>' + t.projects.map(function(o){ return '<option value="' + esc(o.value) + '"' + (o.value === t.project ? " selected" : "") + ">" + esc(o.label) + " (" + o.count.toLocaleString("en-IN") + ")</option>"; }).join("") + "</select>" : "";
     box.innerHTML = '<div class="row" style="align-items:center;margin-bottom:.6rem"><div style="flex:1 1 260px"><h2 style="margin:0">' + esc(t.title) + '</h2>' + (st.q || t.project ? '<p class="meta" style="margin:0">' + t.found.toLocaleString("en-IN") + " found" + (t.dateCol >= 0 ? " · newest first" : "") + "</p>" : t.dateCol >= 0 ? '<p class="meta" style="margin:0">Newest first</p>' : "") + '</div><div class="row" style="flex:0 1 540px;gap:.5rem;margin:0;align-items:center;flex-wrap:nowrap">' + pj + '<form id="ldq" style="flex:1 1 260px;margin:0"><input name="q" type="search" placeholder="Search name, number, project, status…" value="' + esc(st.q || "") + '"></form></div></div>' +
       (t.stale ? '<p class="meta" style="color:var(--warn);margin:0 0 .5rem">Showing the last copy read – the latest read did not work (Google was busy). It tries again in 15 minutes.</p>' : '') +
-      '<div class="tw ldtw"><table class="ldt"><thead><tr>' + t.head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
-      (t.rows.map(function(r, i){ return '<tr data-ldr="' + i + '">' + r.map(function(c){ return "<td>" + ldCell(c) + "</td>"; }).join("") + "</tr>"; }).join("") || '<tr><td colspan="' + Math.max(1, t.head.length) + '" class="empty">' + (t.error ? "This tab could not be read: " + esc(t.error) + " – press Sync now to try again" : "Nothing here" + (st.q ? " for this search" : "")) + "</td></tr>") +
+      fillStrip(t.fill) +
+      '<div class="tw ldtw"><table class="ldt"><thead><tr>' + (markCol(t) ? "<th></th>" : "") + t.head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      (t.rows.map(function(r, i){ return '<tr data-ldr="' + i + '">' + markCell(t, i, r) + r.map(function(c){ return "<td>" + ldCell(c) + "</td>"; }).join("") + "</tr>"; }).join("") || '<tr><td colspan="' + Math.max(1, t.head.length) + '" class="empty">' + (t.error ? "This tab could not be read: " + esc(t.error) + " – press “Read the sheet again”" : (st.q ? "Nothing here for this search" : t.fill && t.fill.admin ? "No leads here yet – press “Bring in the leads now” above" : "Nothing here")) + "</td></tr>") +
       "</tbody></table></div>" +
       (t.pages > 1 ? '<div class="pager"><button class="btn ghost sm" data-pg="' + (t.page - 1) + '"' + (t.page <= 1 ? " disabled" : "") + '>‹ Newer</button><span class="meta">Page ' + t.page + '</span><button class="btn ghost sm" data-pg="' + (t.page + 1) + '"' + (t.page >= t.pages ? " disabled" : "") + ">Older ›</button></div>" : "");
+    wireMarks(box, ldTable);
+    var fb = document.getElementById("ldfill"); if (fb) fb.onclick = function(){ fb.disabled = true; fb.textContent = "Reading every sheet… about a minute"; api("/allleads/fill", {method: "POST"}).then(function(r){ toast(r.added ? plural(r.added, "lead") + " added" : "Nothing new to add"); ldTable(); }).catch(function(e){ fail(e); ldTable(); }); };
     var q = document.getElementById("ldq"); q.onsubmit = function(e){ e.preventDefault(); st.q = q.q.value.trim(); st.page = 1; ldTable(); };
     var ps = document.getElementById("ldproj"); if (ps) ps.onchange = function(){ st.proj[st.tab] = ps.value; st.page = 1; ldTable(); };
     box.querySelectorAll("[data-pg]").forEach(function(b){ b.onclick = function(){ st.page = +b.dataset.pg; ldTable(); box.scrollIntoView({block: "start"}); }; });
-    box.querySelectorAll("[data-ldr]").forEach(function(tr){ tr.onclick = function(e){ if (e.target.closest("a")) return; var r = t.rows[+tr.dataset.ldr], dl = document.getElementById("ldd");
+    box.querySelectorAll("[data-ldr]").forEach(function(tr){ tr.onclick = function(e){ if (e.target.closest("a,.mkc")) return; var r = t.rows[+tr.dataset.ldr], dl = document.getElementById("ldd");
       dl.innerHTML = '<div class="pd-head"><h2>' + esc(t.title) + '</h2><button class="btn ghost sm" id="lddx">Close</button></div><dl class="lddl">' + t.head.map(function(h, i){ return r[i] ? "<dt>" + esc(h) + "</dt><dd>" + (/^https?:\/\//.test(r[i]) ? ldCell(r[i]) : esc(r[i])) + "</dd>" : ""; }).join("") + "</dl>";
       document.getElementById("lddx").onclick = function(){ dl.close(); }; dl.showModal(); }; });
   }).catch(function(e){ box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
@@ -1039,15 +1100,16 @@ function teamTable(){
   api("/teamleads/" + encodeURIComponent(st.member) + "?kind=" + st.tkind + "&q=" + encodeURIComponent(st.tq || "") + "&page=" + (st.tpage || 1) + "&per=50").then(function(t){
     st.tpage = t.page;
     box.innerHTML = '<div class="row" style="align-items:center;margin-bottom:.6rem"><div style="flex:1 1 260px"><h2 style="margin:0">' + esc(t.member.name) + '</h2><p class="meta" style="margin:0">' + (st.tq ? t.found.toLocaleString("en-IN") + " found · " : "") + "Newest first" + (t.from ? " · from " + esc(t.from) : "") + (t.missing.length ? " · not in the sheet yet: " + esc(t.missing.join(", ")) : "") + '</p></div><form id="tq" style="flex:0 1 320px;margin:0"><input name="q" type="search" placeholder="Search name, number, project, status…" value="' + esc(st.tq || "") + '"></form></div>' +
-      '<div class="chips" role="tablist" style="margin-bottom:.7rem">' + TKINDS.map(function(k){ return '<button role="tab" data-tk="' + k[0] + '" aria-selected="' + (k[0] === st.tkind) + '">' + k[1] + " <span>" + (t.counts[k[0]] || 0).toLocaleString("en-IN") + "</span></button>"; }).join("") + "</div>" +
-      '<div class="tw ldtw"><table class="ldt"><thead><tr>' + t.head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
-      (t.rows.map(function(r, i){ return '<tr data-tr="' + i + '">' + r.map(function(c){ return "<td>" + ldCell(c) + "</td>"; }).join("") + "</tr>"; }).join("") || '<tr><td colspan="' + Math.max(1, t.head.length) + '" class="empty">Nothing here' + (st.tq ? " for this search" : "") + "</td></tr>") +
+      '<div class="chips" role="tablist" style="margin-bottom:.7rem">' + TKINDS.map(function(k){ return '<button role="tab" data-tk="' + k[0] + '" aria-selected="' + (k[0] === st.tkind) + '">' + k[1] + " <span>" + (t.counts[k[0]] || 0).toLocaleString("en-IN") + "</span></button>"; }).join("") + (t.canMark && !S.me.manager ? '<span style="margin-left:auto;align-self:center">' + MARKED_BTN + "</span>" : "") + "</div>" +
+      '<div class="tw ldtw"><table class="ldt"><thead><tr>' + (markCol(t) ? "<th></th>" : "") + t.head.map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      (t.rows.map(function(r, i){ return '<tr data-tr="' + i + '">' + markCell(t, i, r) + r.map(function(c){ return "<td>" + ldCell(c) + "</td>"; }).join("") + "</tr>"; }).join("") || '<tr><td colspan="' + Math.max(1, t.head.length) + '" class="empty">Nothing here' + (st.tq ? " for this search" : "") + "</td></tr>") +
       "</tbody></table></div>" +
       (t.pages > 1 ? '<div class="pager"><button class="btn ghost sm" data-tpg="' + (t.page - 1) + '"' + (t.page <= 1 ? " disabled" : "") + '>‹ Newer</button><span class="meta">Page ' + t.page + " of " + t.pages + '</span><button class="btn ghost sm" data-tpg="' + (t.page + 1) + '"' + (t.page >= t.pages ? " disabled" : "") + ">Older ›</button></div>" : "");
+    wireMarks(box, teamTable);
     var q = document.getElementById("tq"); q.onsubmit = function(e){ e.preventDefault(); st.tq = q.q.value.trim(); st.tpage = 1; teamTable(); };
     box.querySelectorAll("[data-tk]").forEach(function(b){ b.onclick = function(){ st.tkind = b.dataset.tk; st.tpage = 1; teamTable(); }; });
     box.querySelectorAll("[data-tpg]").forEach(function(b){ b.onclick = function(){ st.tpage = +b.dataset.tpg; teamTable(); box.scrollIntoView({block: "start"}); }; });
-    box.querySelectorAll("[data-tr]").forEach(function(tr){ tr.onclick = function(e){ if (e.target.closest("a")) return; var x = t.full[+tr.dataset.tr], dl = document.getElementById("ldd");
+    box.querySelectorAll("[data-tr]").forEach(function(tr){ tr.onclick = function(e){ if (e.target.closest("a,.mkc")) return; var x = t.full[+tr.dataset.tr], dl = document.getElementById("ldd");
       dl.innerHTML = '<div class="pd-head"><h2>' + esc(x.tab) + (x.rowNo ? ' <span class="meta">row ' + x.rowNo + "</span>" : "") + '</h2><button class="btn ghost sm" id="lddx">Close</button></div><dl class="lddl">' + x.head.map(function(h, i){ return x.row[i] ? "<dt>" + esc(h) + "</dt><dd>" + (/^https?:\/\//.test(x.row[i]) ? ldCell(x.row[i]) : esc(x.row[i])) + "</dd>" : ""; }).join("") + "</dl>";
       document.getElementById("lddx").onclick = function(){ dl.close(); }; dl.showModal(); }; });
   }).catch(function(e){ box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
@@ -1105,15 +1167,15 @@ function syncPanel(el){
     var p = s.preview, lr = s.lastRun;
     el.innerHTML = '<h2 style="margin-top:0">Sheet sync – individual sheets → project-wise sheet → CRM</h2>' +
       '<p class="meta">Each Sales person’s potential leads → the <b>Enquiry</b> tab and the project’s own tab (GD21 → GD21 …). Their <b>Site Visits</b> tab → the <b>Visit</b> tab (Tumakuru projects → TUMKUR Site Visits). Their <b>sales potential leads</b> tab → the <b>Potential Leads</b> tab. Every row of their <b>All leads</b> tab, potential or not → the <b>All Leads</b> tab. No other tab of their sheet is read. The dashboard reads the project-wise sheet again right after each write.</p>' +
-      '<div class="card" style="border-left:4px solid ' + (s.write ? "var(--ok)" : "var(--warn)") + '"><p style="margin:0 0 .4rem"><b>' + (s.write ? "Automatic updates are ON" : "Automatic updates are OFF (preview only – nothing is written)") + "</b>" + (s.write && s.startedBy ? ' <span class="meta">· started by ' + esc(s.startedBy) + " " + when(s.startedAt) + "</span>" : "") + "</p>" +
+      '<div class="card" style="border-left:4px solid ' + (s.write ? "var(--ok)" : "var(--warn)") + '"><p style="margin:0 0 .4rem"><b>' + (s.write ? "Automatic updates are ON" : s.all.on ? "Automatic updates are OFF – only the All Leads tab is filled" : "Automatic updates are OFF (preview only – nothing is written)") + "</b>" + (s.write && s.startedBy ? ' <span class="meta">· started by ' + esc(s.startedBy) + " " + when(s.startedAt) + "</span>" : "") + "</p>" +
       (s.stoppedWhy && !s.write ? '<p style="color:var(--bad);margin:.2rem 0">Stopped: ' + esc(s.stoppedWhy) + " (" + when(s.stoppedAt) + ")</p>" : "") +
       (s.lastError ? '<p style="color:var(--bad);margin:.2rem 0">Last problem: ' + esc(s.lastError.text) + " (" + when(s.lastError.at) + ")</p>" : "") +
       '<p class="meta" style="margin:.2rem 0">Last sync: ' + (lr ? when(lr.at) + " · " + lr.rows + " rows read from " + lr.people + " people · " + (lr.written ? lr.add + " new rows and " + lr.upd + " updates written (backup " + esc(lr.backup || "") + ")" : lr.write ? "nothing to write" : "preview") : "never") + ". Runs every 15 minutes while ON.</p>" +
       '<p class="meta" style="margin:.2rem 0">How it stays safe: new leads are inserted under the header (newest on top), edits go only into its own columns at the far right (' + esc(s.cols.join(", ")) + "), nothing the team typed is overwritten, no row is ever deleted. The whole tab is backed up before every write. More than " + s.limits.MAX_NEW + " new rows or " + s.limits.MAX_UPDATES + " updates at once, or anything unexpected, stops it and emails the admins. Every change is listed in the <b>" + esc(s.logTab) + "</b> tab.</p>" +
       (s.serviceEmail ? '<p class="meta" style="margin:.2rem 0">The project-wise sheet must be shared with <b>' + esc(s.serviceEmail) + "</b> as an <b>Editor</b>; each person’s own sheet as a Viewer.</p>" : "") +
       '<div class="row" style="gap:.5rem;margin-top:.6rem;flex-wrap:wrap"><button class="btn ghost sm" id="ssprev">Check now (preview)</button>' +
-      (admin ? (s.write ? '<button class="btn sm" id="ssnow">Sync now</button><button class="btn ghost sm" id="ssstop">Stop automatic updates</button>' : '<button class="btn sm" id="ssstart">Start automatic updates</button>') : (s.write ? '<button class="btn ghost sm" id="ssstop">Stop automatic updates</button>' : '<span class="meta">Only an admin can start it.</span>')) + "</div></div>" +
-      "<h3>Whose sheets are synced</h3><p class=\"meta\">Only the ticked people’s sheets are read. Tick one person first, check the result in the sheet, then add the others.</p>" +
+      (admin ? (s.write ? '<button class="btn sm" id="ssnow">Sync now</button><button class="btn ghost sm" id="ssstop">Stop automatic updates</button>' : '<button class="btn sm" id="ssstart">Start automatic updates</button>' + (s.all.on ? '<button class="btn ghost sm" id="ssstop">Stop filling All Leads</button>' : "")) : (s.write ? '<button class="btn ghost sm" id="ssstop">Stop automatic updates</button>' : '<span class="meta">Only an admin can start it.</span>')) + "</div></div>" +
+      "<h3>Whose sheets are synced</h3><p class=\"meta\">The ticked people’s potential leads and site visits go to the Enquiry, project, Potential Leads and Visit tabs. The All Leads tab is filled from everyone’s sheet, ticked or not.</p>" +
       '<div id="sspeople" style="display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;margin:.3rem 0 .6rem">' + s.people.map(function(x){ return '<label style="display:flex;align-items:center;gap:.35rem;margin:0;font-weight:400"><input type="checkbox" value="' + esc(x.id) + '"' + (x.on ? " checked" : "") + (admin ? "" : " disabled") + ' style="width:auto;margin:0"> ' + esc(x.name) + (x.linked ? "" : ' <span class="meta">(no Google Sheet linked)</span>') + "</label>"; }).join("") + "</div>" +
       (admin ? '<button class="btn ghost sm" id="sspeoplesave">Save who is synced</button>' : "") +
       '<div id="ssruns"><h3>Undo a sync</h3><p class="meta">Loading…</p></div>' +
@@ -1208,7 +1270,7 @@ function govQueue(el, mgr){
   if (!el) return;
   el.innerHTML = '<section class="card"><h2>Missed calls on 8088 330 330 (Govianu)</h2><p class="meta">Loading…</p></section>';
   api("/govcalls").then(function(d){
-    var rows = d.rows, open = rows.filter(function(r){ return !r.calledBack && !r.calledBackAt && !r.spam; }).length;
+    var rows = d.rows, open = rows.filter(function(r){ return !r.calledBack && !r.calledBackAt && !r.spam && !r.mark; }).length;
     var tpl = d.template ? '<p class="meta" style="margin:.2rem 0 .6rem">First WhatsApp to a caller (template <b>' + esc(d.template.name) + "</b>): " + (d.template.status === "approved" ? '<span class="pill ok">approved</span>' : '<span class="pill warn">' + esc(d.template.status || "unknown") + '</span> <button class="linkbtn" id="govtpl">Create / check template</button> – ' + (d.template.fallback ? "until it is approved, callers get the earlier message (" + esc(d.template.fallback) + ", without the number)." : "until it is approved, only callers who wrote to us in the last 24 hours get the WhatsApp.")) + "</p>" : "";
     rpCss();
     var inner =
@@ -1230,26 +1292,26 @@ function govQueue(el, mgr){
     // what needs a look still shows on the closed row
     var badTpl = [d.template, d.alertTemplate].some(function(t){ return t && t.status !== "approved"; }), badAl = (d.alerts || []).filter(function(x){ return x.status === "failed"; }).length;
     var fold = mgr ? '<details class="rpfold" id="govfold"' + (S.govFold ? " open" : "") + '><summary>Settings and alerts' + (badTpl ? ' <span class="pill warn">template not approved yet</span>' : "") + (badAl ? ' <span class="pill bad">' + plural(badAl, "alert") + " not delivered</span>" : "") + '</summary><div style="margin-top:.6rem">' + inner + "</div></details>" : inner;
-    el.innerHTML = '<section class="card"><div class="sechead"><h2>' + (mgr ? "Calls on 8088 330 330 (Govianu)" : "Missed calls on 8088 330 330 (Govianu)") + '</h2><button class="linkbtn" id="govrf">Refresh</button></div>' +
+    el.innerHTML = '<section class="card"><div class="sechead"><h2>' + (mgr ? "Calls on 8088 330 330 (Govianu)" : "Missed calls on 8088 330 330 (Govianu)") + '</h2><span style="display:flex;gap:1rem">' + MARKED_BTN + '<button class="linkbtn" id="govrf">Refresh</button></span></div>' +
       fold +
-      (rows.length ? '<p class="lead" style="margin:.3rem 0 .6rem">' + plural(rows.length, "caller") + (open ? " · " + open + " not called back yet" : " · all called back") + "</p>" : "") +
+      (rows.length ? '<p class="lead" style="margin:.3rem 0 .6rem">' + plural(rows.length, "caller") + (open ? " · " + open + " not called back yet" : rows.some(function(r){ return r.mark; }) ? " · nobody waiting for a call back" : " · all called back") + "</p>" : "") +
       '<div class="tw"><table class="ptable"><thead><tr><th></th><th>Caller</th><th>Called</th><th>Status</th>' + (mgr ? "<th>Given to</th><th>Picked up by</th>" : "") + "</tr></thead><tbody>" +
       (rows.map(function(r){
         var st = GOV_ST[r.status] || ["", r.status];
         if (r.calledBack) st = ["ok", r.pickedHow === "answered" ? "Answered" : "Called back"];
-        return '<tr data-gov="' + esc(r.phone) + '">' + '<td style="white-space:nowrap"><button class="btn sm" data-govchat="' + esc(r.phone) + '">Chat</button> <a class="btn ghost sm" href="tel:+' + esc(r.phone) + '">Call</a> <button class="linkbtn" data-govspam="' + esc(r.phone) + '" data-on="' + (r.spam ? "" : "1") + '">' + (r.spam ? "Not spam" : "Spam") + "</button>" + (mgr ? ' <button class="linkbtn" data-govdel="' + esc(r.phone) + '" style="color:var(--bad)">Remove</button>' : "") + "</td>" + '<td><button class="linkbtn" data-govchat="' + esc(r.phone) + '" title="Open the notes and chat" style="font-weight:700;text-align:left">' + esc(r.name || showPhone(r.phone)) + '</button><div class="meta">' + (r.name ? esc(showPhone(r.phone)) : "") + (r.summary || r.last ? (r.name ? " · " : "") + "tap the name for notes" : "") + "</div>" +
+        return '<tr data-gov="' + esc(r.phone) + '">' + '<td style="white-space:nowrap"><button class="btn sm" data-govchat="' + esc(r.phone) + '">Chat</button> <a class="btn ghost sm" href="tel:+' + esc(r.phone) + '">Call</a> ' + markSel([r.phone], r.mark, r.name, true) + "</td>" + '<td><button class="linkbtn" data-govchat="' + esc(r.phone) + '" title="Open the notes and chat" style="font-weight:700;text-align:left">' + esc(r.name || showPhone(r.phone)) + '</button><div class="meta">' + (r.name ? esc(showPhone(r.phone)) : "") + (r.summary || r.last ? (r.name ? " · " : "") + "tap the name for notes" : "") + "</div>" +
           "</td>" +
           "<td>" + (r.calledAt ? when(r.calledAt) : "—") + '<div class="meta">' + (r.callsMissed ? plural(r.callsMissed, "missed call") : r.callsIn ? "answered" : "WhatsApp only") + (r.callsIn > 1 ? " · " + r.callsIn + " calls" : "") + "</div></td>" +
-          '<td><span class="pill ' + st[0] + '">' + esc(st[1]) + "</span>" + (!r.spam && !r.calledBack && r.calledBackAt ? '<div class="meta">' + (r.triedBy ? esc(r.triedBy) + " called " : "Called ") + when(r.calledBackAt) + " – they didn't pick up</div>" : "") + (r.spam && r.spamBy ? '<div class="meta">Marked by ' + esc(r.spamBy) + "</div>" : "") + (r.aiPaused ? '<div class="meta">Assistant off</div>' : "") + "</td>" +
+          '<td><span class="pill ' + st[0] + '">' + esc(st[1]) + "</span>" + (r.mark ? '<div class="meta">For review' + (r.markBy ? " – " + esc(r.markBy) : "") + ", no alerts</div>" : "") + (!r.spam && !r.calledBack && r.calledBackAt ? '<div class="meta">' + (r.triedBy ? esc(r.triedBy) + " called " : "Called ") + when(r.calledBackAt) + " – they didn't pick up</div>" : "") + (r.spam && r.spamBy ? '<div class="meta">Marked by ' + esc(r.spamBy) + "</div>" : "") + (r.aiPaused ? '<div class="meta">Assistant off</div>' : "") + "</td>" +
           (mgr ? "<td>" + (r.salesName ? esc(r.salesName) + '<div class="meta">' + esc(r.assignedBy) + (r.assignedAt ? " · " + when(r.assignedAt) : "") + "</div>" : '<span class="meta">—</span>') +
             (mgr && (d.team || []).length ? '<div style="margin-top:.3rem"><select class="sm" data-govgive="' + esc(r.phone) + '" aria-label="Reassign ' + esc(r.name || showPhone(r.phone)) + '" style="width:auto;font-size:.8rem;padding:.15rem .3rem"><option value="">' + (r.salesName ? "Reassign to…" : "Give to…") + "</option>" + d.team.filter(function(u){ return u.id !== r.salesId; }).map(function(u){ return '<option value="' + esc(u.id) + '">' + esc(u.name) + "</option>"; }).join("") + "</select></div>" : "") + "</td><td>" + (r.pickedBy || r.calledBack ? esc(r.pickedBy || "someone") + '<div class="meta">' + esc(r.pickedHow) + " · " + when(r.pickedAt) + "</div>" : r.calledBackAt ? esc(r.triedBy || "someone") + '<div class="meta">tried · ' + when(r.calledBackAt) + "</div>" : r.spam ? '<span class="meta">—</span>' : '<span class="pill bad">Not yet</span>') + "</td>" : "") +
           '</tr>';
       }).join("") || '<tr><td colspan=' + (mgr ? 6 : 4) + ' class="empty">' + (mgr ? "No calls on the Govianu number yet." : "No Govianu callers given to you yet.") + "</td></tr>") +
       "</tbody></table></div></section>";
     document.getElementById("govrf").onclick = function(){ govQueue(el, mgr); };
+    wireMarks(el, function(){ govQueue(el, mgr); });
     var govRemove = function(phones, what){ if (!confirm("Remove " + what + " from this list? They will not be shown or alerted any more (use this for test calls).")) return; api("/govcalls/remove", {method: "POST", body: {phones: phones}}).then(function(r){ toast(plural(r.removed, "caller") + " removed"); govQueue(el, mgr); }).catch(fail); };
     var gx = document.getElementById("gdelspam"); if (gx) gx.onclick = function(){ govRemove(rows.filter(function(r){ return r.spam; }).map(function(r){ return r.phone; }), plural(rows.filter(function(r){ return r.spam; }).length, "caller") + " marked as spam"); };
-    el.querySelectorAll("[data-govdel]").forEach(function(b){ b.onclick = function(){ govRemove([b.dataset.govdel], "this caller"); }; });
     var gvf = document.getElementById("govfold"); if (gvf) gvf.ontoggle = function(){ S.govFold = gvf.open; };
     var gf = document.getElementById("gwfold"); if (gf) gf.ontoggle = function(){ S.gwOpen = gf.open; };
     var gw = document.getElementById("gwsave"); if (gw) gw.onclick = function(){
@@ -1267,11 +1329,6 @@ function govQueue(el, mgr){
     }; });
     var ta = document.getElementById("govatpl"); if (ta) ta.onclick = function(){ ta.disabled = true; api("/govcalls/alert-template", {method: "POST"}).then(function(r){ toast("Template " + r.name + ": " + r.status); govQueue(el, mgr); }).catch(fail); };
     var tb = document.getElementById("govtpl"); if (tb) tb.onclick = function(){ tb.disabled = true; api("/govcalls/template", {method: "POST"}).then(function(r){ toast("Template " + r.name + ": " + r.status); govQueue(el, mgr); }).catch(fail); };
-    el.querySelectorAll("[data-govspam]").forEach(function(b){ b.onclick = function(){
-      var on = Boolean(b.dataset.on);
-      if (on && !confirm("Mark this caller as spam? Our assistant stops, and no more WhatsApp messages, reminders or alerts go out for them – even if they call again.")) return;
-      b.disabled = true; api("/govcalls/" + encodeURIComponent(b.dataset.govspam) + "/spam", {method: "POST", body: {on: on}}).then(function(){ toast(on ? "Marked as spam – no more alerts" : "Spam mark removed"); govQueue(el, mgr); }).catch(function(e){ b.disabled = false; fail(e); });
-    }; });
     el.querySelectorAll("[data-govchat]").forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); govChat(b.dataset.govchat, d.team, function(){ govQueue(el, mgr); }); }; });
     if (S.openGov) { var p = S.openGov; S.openGov = null; govChat(p, d.team, function(){ govQueue(el, mgr); }); }
   }).catch(function(e){ el.innerHTML = '<section class="card"><h2>Missed calls on 8088 330 330 (Govianu)</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
@@ -1282,7 +1339,7 @@ function reachPots(el){
   var H2 = "Potentials from re-approaches";
   el.innerHTML = '<section class="card"><h2>' + H2 + '</h2><p class="meta">Loading…</p></section>';
   api("/reachpots").then(function(d){
-    var rows = d.rows, team = d.team || [], blank = rows.filter(function(r){ return !r.salesId; }).length, notCalled = rows.filter(function(r){ return r.salesId && !r.reachCalled; }).length;
+    var rows = d.rows, team = d.team || [], rev = rows.filter(function(r){ return r.mark; }).length, blank = rows.filter(function(r){ return !r.salesId && !r.mark; }).length, notCalled = rows.filter(function(r){ return r.salesId && !r.reachCalled && !r.mark; }).length;
     var settings = d.mgr ? '<div class="gdesk"><div><b>Assigned by</b> <span class="meta">– they see every potential, assign each one to someone in Sales, and get WhatsApp alerts: each new potential to assign, who it was given to, anyone not called yet, and a summary every day at ' + esc(d.mail ? d.mail.at : "19:00") + "</span></div>" +
       '<div class="gdesk-list">' + (d.people || []).map(function(u){ return '<label><input type="checkbox" data-rplead="' + esc(u.id) + '"' + (d.leads.indexOf(u.id) >= 0 ? " checked" : "") + "> " + esc(u.name) + (u.phone ? "" : ' <span class="meta">(no WhatsApp number)</span>') + "</label>"; }).join("") +
       '<button class="btn sm" id="rpsave" type="button">Save</button></div></div>' : "";
@@ -1292,12 +1349,12 @@ function reachPots(el){
       (d.mail ? '<span class="meta">Daily at ' + esc(d.mail.at) + " to " + (d.mail.to.length ? esc(d.mail.to.join(", ")) : "nobody yet") + "</span>" : "") + "</div>" : "";
     var fold = settings || tools ? '<details class="rpfold"' + (S.rpFold ? " open" : "") + '><summary>Settings and daily summary' + (d.mail && d.mail.to.length ? ' <span class="meta">· alerts go to ' + esc(d.mail.to.join(", ")) + "</span>" : "") + (d.mail && !d.mail.to.length ? ' <span class="pill warn">nobody is told about new potentials – tick who assigns them</span>' : "") + "</summary>" + settings + tools + "</details>" : "";
     rpCss();
-    var calledCount = rows.length - notCalled - blank;
-    el.innerHTML = '<section class="card"><div class="sechead"><h2>' + H2 + '</h2><button class="linkbtn" id="rprf">Refresh</button></div>' +
+    var calledCount = rows.length - notCalled - blank - rev;
+    el.innerHTML = '<section class="card"><div class="sechead"><h2>' + H2 + '</h2><span style="display:flex;gap:1rem">' + MARKED_BTN + '<button class="linkbtn" id="rprf">Refresh</button></span></div>' +
       '<p class="meta" style="margin:0 0 .7rem">' + (d.all ? "Earlier enquiries who replied to our WhatsApp and look interested. Choose who should call under “Assigned to” – nobody has them until you do." : "Earlier enquiries who replied to our WhatsApp and look interested – given to you. Tap a person to read the chat, then call them.") + "</p>" +
       fold +
-      (rows.length ? '<div style="display:flex;gap:.5rem;margin:0 0 .7rem;flex-wrap:wrap"><span class="pill">' + plural(rows.length, "potential") + '</span>' + (blank ? '<span class="pill warn">' + blank + " not assigned yet</span>" : "") + (notCalled ? '<span class="pill bad">' + notCalled + " not called yet</span>" : "") + (calledCount ? '<span class="pill ok">' + calledCount + " called</span>" : "") + "</div>" : "") +
-      '<div class="tw"><table class="ptable rptab"><thead><tr><th></th><th>Person</th><th>Since</th>' + (d.all ? "<th>Assigned to</th>" : "") + "<th>Status</th></tr></thead><tbody>" +
+      (rows.length ? '<div style="display:flex;gap:.5rem;margin:0 0 .7rem;flex-wrap:wrap"><span class="pill">' + plural(rows.length, "potential") + '</span>' + (blank ? '<span class="pill warn">' + blank + " not assigned yet</span>" : "") + (notCalled ? '<span class="pill bad">' + notCalled + " not called yet</span>" : "") + (calledCount ? '<span class="pill ok">' + calledCount + " called</span>" : "") + (rev ? '<span class="pill">' + rev + " for review</span>" : "") + "</div>" : "") +
+      '<div class="tw"><table class="ptable rptab"><thead><tr><th></th><th>Person</th><th>Since</th>' + (d.all ? "<th>Assigned to</th>" : "") + "<th>Status</th><th></th></tr></thead><tbody>" +
       (rows.map(function(r){
         var c = r.reachCalled, st = c ? ["ok", "Called"] : ["bad", "Not called yet"];
         var proj = String(r.interest || "").replace(/^(a|an)\s+/i, ""); if (proj.length > 34) proj = proj.slice(0, 32) + "…";
@@ -1306,11 +1363,12 @@ function reachPots(el){
           '<td><div style="font-weight:700">' + esc(r.name || showPhone(r.phone)) + '</div><div class="meta" style="margin:0;padding:0">' + esc(showPhone(r.phone)) + (proj ? " · " + esc(proj) : "") + "</div></td>" +
           '<td class="meta" style="white-space:nowrap">' + ((d.all ? r.potAt : r.assignedAt) ? when(d.all ? r.potAt : r.assignedAt) : "—") + "</td>" +
           (d.all ? '<td data-nochat><select class="sm" data-rpgive="' + esc(r.phone) + '" data-was="' + esc(r.salesId) + '" aria-label="Assign ' + esc(r.name || showPhone(r.phone)) + ' to" style="width:auto;min-width:10rem">' + (r.salesId ? "" : '<option value="">Choose…</option>') + (r.salesId && !team.some(function(u){ return u.id === r.salesId; }) ? opt(r.salesId, r.salesName, r.salesId) : "") + team.map(function(u){ return opt(u.id, u.name, r.salesId); }).join("") + "</select></td>" : "") +
-          "<td>" + (r.salesId ? '<span class="pill ' + st[0] + '">' + st[1] + "</span>" : "") + "</td></tr>";
-      }).join("") || '<tr><td colspan="' + (d.all ? 5 : 4) + '" class="empty">' + (d.all ? "No re-approach potentials yet." : "No re-approach potentials given to you yet.") + "</td></tr>") +
+          "<td>" + (r.salesId && !r.mark ? '<span class="pill ' + st[0] + '">' + st[1] + "</span>" : "") + '</td><td class="mkc" data-nochat>' + markSel([r.phone], r.mark, r.name) + "</td></tr>";
+      }).join("") || '<tr><td colspan="' + (d.all ? 6 : 5) + '" class="empty">' + (d.all ? "No re-approach potentials yet." : "No re-approach potentials given to you yet.") + "</td></tr>") +
       "</tbody></table></div></section>";
     var fd = el.querySelector(".rpfold"); if (fd) fd.ontoggle = function(){ S.rpFold = fd.open; };
     var again = function(){ reachPots(el); };
+    wireMarks(el, again);
     document.getElementById("rprf").onclick = again;
     var sv = document.getElementById("rpsave"); if (sv) sv.onclick = function(){
       var leads = [].map.call(el.querySelectorAll("[data-rplead]:checked"), function(c){ return c.dataset.rplead; });

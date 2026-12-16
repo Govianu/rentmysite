@@ -67,11 +67,14 @@ function parseNames(text) {
   return map;
 }
 
-function create({ leadsData, db, save, users, potOf = () => null }) {
+function create({ leadsData, db, save, users, potOf = () => null, hidden = () => false }) {
   // Potential Leads of a person whose own sheet has a potential-leads tab: that tab as it is (read every 30 min), not the project-wise copy
   const ownPot = (uid) => { const p = potOf(uid); return p && Array.isArray(p.rows) && p.rows.length ? p : null; };
   const ownRows = (uid) => { const p = ownPot(uid); return p ? p.rows.map((r, i) => ({ tab: p.tab || 'sales potential leads', r, head: p.head, rowNo: null, ids: [uid], at: 0, i })) : null; };
-  const rowsOf = (kind, uid) => (kind === 'pot' && ownRows(uid)) || indexed(kind).filter((x) => x.ids.includes(uid));
+  const everyRow = (kind, uid) => (kind === 'pot' && ownRows(uid)) || indexed(kind).filter((x) => x.ids.includes(uid));
+  const rowsOf = (kind, uid) => everyRow(kind, uid).filter((x) => !hidden(x.r, x.head)); // deleted leads are not shown
+  // is this number (last 10 digits) on one of this person's rows, deleted or not?
+  const owns = (uid, ten) => Boolean(ten) && team().some((m) => m.id === uid) && Object.keys(SOURCES).some((k) => everyRow(k, uid).some((x) => x.r.some((c) => String(c || '').replace(/\D/g, '').includes(ten))));
   const cfg = () => (db.settings.teamLeads ||= {});
   const projectsText = () => cfg().projects || DEFAULT_PROJECTS;
   const namesText = () => cfg().names ?? DEFAULT_NAMES;
@@ -169,7 +172,7 @@ function create({ leadsData, db, save, users, potOf = () => null }) {
 
   function members() {
     const k = { all: indexed('all'), pot: indexed('pot'), visits: indexed('visits') };
-    return team().map((m) => ({ ...m, counts: Object.fromEntries(Object.entries(k).map(([kind, rows]) => [kind, kind === 'pot' && ownPot(m.id) ? ownPot(m.id).rows.length : rows.filter((x) => x.ids.includes(m.id)).length])) }));
+    return team().map((m) => ({ ...m, counts: Object.fromEntries(Object.entries(k).map(([kind, rows]) => [kind, kind === 'pot' && ownPot(m.id) ? rowsOf('pot', m.id).length : rows.filter((x) => x.ids.includes(m.id) && !hidden(x.r, x.head)).length])) }));
   }
   const matchQ = (q) => { const s = String(q || '').trim().toLowerCase(), dg = s.replace(/\D/g, ''); return (r) => !s || r.some((c) => { const lc = String(c).toLowerCase(); return lc.includes(s) || (dg.length >= 4 && dg === s.replace(/[\s+-]/g, '') && String(c).replace(/\D/g, '').includes(dg)); }); };
   // one member's records of one kind, a page at a time
@@ -273,7 +276,7 @@ function create({ leadsData, db, save, users, potOf = () => null }) {
     cfg().live = Boolean(on); cfg().liveBy = by; cfg().liveAt = Date.now(); save(); return { live: cfg().live };
   }
   const live = () => true; // shown to everyone straight from the sheet – no approval step
-  return { members, member, projectOptions, projectFilter, check, setMapping, approve, setLive, live, projectsIn, idsIn, team, FILTER_TABS };
+  return { owns, members, member, projectOptions, projectFilter, check, setMapping, approve, setLive, live, projectsIn, idsIn, team, FILTER_TABS };
 }
 
 module.exports = { create, parseProjects, parseNames, DEFAULT_PROJECTS };

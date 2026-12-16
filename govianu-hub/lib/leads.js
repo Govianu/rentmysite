@@ -191,6 +191,7 @@ function syncFromSite(brand) {
 
 function skipReason(lead) {
   if (lead.dnd || (db.dndList || []).includes(lead.phone)) return 'on DND list';
+  if (require('./leadmark').muted(lead.phone)) return 'marked for review / deleted';
   const bad = db.settings.campaign.skipStatuses.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
   const st = `${lead.sheetStatus} ${lead.remarks}`.toLowerCase();
   const hit = bad.find((b) => st.includes(b));
