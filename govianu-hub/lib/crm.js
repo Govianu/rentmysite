@@ -58,14 +58,8 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const empty = () => ({ users: [], attendance: [], tasks: [], dprs: [], leaves: [], compoffs: [], depts: {}, codes: [], settings: {}, expected: [], permissions: [], notices: {}, outings: [], poas: [] });
 let db;
 try { db = { ...empty(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { db = empty(); }
-let timer;
-function save() {
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    fs.writeFileSync(FILE + '.tmp', JSON.stringify(db));
-    fs.renameSync(FILE + '.tmp', FILE);
-  }, 200);
-}
+const dbFile = require('./jsonfile').create(FILE, () => db, { name: 'crm data', wait: 200, most: 2000 });
+const save = () => dbFile.save();
 const uid = () => crypto.randomBytes(6).toString('hex');
 const now = () => Date.now();
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -1351,9 +1345,17 @@ function govLead(req) {
   return lead;
 }
 // every call with this caller (MyOperator lines and Sales phones through Callyzer), oldest first
+// For a whole list of leads, withCalls() sorts the calls by number once instead of going through all of them for every lead.
+let callsBy = null;
+function withCalls(fn) {
+  if (callsBy) return fn();
+  callsBy = new Map();
+  for (const l of [Object.values(hubDb().calls || {}), callyzer.list()]) for (const c of l) { const a = callsBy.get(c.phone); if (a) a.push(c); else callsBy.set(c.phone, [c]); }
+  try { return fn(); } finally { callsBy = null; }
+}
 function govCalls(lead) {
   const st = require('./store');
-  return [...Object.values(hubDb().calls || {}), ...callyzer.list()].filter((c) => c.phone === lead.phone)
+  return (callsBy ? callsBy.get(lead.phone) || [] : [...Object.values(hubDb().calls || {}), ...callyzer.list()].filter((c) => c.phone === lead.phone))
     .map((c) => ({ at: c.startedAt || c.createdAt || 0, direction: c.direction, status: c.status, talk: c.talk || 0, line: c.lineBrand || c.brand || '',
       who: c.agentName || st.employee(c.employeeId)?.name || c.empName || (c.missedBy || []).join(', ') || '' }))
     .sort((a, b) => a.at - b.at);
@@ -1368,7 +1370,7 @@ function calledBackAt(lead, list = govCalls(lead)) {
   return { at: outs.length ? outs[outs.length - 1].at : null, triedBy: outs.length ? outs[outs.length - 1].who : '', connected: Boolean(pick), by: pick?.who || '', pickedAt: pick?.at || null, how: pick ? (pick.direction === 'outgoing' ? 'called back' : 'answered') : '' };
 }
 function govRow(lead) {
-  const msgs = govOf().govMessages(lead, hubDb().messages.filter((m) => m.phone === lead.phone && !m.internal));
+  const msgs = govOf().govMessages(lead, require('./store').messagesOf(lead.phone).filter((m) => !m.internal));
   const last = msgs[msgs.length - 1] || null;
   const lastIn = [...msgs].reverse().find((m) => m.dir === 'in') || null;
   const lastHuman = [...msgs].reverse().find((m) => m.dir === 'out' && !['ai', 'campaign', 'api', 'myop-campaign', 'unknown', 'system'].includes(m.by)) || null;
@@ -1387,9 +1389,16 @@ function govRow(lead) {
     windowOpen: Boolean(require('./engine').windowOpen(lead)), stage: lead.stage || '', createdAt: lead.createdAt || null,
   };
 }
+// what MyOperator says about a template, without making the screen wait for it: its last answer when it takes over 2 seconds
+const lastSaid = {};
+function soon(key, p, none) {
+  p = Promise.resolve(p).then((v) => (lastSaid[key] = v), () => lastSaid[key] ?? none);
+  return Promise.race([p, new Promise((r) => setTimeout(() => r(lastSaid[key] ?? none), 2000).unref?.())]);
+}
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staffPhones().has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
+  const staff = staffPhones();
+  const rows = withCalls(() => Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staff.has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (req.mgr || l.salesId === req.u.id)).map(govRow))
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr };
   if (req.mgr) {
@@ -1398,15 +1407,15 @@ router.get('/api/govcalls', h(async (req) => {
     out.alertTo = govOf().alertIds();
     out.watch = govOf().watchIds();
     out.people = db.users.filter((u) => u.active !== false && (u.role !== 'admin' || out.watch.includes(u.id))).map((u) => ({ id: u.id, name: u.name, phone: Boolean(u.phone) })).sort((a, b) => a.name.localeCompare(b.name));
-    out.template = await govOf().templateInfo().catch(() => ({ name: govOf().TEMPLATE_NAME, status: '' }));
-    out.alertTemplate = { name: govOf().ALERT_NAME, status: await govOf().alertTemplateStatus().catch(() => '') };
+    out.template = await soon('missed', govOf().templateInfo(), { name: govOf().TEMPLATE_NAME, status: '' });
+    out.alertTemplate = { name: govOf().ALERT_NAME, status: await soon('alert', govOf().alertTemplateStatus(), '') };
     out.alerts = govOf().recentAlerts();
   }
   return out;
 }));
 router.get('/api/govcalls/:phone', h((req) => {
   const lead = govLead(req);
-  const msgs = govOf().govMessages(lead, hubDb().messages.filter((m) => m.phone === lead.phone && !m.internal)).slice(-200).map((m) => ({ dir: m.dir, text: m.text || '', at: m.at, by: m.dir === 'out' ? (m.by === 'ai' ? 'Assistant' : HUMANS(m.by)) : '', status: m.status || '' }));
+  const msgs = govOf().govMessages(lead, require('./store').messagesOf(lead.phone).filter((m) => !m.internal)).slice(-200).map((m) => ({ dir: m.dir, text: m.text || '', at: m.at, by: m.dir === 'out' ? (m.by === 'ai' ? 'Assistant' : HUMANS(m.by)) : '', status: m.status || '' }));
   const callsOf = govCalls(lead).slice(-50);
   return { ...govRow(lead), msgs, calls: callsOf, notes: (lead.notes || []).slice(-20) };
 }));
@@ -1479,9 +1488,9 @@ router.post('/api/govcalls/:phone/assign', h(async (req) => {
 }));
 // ── Potentials from re-approaches: their own list (not the missed calls). Sales sees the ones given to them; HR / admin and
 // the people who look after them see all and give them to someone in Sales – until then they are with nobody.
-const reachPotRows = (u, all) => Object.values(hubDb().leads).filter((l) => govOf().isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && (all || l.salesId === u.id))
+const reachPotRows = (u, all) => withCalls(() => Object.values(hubDb().leads).filter((l) => govOf().isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && (all || l.salesId === u.id))
   .map((l) => { const c = reachCalled(l); return { ...govRow(l), interest: l.reachInterest || '', context: l.reachContext || '', rating: l.rating || 0, enquiryAt: l.reachEnquiryAt || null, potAt: l.reachPotAt || l.salesAssignedAt || null, reachCalled: c, reminders: l.reachRemindFor === l.salesAssignedAt ? l.reachRemindN || 0 : 0 }; })
-  .sort((a, b) => (b.potAt || 0) - (a.potAt || 0));
+  .sort((a, b) => (b.potAt || 0) - (a.potAt || 0)));
 const canReach = (req) => req.mgr || reachMgr(req.u);
 // the lead card (the format the team uses in WhatsApp): sent when a potential is given to someone, and in the reminders
 const ddmmyy = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '.');
@@ -1490,7 +1499,7 @@ function reachCard(lead) {
   const u = userById(lead.salesId), row = require('./govreach').rowOf(lead.phone) || {};
   const codes = (row.projects || []).join(' / '), named = lead.reachInterest && !/one of our projects|joint venture/.test(lead.reachInterest) ? lead.reachInterest : '';
   const project = [codes, named].filter(Boolean).join(' – ') || lead.reachInterest || 'Not said yet';
-  const ins = hubDb().messages.filter((m) => m.phone === lead.phone && m.dir === 'in' && m.text), last = ins[ins.length - 1];
+  const ins = require('./store').messagesOf(lead.phone).filter((m) => m.dir === 'in' && m.text), last = ins[ins.length - 1];
   const earlier = String(lead.reachContext || '').split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 260);
   const status = `${last ? `Replied "${String(last.text).replace(/\s+/g, ' ').trim().slice(0, 200)}". ` : ''}${lead.aiSummary || ''}`.trim();
   return ['Source: WhatsApp Web re-approach', `Name: ${lead.name || 'Not given'}`, `Mobile Number: ${phoneText(lead.phone)}`, `Date: ${ddmmyy(lead.salesAssignedAt || lead.reachPotAt || Date.now())}`, `Project: ${project}`,
@@ -1671,7 +1680,7 @@ function startReachMail() {
 }
 // ── Re-approach (enquiries of the last months, lib/govreach.js): HR / admin start, pause and watch it ──
 const reachOf = () => require('./govreach');
-router.get('/api/govreach', mgr, h(async () => ({ ...reachOf().stats(), templateStatus: await reachOf().templateStatus().catch(() => ''), templates: await reachOf().templateStatuses().catch(() => ({})), team: govOf().salesTeam().map((u) => ({ id: u.id, name: u.name })) })));
+router.get('/api/govreach', mgr, h(async () => ({ ...reachOf().stats(), templateStatus: await soon('reach', reachOf().templateStatus(), 'checking…'), templates: await soon('reachAll', reachOf().templateStatuses(), {}), team: govOf().salesTeam().map((u) => ({ id: u.id, name: u.name })) })));
 router.post('/api/govreach/import', mgr, h(async () => { try { const r = await reachOf().importLeads(); reachOf().syncSheet().catch(() => {}); return { ...r, ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/template', mgr, h(async () => { try { return await reachOf().createTemplate(); } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/run', mgr, h((req) => reachOf().setOn(Boolean(req.body.on), Number(req.body.perDay) || 0, req.body.numbers)));
@@ -1737,9 +1746,10 @@ router.post('/api/sheet/sync', mgr, h(async () => {
 }));
 
 // ───────── Leads data: the whole Govianu leads workbook (every tab), read-only, for HR / admin and Sales
-const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save, now });
+const leadsData = require('./crm-leadsdata').create({ DATA_DIR, db, save, now, remote: (args) => require('./sheet-jobs').run('leads', args) });
 const ldOk = () => {}; // everyone signed in sees All leads
 const ownLeads = require('./crm-ownleads').create({ DATA_DIR });
+const sheetJobs = require('./sheet-jobs');
 const teamLeads = require('./crm-teamleads').create({ allOf: (uid) => ownLeads.get(uid, require('./store').db.leadBook?.[uid]?.sheetId), leadsData, db, save, users: () => db.users, potOf: (uid) => require('./store').db.leadBook?.[uid]?.potRows || null, hidden: (r, head) => rowMark(r, head).mark === 'delete' });
 // the mobile numbers of a row of the leads sheet, and its mark (For review / deleted)
 const numCols = new WeakMap();
@@ -1752,18 +1762,29 @@ const rowMark = (r, head) => {
 };
 const withMarks = (rows) => rows.map(([r, head]) => ({ phones: rowPhones(r, head), ...rowMark(r, head) }));
 // individual Sales sheets → the project-wise sheet (Enquiry tab) → the CRM; preview until an admin presses Start
-const sheetSync = require('./crm-sheetsync').create({ onAllLeads: ownLeads.put, DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
+// (the reading and writing happens in a separate process, lib/sheet-worker.js, which gets only the settings it needs)
+const syncRemote = (fn, params) => sheetJobs.run('sheetsync', () => ({
+  DATA_DIR, fn, params,
+  settings: { leadsSheetId: db.settings.leadsSheetId, sheetSync: db.settings.sheetSync || {}, teamLeads: db.settings.teamLeads || {} },
+  users: db.users.map(({ id, name, sheetName, departments, active, role, email }) => ({ id, name, sheetName, departments, active, role, email })),
+  leadBook: Object.fromEntries(Object.entries(require('./store').db.leadBook || {}).map(([k, b]) => [k, { sheetId: b.sheetId, file: b.file }])),
+}), (to, subject, text) => { Promise.resolve(mailer(to, subject, text)).catch((e) => console.error('[sheet sync] mail', e.message)); });
+const sheetSync = require('./crm-sheetsync').create({ remote: syncRemote, onAllLeads: ownLeads.put, DATA_DIR, db, save, now, leadsData, teamLeads, users: () => db.users, leadBook: () => require('./store').db.leadBook, mail: (to, subject, text) => mailer(to, subject, text) });
 const adminOnly = (req) => { if (req.u.role !== 'admin') throw err(403, 'Admins only'); };
 router.get('/api/sheetsync', mgr, h(() => sheetSync.status()));
-router.post('/api/sheetsync/preview', mgr, h(async (req) => { await sheetSync.run({ write: false, by: req.u.name }); return sheetSync.status(); }));
-router.post('/api/sheetsync/now', mgr, h(async (req) => { adminOnly(req); await sheetSync.run({ by: req.u.name }); return sheetSync.status(); }));
-router.post('/api/sheetsync/start', mgr, h(async (req) => { adminOnly(req); return sheetSync.startWriting(req.u.name); }));
+// long work: the answer comes after 25 seconds at the latest (a browser waiting longer gets a proxy error); it carries on by itself
+const LATE = Symbol('late');
+const inTime = async (p, ms = 25_000) => { p.catch(() => {}); let t; const r = await Promise.race([p, new Promise((x) => { t = setTimeout(() => x(LATE), ms); })]); clearTimeout(t); return r; };
+const still = { still: true };
+router.post('/api/sheetsync/preview', mgr, h(async (req) => { const r = await inTime(sheetSync.run({ write: false, by: req.u.name })); return { ...sheetSync.status(), ...(r === LATE ? still : {}) }; }));
+router.post('/api/sheetsync/now', mgr, h(async (req) => { adminOnly(req); const r = await inTime(sheetSync.run({ by: req.u.name })); return { ...sheetSync.status(), ...(r === LATE ? still : {}) }; }));
+router.post('/api/sheetsync/start', mgr, h(async (req) => { adminOnly(req); const r = await inTime(sheetSync.startWriting(req.u.name)); return r === LATE ? { ...sheetSync.status(), ...still } : r; }));
 router.post('/api/sheetsync/tabs', mgr, h((req) => { adminOnly(req); return sheetSync.setTabs(req.body?.text, req.u.name); }));
 router.post('/api/sheetsync/people', mgr, h((req) => { adminOnly(req); return sheetSync.setPeople(req.body?.ids, req.u.name); }));
 router.get('/api/sheetsync/runs', mgr, h(() => sheetSync.runs()));
-router.post('/api/sheetsync/undo', mgr, h(async (req) => { adminOnly(req); return sheetSync.undo(req.body?.when, req.u.name); }));
+router.post('/api/sheetsync/undo', mgr, h(async (req) => { adminOnly(req); const r = await inTime(sheetSync.undo(req.body?.when, req.u.name)); return r === LATE ? still : r; }));
 router.post('/api/sheetsync/stop', mgr, h((req) => sheetSync.stop(req.u.name)));
-router.post('/api/sheetsync/older', mgr, h(async (req) => { adminOnly(req); await sheetSync.addOlder(req.u.name, req.body?.count); return sheetSync.status(); }));
+router.post('/api/sheetsync/older', mgr, h(async (req) => { adminOnly(req); const r = await inTime(sheetSync.addOlder(req.u.name, req.body?.count)); return { ...sheetSync.status(), ...(r === LATE ? still : {}) }; }));
 const teamSees = (req) => Boolean(req.mgr || teamLeads.live()); // until it is switched live only HR / admin see it (preview)
 router.get('/api/leadsdata', h((req) => { ldOk(req); return { ...leadsData.summary(), team: { show: teamSees(req), live: teamLeads.live(), preview: Boolean(req.mgr && !teamLeads.live()), admin: req.u.role === 'admin' } }; }));
 router.get('/api/leadsdata/tab', h((req) => {
@@ -1815,13 +1836,13 @@ router.post('/api/leadmark', h((req) => {
 router.get('/api/leadmarks', h((req) => ({ rows: marks.list().filter((x) => mayMark(req, x.phone)).slice(0, 500).map(({ byId, ...x }) => x) })));
 router.post('/api/allleads/fill', mgr, h(async (req) => {
   adminOnly(req);
+  const all = sheetSync.fillAll(req.u.name).then(async (out) => { await leadsData.sync({ fresh: true }).catch(() => {}); return out; });
   let out;
-  try { out = await sheetSync.fillAll(req.u.name); } catch (e) { throw err(400, e.message); }
-  await leadsData.sync({ fresh: true }).catch(() => {});
-  return out;
+  try { out = await inTime(all); } catch (e) { throw err(400, e.message); }
+  return out === LATE ? still : out;
 }));
-router.post('/api/leadsdata/sync', mgr, h(async (req) => { ldOk(req); try { return await leadsData.sync(); } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));
-router.post('/api/leadsdata/link', mgr, h(async (req) => { leadsData.link(req.body.link); return leadsData.sync().catch(() => leadsData.summary()); }));
+router.post('/api/leadsdata/sync', mgr, h(async (req) => { ldOk(req); try { const r = await inTime(leadsData.sync()); return r === LATE ? { ...leadsData.summary(), ...still } : r; } catch (e) { const code = e.response?.status || e.code; throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then press Sync now.` : e.message); } }));
+router.post('/api/leadsdata/link', mgr, h(async (req) => { leadsData.link(req.body.link); const r = await inTime(leadsData.sync().catch(() => leadsData.summary())); return r === LATE ? { ...leadsData.summary(), ...still } : r; }));
 
 // ───────── End-of-day report: one email for the whole office – each team's DPRs summed up in 2-3 lines (AI), and
 // each Sales person's calls and potential leads – from info@govianu.com (CRM_EOD_FROM) to support with Mahesh in copy. Goes at CRM_EOD_AT (21:00 India time) on any day
@@ -2691,4 +2712,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { clearTimeout(timer); fs.writeFileSync(FILE, JSON.stringify(db)); callyzer.flush(); } };
+module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };

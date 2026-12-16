@@ -19,9 +19,9 @@ let st;
 try { st = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { st = {}; }
 st.calls ||= {}; st.employees ||= {};
 if (!st.fixedTimes) { for (const [k, c] of Object.entries(st.calls)) if (c.startedAt % 1000) delete st.calls[k]; st.fixedTimes = 1; st.lastRecheck = 0; st.backfill = 1; }
-let timer;
-const flush = () => { clearTimeout(timer); try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(st)); } catch (e) { console.error('[callyzer] save', e.message); } };
-const save = () => { clearTimeout(timer); timer = setTimeout(flush, 1000); };
+const out = require('./jsonfile').create(FILE, () => st, { name: 'callyzer', before: () => fs.mkdirSync(DATA_DIR, { recursive: true }) });
+const flush = () => { try { out.flush(); } catch (e) { console.error('[callyzer] save', e.message); } };
+const save = () => out.save();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (p) => require('./store').normPhone(p);
 const BASE = () => String(process.env.CALLYZER_API_URL || 'https://api1.callyzer.co/api/v2.2').replace(/\/+$/, '');

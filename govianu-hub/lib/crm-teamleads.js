@@ -95,8 +95,14 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
   const team = () => users().filter((u) => u.active !== false && (u.departments || []).includes('sales')).map((u) => ({ id: u.id, name: String(u.name || '').trim() })).filter((u) => u.name).sort((a, b) => a.name.localeCompare(b.name));
 
   let memo = { key: '', projects: null, names: null, rows: new Map() };
+  let quick = null; // within one piece of work nothing here changes: the key is worked out once, not for every row
   function ctx() {
-    const key = `${leadsData.at()}|${projectsText().length}:${projectsText().slice(-40)}|${namesText()}|${team().map((m) => m.id + m.name).join(',')}`;
+    if (quick) return quick;
+    setImmediate(() => { quick = null; });
+    return (quick = ctxNow());
+  }
+  function ctxNow() {
+    const key = `${leadsData.rev ? leadsData.rev() : leadsData.at()}|${projectsText().length}:${projectsText().slice(-40)}|${namesText()}|${team().map((m) => m.id + m.name).join(',')}`;
     if (memo.key !== key) memo = { key, projects: parseProjects(projectsText()), names: parseNames(namesText()), rows: new Map() };
     return memo;
   }
@@ -159,7 +165,7 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
     const out = [];
     // All leads = the All Leads tab and the Enquiry tab together, in the Enquiry columns; the same person's lead on both
     // (same number, same day) is shown once
-    const main = kind === 'all' ? leadsData.tab('Enquiry')?.head || null : null, had = new Set();
+    const main = kind === 'all' ? leadsData.head('Enquiry') : null, had = new Set();
     for (const s of SOURCES[kind]) {
       const t = leadsData.tab(s.tab);
       if (!t) continue;
@@ -172,11 +178,12 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
           const keys = ph.length === 10 && at ? ids.map((id) => `${id}|${ph}|${at}`) : [];
           if (s.tab === 'Enquiry' && keys.some((k) => had.has(k))) return;
           if (s.tab !== 'Enquiry') keys.forEach((k) => had.add(k));
+          if (!ids.length) return; // nobody in the team: on no list
           out.push({ tab: s.tab, r: same ? r : pick.map((c) => (c >= 0 ? r[c] : '')), head: main, rowNo: (t.rowNos || [])[i] || null, ids, at, i });
         });
         continue;
       }
-      t.rows.forEach((r, i) => out.push({ tab: s.tab, r, head: t.head, rowNo: (t.rowNos || [])[i] || null, ids: idsIn(who(r)), at: dc >= 0 ? dateOfCell(r[dc]) : 0, i }));
+      t.rows.forEach((r, i) => { const ids = idsIn(who(r)); if (ids.length) out.push({ tab: s.tab, r, head: t.head, rowNo: (t.rowNos || [])[i] || null, ids, at: dc >= 0 ? dateOfCell(r[dc]) : 0, i }); });
     }
     if (SOURCES[kind].length > 1) out.sort((a, b) => (b.at || -1) - (a.at || -1) || a.i - b.i); // two tabs: newest first together
     c.rows.set(kind, out);
@@ -208,13 +215,13 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
     const pages = Math.max(1, Math.ceil(rows.length / per));
     page = Math.max(1, Math.min(pages, Number(page) || 1));
     const slice = rows.slice((page - 1) * per, page * per);
-    const head = kind === 'visits' ? VHEAD : own ? own.head : (leadsData.tab(kind === 'all' ? 'Enquiry' : SOURCES[kind][0].tab)?.head || leadsData.tab(SOURCES[kind][0].tab)?.head || []);
+    const head = kind === 'visits' ? VHEAD : own ? own.head : (leadsData.head(kind === 'all' ? 'Enquiry' : SOURCES[kind][0].tab) || leadsData.head(SOURCES[kind][0].tab) || []);
     return {
       member: m, kind, head, found: rows.length, total: mine.length, page, pages, per,
       rows: slice.map((x) => (kind === 'visits' ? visitRow(x) : x.r)),
       full: slice.map((x) => ({ tab: x.tab, head: x.head, row: x.r, rowNo: x.rowNo })),
       counts: Object.fromEntries(Object.keys(SOURCES).map((k) => [k, rowsOf(k, uid).length])),
-      missing: own ? [] : SOURCES[kind].filter((s) => !leadsData.tab(s.tab)).map((s) => s.tab),
+      missing: own ? [] : SOURCES[kind].filter((s) => !leadsData.head(s.tab)).map((s) => s.tab),
       from: own ? `${m.name}'s own sheet – "${own.tab}" tab` : '',
     };
   }
@@ -224,13 +231,16 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
   const projectCol = (head) => col(head, /^projects?$/i);
   function projectOptions(title) {
     if (!FILTER_TABS.includes(title)) return null;
+    const m = ctx(); if (m.rows.has('opt|' + title)) return m.rows.get('opt|' + title); // worked out once per change of the sheet
     const t = leadsData.tab(title); if (!t) return null;
     const c = projectCol(t.head); if (c < 0) return null;
     const n = new Map(); let other = 0;
     for (const r of t.rows) { const codes = projectsIn(r[c]); if (!codes.length && r[c]) other++; for (const k of codes) n.set(k, (n.get(k) || 0) + 1); }
     const label = new Map(ctx().projects.map((p) => [p.code, p.label]));
-    return [...n.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([code, count]) => ({ value: code, label: label.get(code) ? `${code} – ${label.get(code)}` : code, count }))
+    const out = [...n.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([code, count]) => ({ value: code, label: label.get(code) ? `${code} – ${label.get(code)}` : code, count }))
       .concat(other ? [{ value: '__other', label: 'Other / not recognised', count: other }] : []);
+    m.rows.set('opt|' + title, out);
+    return out;
   }
   function projectFilter(title, value) {
     if (!value || !FILTER_TABS.includes(title)) return null;
@@ -271,7 +281,7 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
       projects: [...proj.values()].sort((a, b) => b.count - a.count).slice(0, 600).map((e) => ({ raw: e.raw, count: e.count, tabs: [...e.tabs], codes: e.codes.map((c) => ({ code: c, label: label.get(c) || '' })) })),
       names: [...names.values()].sort((a, b) => b.count - a.count).slice(0, 400).map((e) => ({ raw: e.raw, count: e.count, tabs: [...e.tabs], member: e.w.id ? byId.get(e.w.id) : '', unclear: Boolean(e.w.unclear) })),
       dates: dates.slice(0, 2000), datesTotal: dates.length,
-      missingTabs: [...new Set([...PROJECT_COLS, ...NAME_COLS].map((x) => x[0]))].filter((t) => !leadsData.tab(t)),
+      missingTabs: [...new Set([...PROJECT_COLS, ...NAME_COLS].map((x) => x[0]))].filter((t) => !leadsData.head(t)),
     };
   }
   function setMapping({ projects, names, visitWho: vw }, by) {
@@ -281,7 +291,7 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
     if (vw != null) { if (!['owner', 'by', 'owner+by'].includes(vw)) throw Object.assign(new Error('Choose who a site visit belongs to'), { status: 400 }); c.visitWho = vw; }
     c.approved = null; // a changed mapping needs approving again
     c.editedBy = by; c.editedAt = Date.now();
-    save(); return check();
+    save(); quick = null; return check();
   }
   function approve(by) { cfg().approved = { by, at: Date.now() }; save(); return check(); }
   function setLive(on, by) {

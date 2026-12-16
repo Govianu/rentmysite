@@ -6,7 +6,7 @@
 // The Govianu assistant answers their replies with their earlier enquiry in mind (lib/ai.js). Nothing is sent until
 // someone presses Start in the employee dashboard; then at most perDay a day, spread over office hours.
 const fs = require('fs');
-const { db, save, now, normPhone, logActivity } = require('./store');
+const { db, save, now, normPhone, logActivity, messagesOf } = require('./store');
 const myop = require('./myop');
 
 const TAB = 'Re-approach', SUMMARY = 'Re-approach Summary', PROJECTS = 'Re-approach Project names'; // unique names: this may share a file with other tabs
@@ -327,7 +327,7 @@ async function sendOne(r, snd = { key: 'govianu', number: MAIN_NUMBER() }, tpl =
 function statusOf(r) {
   const lead = db.leads[r.phone];
   if (!lead || !r.sentAt) return { text: r.status === 'failed' ? 'Failed: ' + (r.error || '') : r.status.startsWith('skipped') ? 'Skipped (' + r.status.slice(9) + ')' : 'Queued' };
-  const msgs = db.messages.filter((m) => m.phone === r.phone && m.at >= r.sentAt - 60_000);
+  const msgs = messagesOf(r.phone).filter((m) => m.at >= r.sentAt - 60_000);
   const first = msgs.find((m) => m.dir === 'out');
   const ins = msgs.filter((m) => m.dir === 'in'), lastIn = ins[ins.length - 1];
   const gov = require('./govianu'), cb = lead.govCalledBackAt && lead.govCalledBackAt >= r.sentAt ? lead : null;

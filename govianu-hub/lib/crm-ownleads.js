@@ -25,9 +25,11 @@ function create({ DATA_DIR }) {
   // null until it was read once, or when another sheet is linked now
   function get(uid, sheetId) {
     if (!sheetId) return null;
-    let d = cache.get(uid);
-    if (d === undefined) { try { d = JSON.parse(fs.readFileSync(file(uid), 'utf8')); } catch { d = null; } }
-    cache.delete(uid); cache.set(uid, d);
+    let at = 0; try { at = fs.statSync(file(uid)).mtimeMs; } catch { /* not read yet */ } // (the sync's own process writes the file)
+    let c = cache.get(uid);
+    if (!c || c.at !== at) { let d = null; if (at) try { d = JSON.parse(fs.readFileSync(file(uid), 'utf8')); } catch { /* unreadable: as if not read yet */ } c = { at, d }; }
+    const d = c.d;
+    cache.delete(uid); cache.set(uid, c);
     while (cache.size > KEEP) cache.delete(cache.keys().next().value);
     return d && d.sheetId === sheetId ? d : null;
   }

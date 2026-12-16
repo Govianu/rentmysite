@@ -16,6 +16,10 @@ const BASE = (process.env.BASE_PATH || '').replace(/\/$/, ''); // e.g. "/hub" fo
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
+// one failed background job (a sheet, WhatsApp, an email) must not stop the dashboard for everybody: it is written to the log
+let up = false; // (a mistake while starting still stops it)
+process.on('unhandledRejection', (e) => console.error('[hub] not handled:', e?.stack || e));
+process.on('uncaughtException', (e) => { console.error('[hub] error:', e?.stack || e); if (!up) process.exit(1); });
 app.use(express.text({ limit: '25mb', type: 'text/*' }));
 app.use(cookieParser());
 
@@ -221,7 +225,7 @@ r.get('/api/leads/:phone', h((req) => {
     lead: { ...lead, assignedName: employee(lead.assignedTo)?.name || '', contactedByName: employee(lead.contactedBy)?.name || '', lastContactByName: employee(lead.lastContactBy)?.name || '' },
     windowOpen: engine.windowOpen(lead),
     pending: db.pending[lead.phone] || null,
-    messages: db.messages.filter((m) => m.phone === lead.phone && !m.internal).slice(-200).map((m) => ({ ...m, byName: nameOf(m.by) })),
+    messages: require('./lib/store').messagesOf(lead.phone).filter((m) => !m.internal).slice(-200).map((m) => ({ ...m, byName: nameOf(m.by) })),
     calls: Object.values(db.calls).filter((c) => c.phone === lead.phone).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0)).map((c) => ({ ...c, employeeName: employee(c.employeeId)?.name || c.agentName || '' })),
     activity: db.activity.filter((a) => a.phone === lead.phone).slice(-100).reverse().map((a) => ({ ...a, byName: nameOf(a.employeeId) || 'System' })),
   };
@@ -580,6 +584,8 @@ if (BASE) app.get('/', (req, res) => res.redirect(BASE + '/'));
 
 const PORT = Number(process.env.PORT || 4100);
 app.listen(PORT, '127.0.0.1', () => {
+  up = true;
+  setInterval(() => { const m = process.memoryUsage(); if (m.rss > 380e6) console.log(`[hub] memory ${Math.round(m.rss / 1e6)} MB (data ${Math.round(m.heapUsed / 1e6)} MB)`); }, 5 * 60_000).unref();
   console.log(`Govianu Hub on http://localhost:${PORT}${BASE}/ ${myop.DRY_RUN ? '(MYOP_DRY_RUN – nothing is sent to MyOperator)' : ''}`);
   engine.startEngine();
   crm.startRules();

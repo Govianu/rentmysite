@@ -154,11 +154,12 @@ const TFIELD = {
 };
 const NEED = { lead: ['owner', 'client', 'phone', 'project'], pot: ['owner', 'client', 'phone', 'project', 'status'], visit: ['project', 'client', 'phone', 'report'] };
 
-function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, users, leadBook, mail, onAllLeads = () => {} }) {
+function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, users, leadBook, mail, onAllLeads = () => {}, remote = null }) {
   const FILE = path.join(DATA_DIR, 'sheet-sync.json');
   const BK = path.join(DATA_DIR, 'sheet-backups');
   let st = { seen: {}, history: [], runs: [] };
-  try { st = { ...st, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { /* first run */ }
+  const load = () => { try { st = { seen: {}, history: [], runs: [], ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { /* first run */ } };
+  load();
   const keep = () => { st.history = st.history.slice(-5000); st.runs = st.runs.slice(-60); fs.writeFileSync(FILE, JSON.stringify(st)); };
   // forget "added to <tab> earlier" for rows an Undo removed, so the next run may add them again (rows the team deletes stay out)
   const forgetAdded = (tab, phones) => { for (const [id, v] of Object.entries(st.seen)) if (v.ins?.[tab] && id.split('|').some((x) => phones.has(x))) { delete v.ins[tab]; if (v.missing) delete v.missing[tab]; } };
@@ -556,7 +557,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       Object.assign(result, { written: true, backup: file, tabs: touched, checkFailed: bad.length > 0 });
       noteAll();
       st.runs.push(result); if (!justAll) st.lastRun = result; if (!bad.length && !justAll) st.lastError = null; keep();
-      if (reread) leadsData.sync({ fresh: true }).catch(() => {}); // the CRM shows it straight away
+      if (reread) leadsData.sync({ fresh: true }).catch(() => {}); // the CRM shows it straight away (in the worker: the hub does it)
       return result;
     })().finally(() => { running = null; });
     return running;
@@ -667,7 +668,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
 
   let started = false;
-  function start() {
+  function start(run) {
     if (started || !process.env.GOOGLE_SERVICE_ACCOUNT_FILE) return;
     started = true;
     const min = Math.max(10, Number(process.env.CRM_SHEETSYNC_MIN) || 15);
@@ -675,7 +676,24 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     setTimeout(tick, 3 * 60_000).unref?.();
     setInterval(tick, min * 60_000).unref?.();
   }
-  return { fillAll, allStatus, run, startWriting, stop, addOlder, setTabs, setPeople, runs, undo, status, start, setApi: (a) => { api = a; }, _state: () => st };
+  // In the hub the long jobs run in a separate process (remote): it keeps the same state file, which is read again when it
+  // is done, and tells which settings it changed (e.g. the sync stopped itself).
+  let busy = 0, auto = null;
+  async function far(fn, params) {
+    busy++;
+    try {
+      const r = await remote(fn, params);
+      load(); if (Object.keys(r.cfg || {}).length) { Object.assign(cfg(), r.cfg); save(); }
+      if (fn !== 'fillAll' && (r.value?.written || r.value?.removed)) leadsData.sync({ fresh: true }).catch(() => {});
+      return r.value;
+    } catch (e) { load(); if (Object.keys(e.cfg || {}).length) { Object.assign(cfg(), e.cfg); save(); } throw e; }
+    finally { busy--; }
+  }
+  const via = (fn, here) => (...a) => (remote && !api ? far(fn, a) : here(...a));
+  const runs1 = via('run', run);
+  // the same automatic run is not queued twice
+  const runAny = (o = {}) => { if (!remote || api || (o.by && o.by !== 'auto')) return runs1(o); return (auto ||= runs1(o).finally(() => { auto = null; })); };
+  return { fillAll: via('fillAll', fillAll), allStatus, run: runAny, startWriting: via('startWriting', startWriting), stop, addOlder: via('addOlder', addOlder), setTabs, setPeople, runs, undo: via('undo', undo), status, start: () => start(runAny), busy: () => busy > 0 || Boolean(running), setApi: (a) => { api = a; }, _state: () => st };
 }
 
 module.exports = { create, readPersonalTab, phones10, SYNC_COLS, DEFAULT_TABS };

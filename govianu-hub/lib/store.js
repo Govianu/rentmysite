@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
+const jsonfile = require('./jsonfile');
 
 const DATA_DIR = path.resolve(__dirname, '..', process.env.DATA_DIR || 'data');
 const FILE = path.join(DATA_DIR, 'hub-data.json');
@@ -94,24 +95,32 @@ function load() {
 }
 
 const db = load();
-let timer = null, firstAt = 0;
-function save() {
-  const t = Date.now();
-  if (!firstAt) firstAt = t;
-  clearTimeout(timer);
-  timer = setTimeout(flush, t - firstAt > 5000 ? 0 : 1000);
-}
-function flush() {
-  clearTimeout(timer);
-  firstAt = 0;
-  // keep the file bounded
-  if (db.messages.length > 60000) db.messages.splice(0, db.messages.length - 60000);
-  if (db.activity.length > 60000) db.activity.splice(0, db.activity.length - 60000);
-  if (db.notifications.length > 5000) db.notifications.splice(0, db.notifications.length - 5000);
-  if (db.seenEvents.length > 5000) db.seenEvents.splice(0, db.seenEvents.length - 5000);
-  const tmp = FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db));
-  fs.renameSync(tmp, FILE);
+// The Sales people's own lead sheets (lib/crm-leadbook.js) are big and change rarely: kept in a file of their own, so that
+// saving a WhatsApp message does not write all of them again.
+const BOOK = path.join(DATA_DIR, 'lead-book.json');
+try { db.leadBook = JSON.parse(fs.readFileSync(BOOK, 'utf8')); } catch { if (db.leadBook) fs.writeFileSync(BOOK, JSON.stringify(db.leadBook)); }
+const bookFile = jsonfile.create(BOOK, () => db.leadBook || {}, { name: 'lead book' });
+const saveBook = () => bookFile.save();
+const hubFile = jsonfile.create(FILE, () => db, {
+  name: 'hub data', skip: ['leadBook'],
+  before() { // keep the file bounded
+    if (db.messages.length > 60000) db.messages.splice(0, db.messages.length - 60000);
+    if (db.activity.length > 60000) db.activity.splice(0, db.activity.length - 60000);
+    if (db.notifications.length > 5000) db.notifications.splice(0, db.notifications.length - 5000);
+    if (db.seenEvents.length > 5000) db.seenEvents.splice(0, db.seenEvents.length - 5000);
+  },
+});
+const save = () => hubFile.save();
+function flush() { hubFile.flush(); if (bookFile.dirty()) bookFile.flush(); }
+
+// every message of one number, oldest first – kept by number, so a chat or a list of chats does not go through all 60,000
+let ix = { arr: null, n: 0, first: null, last: null, by: new Map() };
+function messagesOf(phone) {
+  const a = db.messages;
+  if (ix.arr !== a || a.length < ix.n || (ix.n && (a[0] !== ix.first || a[ix.n - 1] !== ix.last))) ix = { arr: a, n: 0, first: null, last: null, by: new Map() };
+  for (; ix.n < a.length; ix.n++) { const m = a[ix.n], l = ix.by.get(m.phone); if (l) l.push(m); else ix.by.set(m.phone, [m]); }
+  ix.first = a[0] || null; ix.last = a[ix.n - 1] || null;
+  return ix.by.get(phone) || [];
 }
 
 // Indian mobile -> "91XXXXXXXXXX" or null
@@ -151,4 +160,4 @@ function notify(employeeId, text, phone) {
   save();
 }
 
-module.exports = { db, save, flush, normPhone, fill, uid, now, employee, logActivity, notify, BRANDS, STAGES, DATA_DIR };
+module.exports = { db, save, saveBook, messagesOf, flush, normPhone, fill, uid, now, employee, logActivity, notify, BRANDS, STAGES, DATA_DIR };

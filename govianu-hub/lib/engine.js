@@ -750,7 +750,7 @@ async function feasibilityText(lead, timeline) {
 async function timelineFor(phone) {
   const bodies = await templateBodies();
   return [
-    ...db.messages.filter((m) => m.phone === phone && !m.internal).slice(-60).map((m) => {
+    ...require('./store').messagesOf(phone).filter((m) => !m.internal).slice(-60).map((m) => {
       let text = m.text || '';
       const tpl = text.match(/^\[template\]\s*(\S+)/);
       if (tpl && bodies[tpl[1]]) text = `(template) ${bodies[tpl[1]]}`;
@@ -784,7 +784,7 @@ async function scanPotential({ offset = 0, limit = 15 } = {}) {
 async function aiTimeline(phone) {
   const bodies = await templateBodies();
   return [
-    ...db.messages.filter((m) => m.phone === phone && !m.internal).slice(-60).map((m) => {
+    ...require('./store').messagesOf(phone).filter((m) => !m.internal).slice(-60).map((m) => {
       let text = m.text || '';
       const tpl = text.match(/^\[template\]\s*(\S+)/);
       if (tpl && bodies[tpl[1]]) text = `(template) ${bodies[tpl[1]]}`;

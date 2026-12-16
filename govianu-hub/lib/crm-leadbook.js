@@ -114,7 +114,7 @@ function save(uid, tabs, from) {
   book()[uid] = { ...prev, ...from, at: Date.now(), error: '', mode: pick.mode, tabs: pick.tabs, map, potRows, byDate: Object.fromEntries(Object.entries(byDate).map(([d, set]) => [d, [...set]])), noDate,
     numbers: all.length, potential: all.filter((l) => l.pot).length, statusCols: cols.filter(Boolean).slice(0, 6),
     statuses: Object.entries(statuses).sort((x, y) => y[1] - x[1]).slice(0, 25).map(([st, n]) => ({ s: st, n, potential: isPotential(st) })) };
-  store.save();
+  store.saveBook();
   return info(uid);
 }
 
@@ -168,16 +168,16 @@ async function link(uid, url) {
   const id = sheetIdFrom(url);
   if (!id) throw Object.assign(new Error('Paste the link of your Google Sheet (docs.google.com/spreadsheets/d/…)'), { status: 400 });
   book()[uid] = { ...(book()[uid] || {}), sheetId: id, source: 'google' };
-  store.save();
+  store.saveBook();
   return sync(uid);
 }
 async function sync(uid) {
   const b = book()[uid];
   if (!b?.sheetId) throw Object.assign(new Error('Link your Google Sheet first, or upload the file'), { status: 400 });
   try { return save(uid, await readGoogle(b.sheetId), { source: 'google', sheetId: b.sheetId, file: '' }); }
-  catch (e) { b.error = e.message; b.triedAt = Date.now(); store.save(); throw e; }
+  catch (e) { b.error = e.message; b.triedAt = Date.now(); store.saveBook(); throw e; }
 }
-function remove(uid) { delete book()[uid]; store.save(); return info(uid); }
+function remove(uid) { delete book()[uid]; store.saveBook(); return info(uid); }
 
 function info(uid) {
   const b = book()[uid];
