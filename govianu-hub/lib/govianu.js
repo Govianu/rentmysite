@@ -147,25 +147,52 @@ const alertList = () => alertIds().map(salesById);
 function setAlert(ids) { db.settings.govAlert = [...new Set((ids || []).map(String))].filter((id) => salesById(id)); save(); return alertList(); }
 // a caller someone removed from the list (test calls): no alerts, not shown
 const removed = (lead) => Boolean(lead?.govRemoved || lead?.testNumber); // test numbers: nobody is alerted
-// Re-approach potentials (an earlier enquiry who replied and looks interested): all go to one Sales person (HR / admin pick
-// them; nobody picked = in turn, as before). The people who look after them (any team) see them all, can give any of them
-// to anyone in Sales, and get the potentials email.
+// Re-approach potentials (an earlier enquiry who replied and looks interested): nobody has a new one until HR / admin or one
+// of the people who look after them (any team; they see them all and are told on WhatsApp) gives it to someone in Sales.
 const crmUser = (id) => { try { return crm().db.users.find((u) => u.id === id && u.active !== false) || null; } catch { return null; } };
-const reachOwnerId = () => (salesById(db.settings.reachOwner) ? db.settings.reachOwner : '');
 const reachLeadIds = () => (db.settings.reachLeads || []).filter((id) => crmUser(id));
 const reachLeads = () => reachLeadIds().map(crmUser);
-function setReach({ owner, leads } = {}) {
-  if (owner !== undefined) db.settings.reachOwner = owner && salesById(String(owner)) ? String(owner) : '';
+function setReach({ leads } = {}) {
   if (Array.isArray(leads)) db.settings.reachLeads = [...new Set(leads.map(String))].filter((id) => crmUser(id));
   save();
-  return { owner: reachOwnerId(), leads: reachLeadIds() };
+  return { leads: reachLeadIds() };
 }
 // Missed calls reassigned by hand: these people (any team; HR / admin pick them) are told who it was given to, so they can ask
 // them to call – and everyone on it is told again every GOV_GIVEN_HOURS hours until a call is made. Nobody picked = as before.
 const watchIds = () => (db.settings.govWatch || []).filter((id) => crmUser(id));
 function setWatch(ids) { db.settings.govWatch = [...new Set((ids || []).map(String))].filter((id) => crmUser(id)); save(); return watchIds(); }
-// a re-approached lead who became a potential (not a missed caller – those stay under the missed calls)
-const isReachPot = (lead) => Boolean(lead && lead.govReach && !lead.govMissedAt && lead.salesId);
+// a re-approached lead who became a potential, given to someone or not yet (not a missed caller – those stay under the missed calls)
+const isReachPot = (lead) => Boolean(lead && lead.govReach && !lead.govMissedAt && (lead.salesId || lead.reachPotAt));
+// looks interested now: on the potentials list, with nobody, until someone gives it to a Sales person
+async function newReachPot(lead) {
+  if (lead.reachPotAt) return;
+  lead.reachPotAt = now();
+  const text = 'Re-approach potential – not assigned yet';
+  lead.notes = [...(lead.notes || []), { at: now(), by: 'system', text }];
+  logActivity(null, 'note', lead, text);
+  save();
+  try { await crm().reachNewNotify(lead); } catch (e) { console.error('[govianu] re-approach alert', e.message); }
+}
+// Once: potentials the hub had given out by itself (in turn, or to the one person they all went to) and nobody has called
+// yet go back to "not assigned". Ones a person gave to someone, and ones already called, stay. Who had it is kept in reachWas.
+function reachBlankOnce() {
+  if (db.settings.reachBlanked) return 0;
+  const auto = db.settings.reachOwner || '';
+  let n = 0;
+  for (const l of Object.values(db.leads)) {
+    if (!isReachPot(l)) continue;
+    l.reachPotAt ||= l.salesAssignedAt || now();
+    if (!l.salesId || !(['turn', 'Re-approach'].includes(l.salesAssignedBy) || l.salesId === auto) || crm().reachCalled(l)) continue;
+    l.reachWas = { salesId: l.salesId, salesName: l.salesName, salesAssignedAt: l.salesAssignedAt, salesAssignedBy: l.salesAssignedBy, assignedTo: l.assignedTo, assignedBy: l.assignedBy };
+    if (l.assignedBy === 'sales-turn') { delete l.assignedTo; delete l.assignedBy; }
+    for (const k of ['salesId', 'salesName', 'salesAssignedAt', 'salesAssignedBy', 'reachHeldOwner']) delete l[k];
+    l.notes = [...(l.notes || []), { at: now(), by: 'system', text: `Re-approach potential – back to not assigned (was with ${l.reachWas.salesName || 'Sales'})` }];
+    n++;
+  }
+  db.settings.reachBlanked = { at: now(), n };
+  save();
+  return n;
+}
 const salesOf = (lead) => (lead?.salesId ? salesById(lead.salesId) : null);
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 // someone an alert can go to (engine.alertEmployee wants an id, a name, a phone and an email)
@@ -213,27 +240,28 @@ const aiCovers = (lead) => Boolean(isGov(lead) && lead.aiPaused && !lead.aiPause
 async function assign(lead, { to, by = null, byId = '', why = 'missed call' } = {}) {
   if (!isGov(lead)) return null;
   if (!to && salesOf(lead)) return salesOf(lead);
-  const reachTo = !to && lead.govReach && !lead.govMissedAt ? reachOwnerId() : '';
-  const u = to ? salesById(to) : reachTo ? salesById(reachTo) : pickSales();
+  if (!to && lead.govReach && !lead.govMissedAt) { await newReachPot(lead); return null; } // never given out by itself
+  const u = to ? salesById(to) : pickSales();
   if (!u) { console.warn('[govianu] no one in the Sales team to give', lead.phone, 'to'); return null; }
   const before = lead.salesId;
-  Object.assign(lead, { salesId: u.id, salesName: u.name, salesAssignedAt: now(), salesAssignedBy: to ? by || 'HR' : reachTo ? 'Re-approach' : 'turn' });
+  if (lead.govReach && !lead.govMissedAt) lead.reachPotAt ||= lead.salesAssignedAt || now();
+  Object.assign(lead, { salesId: u.id, salesName: u.name, salesAssignedAt: now(), salesAssignedBy: to ? by || 'HR' : 'turn' });
   const hubId = hubIdOf(u);
   if (hubId) { lead.assignedTo = hubId; lead.assignedBy = 'sales-turn'; }
-  const text = `${to ? 'Given' : reachTo ? 'Re-approach potential – given' : 'Assigned in turn'} to ${u.name} (Sales)${before && before !== u.id ? ' – was ' + (salesById(before)?.name || 'someone else') : ''}`;
+  const text = `${to ? 'Given' : 'Assigned in turn'} to ${u.name} (Sales)${before && before !== u.id ? ' – was ' + (salesById(before)?.name || 'someone else') : ''}`;
   lead.notes = [...(lead.notes || []), { at: now(), by: by || 'system', text }];
   logActivity(hubId, 'assigned', lead, text);
   save();
   const engine = require('./engine');
   // a re-approach potential: only the person it was given to is alerted (the missed-call desk is not)
-  // (the people who look after them are told on WhatsApp: a new one to give to someone, or who it was given to)
+  // (the people who look after them are told on WhatsApp who it was given to)
   if (lead.govReach && !lead.govMissedAt) {
     let card = ''; try { card = crm().reachCard(lead); } catch { /* no CRM */ }
-    const looksAfter = reachLeadIds().includes(u.id);
+    delete lead.reachHeldNew; delete lead.reachHeldOwner;
     // their day off (Sales: Tuesday) or leave: held, sent the next working morning
-    if ((to || !looksAfter) && !working(u, today())) lead.reachHeldOwner = true;
-    else if (to || !looksAfter) await engine.alertEmployee(asEmp(u), card ? `🔥 Re-approach lead ${to ? 'given to you' : 'for you'}\n\n${card}\n\nPlease call them – the hub reminds you until you do.` : `🔥 Re-approach lead for you: ${lead.name || '+' + lead.phone}. Please call them.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
-    try { if (to) await crm().reachAssignedNotify([lead], by); else await crm().reachNewNotify(lead); } catch (e) { console.error('[govianu] re-approach alert', e.message); }
+    if (!working(u, today())) lead.reachHeldOwner = true;
+    else await engine.alertEmployee(asEmp(u), card ? `🔥 Re-approach lead given to you\n\n${card}\n\nPlease call them – the hub reminds you until you do.` : `🔥 Re-approach lead for you: ${lead.name || '+' + lead.phone}. Please call them.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
+    try { await crm().reachAssignedNotify([lead], by); } catch (e) { console.error('[govianu] re-approach alert', e.message); }
     return u;
   }
   delete lead.govGiven; // an earlier reassignment ends here
@@ -250,7 +278,7 @@ async function assign(lead, { to, by = null, byId = '', why = 'missed call' } = 
     return u;
   }
   for (const o of desk()) if (o.id !== u.id) await engine.alertEmployee(asEmp(o), `📞 Govianu caller ${lead.name || '+' + lead.phone} (${why}) – given to ${u.name}. ${lead.aiSummary ? lead.aiSummary + '\n' : ''}Either of you can call them back.`, lead.phone).catch((e) => console.error('[govianu] desk alert', e.message));
-  await engine.alertEmployee(asEmp(u), `📞 ${to ? 'Given to you' : 'New Govianu caller for you'}: ${lead.name || '+' + lead.phone} (${why}). ${lead.aiSummary ? lead.aiSummary + '\n' : ''}${lead.govReach && !lead.govMissedAt ? 'They enquired earlier, replied to our WhatsApp and look interested – read the chat, then call them.' : 'Our assistant is asking them on WhatsApp what the call was about – open the chat, then call them back.'}`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
+  await engine.alertEmployee(asEmp(u), `📞 ${to ? 'Given to you' : 'New Govianu caller for you'}: ${lead.name || '+' + lead.phone} (${why}). ${lead.aiSummary ? lead.aiSummary + '\n' : ''}Our assistant is asking them on WhatsApp what the call was about – open the chat, then call them back.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
   return u;
 }
 
@@ -388,4 +416,4 @@ function assignedText(lead, u, how) {
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
 }
 
-module.exports = { watchIds, setWatch, givenTick, givenOpen, working, today, reachOwnerId, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { watchIds, setWatch, givenTick, givenOpen, working, today, reachBlankOnce, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

@@ -122,7 +122,7 @@ function create({ leadsData, db, save, users, potOf = () => null }) {
   const VISIT_BY_IN_REPORT = /(?:Site\s*)?Visit\s*(?:Done|Taken|Conducted)\s*By\s*[:–-]\s*([^\n]+)/i;
   const visitWho = () => cfg().visitWho || 'owner+by'; // owner | by | owner+by
   const SOURCES = {
-    all: [{ tab: 'Enquiry', who: (head) => { const c = col(head, /^lead\s*owner/i); return (r) => r[c]; } }],
+    all: ['All Leads', 'Enquiry'].map((tab) => ({ tab, who: (head) => { const c = col(head, /^lead\s*owner/i); return (r) => r[c]; } })),
     pot: [{ tab: 'Potential Leads', who: (head) => { const c = col(head, /^bdm/i); return (r) => r[c]; } }],
     visits: ['Visit', 'TUMKUR Site Visits'].map((tab) => ({ tab, who: (head) => {
       const byCol = tab === 'Visit' ? col(head, /^column 5$|^ass(igned)?\s*to$/i) : col(head, /^lead\s*owner/i);
@@ -141,11 +141,25 @@ function create({ leadsData, db, save, users, potOf = () => null }) {
     const c = ctx();
     if (c.rows.has(kind)) return c.rows.get(kind);
     const out = [];
+    // All leads = the All Leads tab and the Enquiry tab together, in the Enquiry columns; the same person's lead on both
+    // (same number, same day) is shown once
+    const main = kind === 'all' ? leadsData.tab('Enquiry')?.head || null : null, had = new Set();
     for (const s of SOURCES[kind]) {
       const t = leadsData.tab(s.tab);
       if (!t) continue;
       const who = s.who(t.head);
       const dc = t.dateCol;
+      if (main) {
+        const pick = main.map((h) => t.head.indexOf(h)), same = t.head.length === main.length && pick.every((c, i) => t.head[i] === main[i]), nc = col(t.head, /^number$/i);
+        t.rows.forEach((r, i) => {
+          const ids = idsIn(who(r)), at = dc >= 0 ? dateOfCell(r[dc]) : 0, ph = nc >= 0 ? String(r[nc] || '').replace(/\D/g, '').slice(-10) : '';
+          const keys = ph.length === 10 && at ? ids.map((id) => `${id}|${ph}|${at}`) : [];
+          if (s.tab === 'Enquiry' && keys.some((k) => had.has(k))) return;
+          if (s.tab !== 'Enquiry') keys.forEach((k) => had.add(k));
+          out.push({ tab: s.tab, r: same ? r : pick.map((c) => (c >= 0 ? r[c] : '')), head: main, rowNo: (t.rowNos || [])[i] || null, ids, at, i });
+        });
+        continue;
+      }
       t.rows.forEach((r, i) => out.push({ tab: s.tab, r, head: t.head, rowNo: (t.rowNos || [])[i] || null, ids: idsIn(who(r)), at: dc >= 0 ? dateOfCell(r[dc]) : 0, i }));
     }
     if (SOURCES[kind].length > 1) out.sort((a, b) => (b.at || -1) - (a.at || -1) || a.i - b.i); // two tabs: newest first together
@@ -178,7 +192,7 @@ function create({ leadsData, db, save, users, potOf = () => null }) {
     const pages = Math.max(1, Math.ceil(rows.length / per));
     page = Math.max(1, Math.min(pages, Number(page) || 1));
     const slice = rows.slice((page - 1) * per, page * per);
-    const head = kind === 'visits' ? VHEAD : own ? own.head : (leadsData.tab(SOURCES[kind][0].tab)?.head || []);
+    const head = kind === 'visits' ? VHEAD : own ? own.head : (leadsData.tab(kind === 'all' ? 'Enquiry' : SOURCES[kind][0].tab)?.head || leadsData.tab(SOURCES[kind][0].tab)?.head || []);
     return {
       member: m, kind, head, found: rows.length, total: mine.length, page, pages, per,
       rows: slice.map((x) => (kind === 'visits' ? visitRow(x) : x.r)),

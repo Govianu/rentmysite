@@ -25,6 +25,7 @@ const zlib = require('zlib');
 const { dateOfCell, retry } = require('./crm-leadsdata');
 
 const ENQ = 'Enquiry';
+const ALL = 'All Leads'; // every lead of every Sales person (potential or not), from allFrom() on
 const VISIT = 'Visit';
 const POT = 'Potential Leads';
 const TUMKUR_VISIT = 'TUMKUR Site Visits';
@@ -162,7 +163,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   const targetId = () => leadsData.sheetId();
   // rows dated before this day (or with no readable date) are never added or updated
   const fromDay = () => cfg().from || process.env.SHEET_SYNC_FROM || '2026-12-12';
-  const fromOk = (s) => { const t = dateOfCell(s.date); return Boolean(t) && dayKey(s.date) >= fromDay(); };
+  const allFrom = () => cfg().allFrom || process.env.SHEET_SYNC_ALL_FROM || '2026-12-16';
+  const fromOk = (s) => { const t = dateOfCell(s.date); return Boolean(t) && dayKey(s.date) >= (s.kind === 'all' ? allFrom() : fromDay()); };
   const tabsText = () => cfg().tabs || DEFAULT_TABS;
   const tabMap = () => { const m = new Map(); for (const l of tabsText().split('\n')) { const [c, ...t] = l.split('='); if (c && t.length && clean(t.join('='))) m.set(clean(c).toUpperCase(), clean(t.join('='))); } return m; };
 
@@ -240,6 +242,12 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     if (T.kind === 'lead' && T.col.date >= 0) c = c.filter((x) => /^\d{4}-\d\d-\d\d$/.test(x.day) && x.day >= fromDay());
     if (!c.length) return { none: true };
     if (how === 'phone') return { i: c[0].i };
+    // All Leads: each Sales person's own row for this number (two people with the same client = two rows); a project written later is the same lead
+    if (how === 'mine') {
+      const key = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const m = c.filter((x) => { const o = key(T.rows[x.i][T.col.owner]); return (!o || o === key(s.owner)) && (!x.raw || !s.project || x.raw === s.project.toUpperCase().trim() || x.codes.some((k) => s.codes.includes(k))); });
+      return m.length ? { i: m[0].i } : { none: true };
+    }
     const codes = s.codes;
     let m = codes.length ? c.filter((x) => x.codes.some((k) => codes.includes(k))) : s.project ? c.filter((x) => x.raw === s.project.toUpperCase().trim()) : null;
     if (!m) return c.length === 1 && how !== 'visit' ? { i: c[0].i } : { unclear: 'no project written and this number has several rows' };
@@ -249,6 +257,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
   // where a personal row goes
   function targetsOf(s) {
+    if (s.kind === 'all') return [{ tab: ALL, kind: 'lead', how: 'mine' }];
     if (s.kind === 'pot') return [{ tab: POT, kind: 'pot', how: 'project' }];
     if (s.kind === 'visit') return [{ tab: s.codes.length && s.codes.every((k) => TUMKUR_CODES.has(k)) ? TUMKUR_VISIT : VISIT, kind: 'visit', how: 'visit' }];
     const out = [{ tab: ENQ, kind: 'lead', how: 'project' }];
@@ -286,13 +295,14 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         if (bad.length) { problems.push({ who: p.name, error: true, why: bad.join('; ') + ' – the columns do not match the template, so this sheet is not synced. Put the columns in the template order.' }); continue; }
         const byPh = new Map(leads.map((l) => [l.phone, l]));
         const mine = new Map();
-        const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
+        const add = (x) => { x.codes = teamLeads.projectsIn(x.project); const pk = x.codes.length ? x.codes.slice().sort().join('+') : x.project ? 'RAW:' + x.project.toUpperCase() : ''; x.key = x.kind === 'visit' ? `V|${x.phone}|${pk}|${x.day}` : x.kind === 'pot' ? `P|${x.phone}|${pk}` : x.kind === 'all' ? `A|${x.phone}|${pk}` : `${x.phone}|${pk}`; mine.set(x.key, x); };
         const potPh = new Set(pots.map((l) => l.phone));
         // only potential leads go to the project-wise sheet: the All leads row when there is one, else the potential-leads row itself
         const onlyPot = cfg().onlyPotential !== false;
         for (const l of leads) if (!onlyPot || potPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
         if (onlyPot) for (const l of pots) if (!byPh.has(l.phone)) add({ ...l, source: sourceName(l.source), potential: true, kind: 'lead', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: potT });
         for (const l of pots) add({ ...l, source: sourceName(l.source), potential: true, kind: 'pot', uid: p.id, who: p.name, owner: l.owner || byPh.get(l.phone)?.owner || p.owner, tab: potT });
+        for (const l of leads) add({ ...l, source: sourceName(l.source), kind: 'all', uid: p.id, who: p.name, owner: l.owner || p.owner, tab: leadT });
         for (const v of visits) { const l = byPh.get(v.phone) || {}; add({ ...v, kind: 'visit', uid: p.id, who: p.name, owner: l.owner || p.owner, source: sourceName(v.source || l.source || ''), day: dayKey(v.date), tab: visitT }); }
         src.push(...mine.values());
       } catch (e) {
@@ -313,7 +323,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const id = s.uid + '|' + s.key; seenNow.add(id);
       const prev = st.seen[id];
       if (!fromOk(s)) { tooOld++; continue; } // only rows dated on/after the start date are ever touched
-      if (!s.project) { skipped.push({ ...s, why: 'no project written yet – waits until it is' }); continue; }
+      if (!s.project && s.kind !== 'all') { skipped.push({ ...s, why: 'no project written yet – waits until it is' }); continue; }
       for (const t of targetsOf(s)) {
         const T = TT.get(t.tab);
         if (!T || T.error) { skipped.push({ ...s, target: t.tab, why: T?.error || `tab "${t.tab}" not found in the project-wise sheet` }); continue; }
@@ -336,11 +346,11 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     }
     const readOk = new Set(src.map((s) => s.uid));
     for (const [id, v] of Object.entries(st.seen)) if (!seenNow.has(id) && !v.goneNoted && readOk.has(v.uid) && v.ins && Object.keys(v.ins).length) gone.push({ who: v.who, phone: (id.split('|').find((x) => /^\d{10}$/.test(x)) || ''), project: v.project || '', why: `no longer synced from ${v.who}'s sheet (removed there, or not a potential lead any more) – kept in the project-wise sheet`, id });
-    // newest first
-    add.sort((a, b) => (dateOfCell(b.date) || 0) - (dateOfCell(a.date) || 0));
+    // the project tabs and potentials first, then All Leads; newest first
+    add.sort((a, b) => (a.kind === 'all') - (b.kind === 'all') || (dateOfCell(b.date) || 0) - (dateOfCell(a.date) || 0));
     const cap = older > 0 ? Math.min(older, MAX_NEW) : MAX_NEW;
     olderMissing.push(...add.splice(cap));
-    return { add, upd, olderMissing, skipped, gone, tooOld, from: fromDay() };
+    return { add, upd, olderMissing, skipped, gone, tooOld, from: fromDay(), allFrom: allFrom() };
   }
 
   function backup(tabs, why) {
@@ -379,7 +389,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const metaOf = (t) => meta.find((x) => same(x.title, t));
       // the tabs this run may touch, read fresh
       const want = new Map();
-      for (const s of src) if (s.project) for (const t of targetsOf(s)) want.set(t.tab, t.kind);
+      for (const s of src) if (s.kind === 'all' ? fromOk(s) : s.project) for (const t of targetsOf(s)) want.set(t.tab, t.kind);
       if (!want.size) want.set(ENQ, 'lead');
       const TT = new Map(), raw = {};
       const found = [...want.keys()].filter((t) => metaOf(t));
@@ -397,7 +407,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const P = plan(TT, src, { older });
       const result = { at: now(), by, write, people: chosen().length, rows: src.length, add: P.add.length, upd: P.upd.length, olderMissing: P.olderMissing.length, skipped: P.skipped.length, problems, written: false };
       const slim = (x) => ({ who: x.who, name: x.name, phone: x.phone, phoneRaw: x.phoneRaw, project: x.project, kind: x.kind, target: x.target, status: x.status, field: x.field, old: x.old, value: x.value, why: x.why, date: x.date });
-      st.preview = { at: now(), add: P.add.slice(0, 300).map(slim), upd: P.upd.slice(0, 300).map(slim), olderMissing: P.olderMissing.slice(0, 300).map(slim), olderTotal: P.olderMissing.length, skipped: P.skipped.slice(0, 200).map(slim), gone: P.gone.slice(0, 200).map(slim), problems, tooOld: P.tooOld, from: P.from };
+      st.preview = { at: now(), add: P.add.slice(0, 300).map(slim), upd: P.upd.slice(0, 300).map(slim), olderMissing: P.olderMissing.slice(0, 300).map(slim), olderTotal: P.olderMissing.length, skipped: P.skipped.slice(0, 200).map(slim), gone: P.gone.slice(0, 200).map(slim), problems, tooOld: P.tooOld, from: P.from, allFrom: P.allFrom };
       if (problems.some((p) => p.error)) await alert('some personal sheets could not be read', problems.filter((p) => p.error).map((p) => `${p.who}: ${p.why}`).join('\n'));
       const remember = () => {
         for (const s of src) { const k = s.uid + '|' + s.key; const prev = st.seen[k]; st.seen[k] = { ...(prev || {}), uid: s.uid, who: s.who, project: s.project, f: { status: s.status, feedback: s.feedback }, at: prev?.at || now(), fresh: prev ? prev.fresh : Boolean(st.baselineAt) }; }

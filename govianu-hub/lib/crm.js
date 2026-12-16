@@ -1387,9 +1387,9 @@ function govRow(lead) {
 }
 router.get('/api/govcalls', h(async (req) => {
   if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
-  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staffPhones().has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (req.mgr || l.salesId === req.u.id || deskSees(req.u, l))).map(govRow)
+  const rows = Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staffPhones().has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (req.mgr || l.salesId === req.u.id)).map(govRow)
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
-  const out = { rows, mgr: req.mgr, desk: !req.mgr && onDesk(req.u) };
+  const out = { rows, mgr: req.mgr };
   if (req.mgr) {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
     out.desk = govOf().deskIds();
@@ -1476,10 +1476,10 @@ router.post('/api/govcalls/:phone/assign', h(async (req) => {
   return govRow(lead);
 }));
 // ── Potentials from re-approaches: their own list (not the missed calls). Sales sees the ones given to them; HR / admin and
-// the people who look after them see all, give them to anyone in Sales, and get the potentials email every evening.
+// the people who look after them see all and give them to someone in Sales – until then they are with nobody.
 const reachPotRows = (u, all) => Object.values(hubDb().leads).filter((l) => govOf().isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && (all || l.salesId === u.id))
-  .map((l) => { const c = reachCalled(l); return { ...govRow(l), interest: l.reachInterest || '', context: l.reachContext || '', rating: l.rating || 0, enquiryAt: l.reachEnquiryAt || null, reachCalled: c, reminders: l.reachRemindFor === l.salesAssignedAt ? l.reachRemindN || 0 : 0 }; })
-  .sort((a, b) => (b.assignedAt || 0) - (a.assignedAt || 0));
+  .map((l) => { const c = reachCalled(l); return { ...govRow(l), interest: l.reachInterest || '', context: l.reachContext || '', rating: l.rating || 0, enquiryAt: l.reachEnquiryAt || null, potAt: l.reachPotAt || l.salesAssignedAt || null, reachCalled: c, reminders: l.reachRemindFor === l.salesAssignedAt ? l.reachRemindN || 0 : 0 }; })
+  .sort((a, b) => (b.potAt || 0) - (a.potAt || 0));
 const canReach = (req) => req.mgr || reachMgr(req.u);
 // the lead card (the format the team uses in WhatsApp): sent when a potential is given to someone, and in the reminders
 const ddmmyy = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '.');
@@ -1491,8 +1491,8 @@ function reachCard(lead) {
   const ins = hubDb().messages.filter((m) => m.phone === lead.phone && m.dir === 'in' && m.text), last = ins[ins.length - 1];
   const earlier = String(lead.reachContext || '').split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 260);
   const status = `${last ? `Replied "${String(last.text).replace(/\s+/g, ' ').trim().slice(0, 200)}". ` : ''}${lead.aiSummary || ''}`.trim();
-  return ['Source: WhatsApp Web re-approach', `Name: ${lead.name || 'Not given'}`, `Mobile Number: ${phoneText(lead.phone)}`, `Date: ${ddmmyy(lead.salesAssignedAt || Date.now())}`, `Project: ${project}`,
-    `Ass to: @${u?.name || lead.salesName || 'Sales'}${u?.designation ? ' (' + u.designation + ')' : ''}`, '', ...(earlier ? [earlier] : []), `Current status: ${status || 'Replied to our WhatsApp.'}`].join('\n');
+  return ['Source: WhatsApp Web re-approach', `Name: ${lead.name || 'Not given'}`, `Mobile Number: ${phoneText(lead.phone)}`, `Date: ${ddmmyy(lead.salesAssignedAt || lead.reachPotAt || Date.now())}`, `Project: ${project}`,
+    lead.salesId ? `Ass to: @${u?.name || lead.salesName || 'Sales'}${u?.designation ? ' (' + u.designation + ')' : ''}` : 'Ass to: not assigned yet', '', ...(earlier ? [earlier] : []), `Current status: ${status || 'Replied to our WhatsApp.'}`].join('\n');
 }
 // WhatsApp to the people who look after the re-approach potentials (no email)
 // (only those working today: on their day off – Sales: Tuesday – or leave they get nothing)
@@ -1502,7 +1502,7 @@ const reachTell = async (text, phone, skip = []) => { const g = govOf(); let n =
 async function reachNewNotify(lead) {
   if (!govOf().reachLeads().some(workingToday)) { lead.reachHeldNew = true; return 0; } // everyone off today: sent the next working morning
   delete lead.reachHeldNew;
-  return reachTell(`🆕 New re-approach potential – please give it to someone in Sales (dashboard → Potentials from re-approaches). It is with ${lead.salesName || 'nobody'} until then.\n\n${reachCard(lead)}\n\n${require('./govianu').leadLink(lead.phone)}`, lead.phone);
+  return reachTell(`🆕 New re-approach potential – please assign it to someone in Sales (dashboard → Re-approach potentials). Nobody has it until you do.\n\n${reachCard(lead)}\n\n${require('./govianu').leadLink(lead.phone)}`, lead.phone);
 }
 // a potential was given to someone: they get the card on WhatsApp (not the person it was given to – they get their own)
 async function reachAssignedNotify(list, by = '') {
@@ -1547,6 +1547,7 @@ async function flushGroupCards(p) {
 }
 // called since it was given to this person? (a call out to them, or one of theirs someone answered; or marked by hand)
 function reachCalled(lead) {
+  if (!lead.salesId) return null;
   const since = lead.salesAssignedAt || 0;
   if ((lead.reachCalledAt || 0) >= since) return { at: lead.reachCalledAt, by: lead.reachCalledBy || '', manual: true };
   const c = govCalls(lead).find((x) => x.at >= since && (x.direction === 'outgoing' || x.status === 'bridged'));
@@ -1565,6 +1566,7 @@ async function reachRemindTick() {
     if (!g.isReachPot(l) || l.govRemoved || l.spam || l.testNumber || l.staffChat || l.optedOut || l.aiFlag === 'not_interested' || l.stage === 'lost') continue;
     // alerts held on a day off, sent now that they are back
     if (l.reachHeldNew && g.reachLeads().some(workingToday)) { await reachNewNotify(l); n++; }
+    if (!l.salesId) continue; // not assigned yet
     const owner = g.salesById(l.salesId);
     if (l.reachHeldOwner && owner && workingToday(owner)) {
       delete l.reachHeldOwner; l.reachReleasedAt = now(); n++; // first reminder counted from now, not from the day off
@@ -1586,6 +1588,7 @@ async function reachRemindTick() {
 router.post('/api/reachpots/:phone/called', h((req) => {
   const lead = govLead(req);
   if (!canReach(req) && lead.salesId !== req.u.id) throw err(403, 'Not yours');
+  if (!lead.salesId) throw err(400, 'Assign it to someone first');
   const on = req.body.on !== false, st = require('./store');
   Object.assign(lead, { reachCalledAt: on ? Date.now() : 0, reachCalledBy: on ? req.u.name : '' });
   lead.notes = [...(lead.notes || []), { at: Date.now(), by: req.u.name, text: on ? 'Marked as called' : 'Called mark removed' }];
@@ -1595,29 +1598,29 @@ router.post('/api/reachpots/:phone/called', h((req) => {
 router.get('/api/reachpots', h((req) => {
   if (!canReach(req) && !isSales(req.u)) throw err(403, 'For the Sales team');
   const all = canReach(req), g = govOf();
-  const out = { rows: reachPotRows(req.u, all), all, canGive: all, mgr: req.mgr, owner: g.reachOwnerId(), leads: g.reachLeadIds() };
+  const out = { rows: reachPotRows(req.u, all), all, canGive: all, mgr: req.mgr, leads: g.reachLeadIds() };
   if (all) out.team = g.salesTeam().map((u) => ({ id: u.id, name: u.name }));
   if (req.mgr) out.people = db.users.filter((u) => u.active !== false && u.role !== 'admin').map((u) => ({ id: u.id, name: u.name, phone: Boolean(u.phone) })).sort((a, b) => a.name.localeCompare(b.name));
   if (all) { const m = reachMail(); out.mail = { at: REACH_MAIL_LABEL, to: m.to, lastSent: db.notices?.[today() + '|reachpots'] || db.settings.reachMailLast || null }; }
   return out;
 }));
-router.post('/api/reachpots/settings', mgr, h((req) => govOf().setReach({ owner: req.body.owner, leads: req.body.leads })));
-// give every re-approach potential to one person (one WhatsApp alert for all of them, not one each)
+router.post('/api/reachpots/settings', mgr, h((req) => govOf().setReach({ leads: req.body.leads })));
+// give every potential nobody has yet to one person (one WhatsApp alert for all of them, not one each)
 router.post('/api/reachpots/giveall', h(async (req) => {
   if (!canReach(req)) throw err(403, 'HR or admin only');
   const g = govOf(), u = g.salesById(String(req.body.uid || ''));
   if (!u) throw err(400, 'Choose someone in the Sales team');
-  const st = require('./store'), list = Object.values(hubDb().leads).filter((l) => g.isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && l.salesId !== u.id);
+  const st = require('./store'), list = Object.values(hubDb().leads).filter((l) => g.isReachPot(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !l.salesId);
   for (const l of list) {
-    const was = l.salesName || '';
+    delete l.reachHeldNew;
     Object.assign(l, { salesId: u.id, salesName: u.name, salesAssignedAt: Date.now(), salesAssignedBy: req.u.name });
-    l.notes = [...(l.notes || []), { at: Date.now(), by: req.u.name, text: `Re-approach potential given to ${u.name}${was ? ' – was ' + was : ''}` }];
+    l.notes = [...(l.notes || []), { at: Date.now(), by: req.u.name, text: `Re-approach potential given to ${u.name}` }];
     st.logActivity(null, 'assigned', l, `${req.u.name} gave this re-approach potential to ${u.name}`);
   }
   st.save();
   await reachAssignedNotify(list, req.u.name).catch((e) => console.error('[reachpots] alert', e.message));
   await sendGroupCard(req.u, list).catch((e) => console.error('[group card]', e.message));
-  if (list.length) await require('./engine').alertEmployee(g.asEmp(u), `🔥 ${list.length} re-approach potential${list.length === 1 ? ' was' : 's were'} given to you by ${req.u.name}. They enquired earlier, replied to our WhatsApp and look interested – open the dashboard (Re-approach potentials), read each chat and call them.\n${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`, list[0].phone).catch((e) => console.error('[reachpots] alert', e.message));
+  if (list.length) await require('./engine').alertEmployee(g.asEmp(u), `🔥 ${list.length} re-approach potential${list.length === 1 ? ' was' : 's were'} given to you by ${req.u.name}. They enquired earlier, replied to our WhatsApp and look interested – open the dashboard (My calls → Re-approach potentials), read each chat and call them.\n${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`, list[0].phone).catch((e) => console.error('[reachpots] alert', e.message));
   return { given: list.length, to: u.name };
 }));
 // the daily summary on WhatsApp (no email): who responded, new potentials, who is not called yet – to the people who look after them
@@ -1630,14 +1633,15 @@ function reachMail(date = today()) {
   const reachSet = new Set(reach.map((l) => l.phone));
   const ins = hdb.messages.filter((m) => m.dir === 'in' && reachSet.has(m.phone));
   const repliedEver = new Set(ins.map((m) => m.phone)), repliedToday = new Set(ins.filter((m) => m.at >= start && m.at < end).map((m) => m.phone));
-  const rows = reachPotRows(null, true), newToday = rows.filter((r) => r.assignedAt >= start && r.assignedAt < end), notCalled = rows.filter((r) => !r.reachCalled);
-  const who = (r) => `${r.name || phoneText(r.phone)} (with ${r.salesName || 'nobody'})`;
+  const rows = reachPotRows(null, true), newToday = rows.filter((r) => r.potAt >= start && r.potAt < end), blank = rows.filter((r) => !r.salesId), notCalled = rows.filter((r) => r.salesId && !r.reachCalled);
+  const who = (r) => `${r.name || phoneText(r.phone)} (${r.salesId ? 'given to ' + r.salesName : 'not assigned yet'})`;
   const text = [`📊 Re-approach – ${longDay(date)}`,
     `Today: ${repliedToday.size} responded · ${newToday.length} new potential${newToday.length === 1 ? '' : 's'}${newToday.length ? ': ' + newToday.slice(0, 8).map(who).join(', ') + (newToday.length > 8 ? ' …' : '') : ''}`,
+    `Not assigned yet: ${blank.length}${blank.length ? ' – ' + blank.slice(0, 10).map((r) => r.name || phoneText(r.phone)).join(', ') + (blank.length > 10 ? ' …' : '') + ' – please assign them' : ''}`,
     `Not called yet: ${notCalled.length}${notCalled.length ? ' – ' + notCalled.slice(0, 10).map(who).join(', ') + (notCalled.length > 10 ? ' …' : '') : ''}`,
     `So far: ${reach.length} messaged · ${repliedEver.size} responded · ${rows.length} potential${rows.length === 1 ? '' : 's'}`,
     `Dashboard: ${process.env.CRM_URL || 'https://hub.govianu.com/crm'}`].join('\n');
-  return { date, to, text, responded: repliedToday.size, potentials: rows.length, newToday: newToday.length, notCalled: notCalled.length };
+  return { date, to, text, responded: repliedToday.size, potentials: rows.length, newToday: newToday.length, notAssigned: blank.length, notCalled: notCalled.length };
 }
 async function sendReachMail(date = today()) {
   const r = reachMail(date);
@@ -1650,6 +1654,7 @@ router.get('/api/reachpots/mail', h((req) => { if (!canReach(req)) throw err(403
 router.post('/api/reachpots/mail', h(async (req) => { if (!canReach(req)) throw err(403, 'HR or admin only'); return sendReachMail(); }));
 let reachMailTimer = null;
 function startReachMail() {
+  setTimeout(() => { try { const n = govOf().reachBlankOnce(); if (n) console.log(`[reachpots] ${n} back to not assigned`); } catch (e) { console.error('[reachpots]', e.message); } }, 20_000).unref?.();
   if (reachMailTimer || String(process.env.REACH_MAIL || 'on').toLowerCase() === 'off') return;
   let lastRemind = 0;
   reachMailTimer = setInterval(() => {

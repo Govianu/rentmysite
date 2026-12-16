@@ -853,7 +853,7 @@ async function aiReply(phone) {
     if (out.reply.trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; console.log(`[ai] answered …${String(phone).slice(-4)} from ${lead.waVia || 'govianu'}`); }
     else console.log(`[ai] …${String(phone).slice(-4)}: no reply needed (${out.stage})`);
     if (lead.staffChat) return save(); // a colleague testing: never given to Sales
-    // a re-approached lead who looks like a buyer: given to a Sales person now (then on the dashboard, alerted)
+    // a re-approached lead who looks like a buyer: on the potentials list, not assigned – the people who look after them are told
     if (reach().quiet(lead) && (['qualified', 'needs_human'].includes(out.stage) || out.rating >= 4)) {
       await gov.assign(lead, { why: 're-approach – interested' });
       if (out.stage === 'qualified') { advance(lead, 'qualified'); lead.aiQualifiedAlerted = true; }

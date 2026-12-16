@@ -333,6 +333,7 @@ function statusOf(r) {
   let text = first?.status === 'failed' ? 'Failed – ' + require('./govianu').waError(first.error) : first?.status === 'read' ? 'Read' : first?.status === 'delivered' ? 'Delivered' : 'Sent';
   if (ins.length) text = 'Replied';
   if (lead.salesId) text = 'Potential – given to ' + (lead.salesName || 'Sales');
+  else if (lead.reachPotAt) text = 'Potential – not assigned yet';
   if (cb) text = 'Called back' + (lead.govCalledBackBy ? ' by ' + lead.govCalledBackBy : '');
   if (lead.aiFlag === 'not_interested' || lead.stage === 'lost') text = 'Not interested';
   if (lead.optedOut) text = 'Opted out (STOP)';
@@ -370,6 +371,7 @@ function feedback(r, text, lastIn, lead) {
   else if (lastIn) parts.push(`They replied: "${String(lastIn.text || '').slice(0, 160)}".`);
   if (lead?.aiSummary) parts.push(`Assistant: ${lead.aiSummary}`);
   if (lead?.salesId) parts.push(`Interested – given to ${lead.salesName || 'Sales'} on ${ddmmyyyy(lead.salesAssignedAt)}.`);
+  else if (lead?.reachPotAt) parts.push('Interested – not assigned yet.');
   if (lead?.govCalledBackAt && lead.govCalledBackAt >= (r.sentAt || 0)) parts.push(`Called back${lead.govCalledBackBy ? ' by ' + lead.govCalledBackBy : ''} on ${ddmmyyyy(lead.govCalledBackAt)}.`);
   return parts.join(' ');
 }
