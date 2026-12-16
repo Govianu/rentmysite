@@ -160,6 +160,10 @@ function setReach({ owner, leads } = {}) {
   save();
   return { owner: reachOwnerId(), leads: reachLeadIds() };
 }
+// Missed calls reassigned by hand: these people (any team; HR / admin pick them) are told who it was given to, so they can ask
+// them to call – and everyone on it is told again every GOV_GIVEN_HOURS hours until a call is made. Nobody picked = as before.
+const watchIds = () => (db.settings.govWatch || []).filter((id) => crmUser(id));
+function setWatch(ids) { db.settings.govWatch = [...new Set((ids || []).map(String))].filter((id) => crmUser(id)); save(); return watchIds(); }
 // a re-approached lead who became a potential (not a missed caller – those stay under the missed calls)
 const isReachPot = (lead) => Boolean(lead && lead.govReach && !lead.govMissedAt && lead.salesId);
 const salesOf = (lead) => (lead?.salesId ? salesById(lead.salesId) : null);
@@ -206,7 +210,7 @@ function salesAway(lead) {
 // a team member wrote – it reads the whole chat first. Only switching it off for that person by hand stops it.
 const aiCovers = (lead) => Boolean(isGov(lead) && lead.aiPaused && !lead.aiPausedManual);
 
-async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
+async function assign(lead, { to, by = null, byId = '', why = 'missed call' } = {}) {
   if (!isGov(lead)) return null;
   if (!to && salesOf(lead)) return salesOf(lead);
   const reachTo = !to && lead.govReach && !lead.govMissedAt ? reachOwnerId() : '';
@@ -230,6 +234,14 @@ async function assign(lead, { to, by = null, why = 'missed call' } = {}) {
     if ((to || !looksAfter) && !working(u, today())) lead.reachHeldOwner = true;
     else if (to || !looksAfter) await engine.alertEmployee(asEmp(u), card ? `🔥 Re-approach lead ${to ? 'given to you' : 'for you'}\n\n${card}\n\nPlease call them – the hub reminds you until you do.` : `🔥 Re-approach lead for you: ${lead.name || '+' + lead.phone}. Please call them.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
     try { if (to) await crm().reachAssignedNotify([lead], by); else await crm().reachNewNotify(lead); } catch (e) { console.error('[govianu] re-approach alert', e.message); }
+    return u;
+  }
+  delete lead.govGiven; // an earlier reassignment ends here
+  if (to && watchIds().length) {
+    lead.govGiven = { at: now(), uid: u.id, by: by || 'HR', tell: [...new Set([u.id, ...watchIds(), ...alertIds()])].filter((id) => id === u.id || id !== byId), n: 0, lastAt: 0 };
+    save();
+    await teamNotify(lead, assignedText(lead, u, 'given by ' + (by || 'HR')), [u, ...watchIds().map(crmUser)]);
+    await tellGiven(lead);
     return u;
   }
   await teamNotify(lead, assignedText(lead, u, to ? 'given by ' + (by || 'HR') : 'in turn'), [u]);
@@ -296,6 +308,7 @@ async function callbackTick() {
       continue;
     }
     if (!OFFICE()) continue;
+    if (givenOpen(lead)) continue; // reassigned by hand: its own 2-hour alerts (givenTick), not these as well
     if (now() - (lead.govRemindAt || lead.salesAssignedAt || lead.govMissedAt) < REMIND_MIN() * 60_000) continue;
     const d = today(), own = salesOf(lead), n = (lead.govReminders || 0) + 1;
     // their Sales person; if they are off today, or from the 3rd reminder, everyone in Sales who is working today
@@ -310,6 +323,45 @@ async function callbackTick() {
     const text = `⏰ Reminder ${n}: ${lead.name || '+' + lead.phone} called 8088 330 330 (${when}) and has not been called back yet.${own ? ' Given to ' + own.name + '.' : ''}${lead.aiSummary ? '\n' + lead.aiSummary : ''}\nPlease call them now – reminders stop once someone calls.`;
     for (const u of to) await engine.alertEmployee(asEmp(u), text, lead.phone).catch((e) => console.error('[govianu] reminder', e.message));
   }
+}
+// ── Reassigned by hand: told now, then every 2 hours until someone calls ──
+const GIVEN_MS = () => (Number(process.env.GOV_GIVEN_HOURS) || 2) * 3_600_000;
+const givenCalled = (lead) => callsWith(lead).some((c) => c.at >= lead.govGiven.at && (c.out || c.connected));
+const givenOpen = (lead) => Boolean(lead.govGiven && watchIds().length && lead.govGiven.uid === lead.salesId && now() - lead.govGiven.at < 7 * 86_400_000
+  && !removed(lead) && !lead.spam && !lead.optedOut && lead.aiFlag !== 'not_interested' && !staffPhone(lead) && !givenCalled(lead));
+const givenWhat = (lead) => [`Caller: ${lead.name || 'not known'} (+${lead.phone})`,
+  lead.govMissedAt ? `Called 8088 330 330: ${fmtWhen(lead.govMissedAt)}${lead.govMissedCount > 1 ? ` (${lead.govMissedCount} missed calls)` : ''}` : 'Wrote to the Govianu WhatsApp',
+  ...(lead.aiSummary ? ['About: ' + lead.aiSummary] : [])].join('\n');
+// who it was given to – to everyone still to be told; someone off today is told on their next working day
+async function tellGiven(lead) {
+  const g = lead.govGiven, u = salesById(g.uid), d = today(), hrs = GIVEN_MS() / 3_600_000;
+  if (!u) return;
+  const what = lead.govMissedAt ? 'Missed call' : 'WhatsApp enquiry';
+  for (const id of [...g.tell]) {
+    const p = crmUser(id);
+    if (p && !working(p, d)) continue;
+    g.tell = g.tell.filter((x) => x !== id);
+    if (id === u.id) g.toldAt = now();
+    save();
+    if (p) await require('./engine').alertEmployee(asEmp(p), id === u.id ? `📞 ${what} given to you by ${g.by}\n${givenWhat(lead)}\nPlease call them now – a reminder comes every ${hrs} hours until you do.`
+      : `📞 ${what} given to ${u.name} by ${g.by}\n${givenWhat(lead)}\nPlease ask ${u.name} to call them. You will be told every ${hrs} hours until they are called.`, lead.phone).catch((e) => console.error('[govianu] given', e.message));
+  }
+}
+async function givenTick() {
+  if (!OFFICE()) return 0;
+  let sent = 0;
+  for (const lead of Object.values(db.leads)) {
+    if (!lead.govGiven || !givenOpen(lead)) continue;
+    const g = lead.govGiven, u = salesById(g.uid), d = today();
+    if (!u) continue;
+    if (g.tell.length) await tellGiven(lead);
+    if (!working(u, d)) continue; // their day off (Sales: Tuesday) or leave: no alerts
+    if (now() - Math.max(g.at, g.toldAt || 0, g.lastAt) < GIVEN_MS()) continue;
+    g.n++; g.lastAt = now(); sent++; save();
+    const people = [...new Set([u.id, ...watchIds(), ...alertIds()])].map(crmUser).filter((p) => p && working(p, d));
+    for (const p of people) await require('./engine').alertEmployee(asEmp(p), `⚠️ Not called back yet – ${p.id === u.id ? 'given to you' : 'given to ' + u.name} ${fmtWhen(g.at)} (alert ${g.n})\n${givenWhat(lead)}\n${p.id === u.id ? 'Please call them now.' : `Please ask ${u.name} to call them.`}`, lead.phone).catch((e) => console.error('[govianu] given alert', e.message));
+  }
+  return sent;
 }
 // a team member's own phone (a test call): never a missed call to chase
 const staffPhone = (lead) => { try { return require('./engine').isStaffPhone(lead.phone); } catch { return false; } };
@@ -336,4 +388,4 @@ function assignedText(lead, u, how) {
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
 }
 
-module.exports = { working, today, reachOwnerId, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { watchIds, setWatch, givenTick, givenOpen, working, today, reachOwnerId, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

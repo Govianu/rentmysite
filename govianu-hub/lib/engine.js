@@ -1166,7 +1166,7 @@ function startEngine() {
   setInterval(() => campaignTick().catch((e) => console.error('[campaign]', e.message)), 1000);
   setInterval(aiSweep, 60_000);
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
-  setInterval(() => gov.callbackTick().catch((e) => console.error('[govianu call-backs]', e.message)), 60_000);
+  setInterval(() => gov.callbackTick().then(() => gov.givenTick()).catch((e) => console.error('[govianu call-backs]', e.message)), 60_000);
   reach().start();
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
   setInterval(() => require('./outreach').autopilotTick(require('./leads').skipReason).catch((e) => console.error('[outreach]', e.message)), 5 * 60_000);

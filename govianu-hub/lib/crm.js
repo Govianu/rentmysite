@@ -1394,6 +1394,8 @@ router.get('/api/govcalls', h(async (req) => {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
     out.desk = govOf().deskIds();
     out.alertTo = govOf().alertIds();
+    out.watch = govOf().watchIds();
+    out.people = db.users.filter((u) => u.active !== false && (u.role !== 'admin' || out.watch.includes(u.id))).map((u) => ({ id: u.id, name: u.name, phone: Boolean(u.phone) })).sort((a, b) => a.name.localeCompare(b.name));
     out.template = await govOf().templateInfo().catch(() => ({ name: govOf().TEMPLATE_NAME, status: '' }));
     out.alertTemplate = { name: govOf().ALERT_NAME, status: await govOf().alertTemplateStatus().catch(() => '') };
     out.alerts = govOf().recentAlerts();
@@ -1447,6 +1449,8 @@ router.post('/api/govcalls/:phone/spam', h((req) => {
 }));
 // HR / admin: who gets the missed calls (none ticked = the whole Sales team in turn)
 router.post('/api/govcalls/desk', mgr, h((req) => ({ desk: govOf().setDesk(Array.isArray(req.body.ids) ? req.body.ids : []).map((u) => u.id), alertTo: Array.isArray(req.body.alert) ? govOf().setAlert(req.body.alert).map((u) => u.id) : govOf().alertIds() })));
+// HR / admin: who is told when a missed call is reassigned (any team)
+router.post('/api/govcalls/watch', mgr, h((req) => ({ watch: govOf().setWatch(Array.isArray(req.body.ids) ? req.body.ids : []) })));
 // HR / admin: take callers off the list (test calls) – no alerts, not shown; their messages stay in the hub
 router.post('/api/govcalls/remove', mgr, h((req) => {
   const phones = (Array.isArray(req.body.phones) ? req.body.phones : []).map(String);
@@ -1467,7 +1471,7 @@ router.post('/api/govcalls/:phone/assign', h(async (req) => {
   if (!req.mgr && !reachSees(req.u, lead)) throw err(403, 'HR or admin only');
   const to = String(req.body.uid || '');
   if (!govOf().salesById(to)) throw err(400, 'Choose someone in the Sales team');
-  await govOf().assign(lead, { to, by: req.u.name, why: 'given by ' + req.u.name });
+  await govOf().assign(lead, { to, by: req.u.name, byId: req.u.id, why: 'given by ' + req.u.name });
   if (govOf().isReachPot(lead)) await sendGroupCard(req.u, [lead]).catch((e) => console.error('[group card]', e.message));
   return govRow(lead);
 }));
