@@ -1049,7 +1049,9 @@ async function campaignTick() {
   if (db.outreachRunning && !queued.some(out.isOutreach)) { db.outreachRunning = false; save(); }
   const due = (l) => now() >= nextAt[out.isOutreach(l) ? 'pmb' : 'main'] && can(l);
   // PMB first when both are due, so neither waits on the other
-  const lead = queued.find((l) => out.isOutreach(l) && due(l)) || queued.find(due);
+  // space seekers and space providers take turns on the PMB number, so neither list waits for the other to finish
+  const pmb = queued.filter((l) => out.isOutreach(l) && due(l));
+  const lead = pmb.find((l) => l.segment !== (db.outreachLast || 'institution')) || pmb[0] || queued.find(due);
   if (!lead) return;
   const isOut = out.isOutreach(lead), stream = isOut ? 'pmb' : 'main';
   nextAt[stream] = now() + (isOut ? o.gapSec : c.gapSec) * 1000;
@@ -1066,6 +1068,7 @@ async function campaignTick() {
       await hubSend(null, lead.phone, { template: f.template, templateBody: f.body, shownText: f.text, by: 'campaign' });
       used = f.template;
       db.sentToday.pmb = sentPmb + 1;
+      db.outreachLast = lead.segment;
     } else if (c.mode === 'personal') {
       const f = await require('./followup').build(lead);
       await hubSend(null, lead.phone, { template: f.template, templateBody: f.body, shownText: f.text, by: 'campaign' });
@@ -1087,6 +1090,7 @@ async function campaignTick() {
         .catch((e) => (lead.campaign.emailError = e.message));
     }
   } catch (e) {
+    if (isOut) db.outreachLast = lead.segment; // a list that cannot be sent does not hold up the other one
     const emoji = /has emojis in its text/.test(e.message); // the template, not this person: they stay in the queue
     lead.campaign = emoji ? { state: 'queued' } : { state: 'failed', error: e.message };
     failStreak++;
