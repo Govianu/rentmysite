@@ -10,7 +10,7 @@
 // Safety first – this sheet is the heart of the company:
 //  - New leads are inserted under the header (newest on top, like the team does). Later edits (status / feedback /
 //    response) go into its own "CRM sync" columns at the far right of the tab. A cell the team typed is never
-//    overwritten, and no row is ever deleted or moved.
+//    overwritten, and no row is ever deleted. Rows from the start date on are kept latest date first (whole rows are moved).
 //  - Same lead = same mobile number + same project (a project tab: same number). Another project is another record.
 //    A site visit = number + project + date. A lead without a project goes to Enquiry only; the
 //    project is filled in there (and its own tab gets the lead) once it is written. Potentials and visits wait for it.
@@ -488,6 +488,39 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     }
   }
 
+  // Latest first: the rows at the top, down to the first one from before the start date, by date; the same day keeps its
+  // order and a row without a date stays under the one above it. Returns the moves that get there (whole blocks of rows).
+  function movesOf(T) {
+    if (T.error || T.kind !== 'lead' || !(T.col.date >= 0)) return [];
+    const top = T.hi + 1, keys = [];
+    for (let i = top; i < T.rows.length; i++) {
+      const k = dayKey(T.rows[i][T.col.date]), ok = /^\d{4}-\d\d-\d\d$/.test(k);
+      if (ok && k < fromDay()) break;
+      keys.push(ok ? k : keys.length ? keys[keys.length - 1] : '9999');
+    }
+    const want = keys.map((_, i) => i).sort((a, b) => (keys[a] < keys[b] ? 1 : keys[a] > keys[b] ? -1 : a - b)), cur = keys.map((_, i) => i), out = [];
+    for (let i = 0; i < want.length; i++) {
+      if (cur[i] === want[i]) continue;
+      const j = cur.indexOf(want[i], i);
+      let n = 1; while (i + n < want.length && j + n < cur.length && cur[j + n] === want[i + n]) n++;
+      cur.splice(i, 0, ...cur.splice(j, n));
+      out.push([top + j, top + j + n, top + i]);
+      i += n - 1;
+    }
+    return out;
+  }
+  async function latestFirst(G, id, tabs) {
+    for (const [t, T] of tabs) {
+      try {
+        if (!T.sheetId && T.sheetId !== 0 || !movesOf(T).length) continue;
+        const vals = await G.get(id, q(T.title)), mv = movesOf(readTarget(T.title, T.kind, vals)); // as it is right now
+        if (!mv.length) continue;
+        backup({ [t]: vals }, `before putting ${t} in date order`);
+        await G.batch(id, mv.map(([a, b, to]) => ({ moveDimension: { source: { sheetId: T.sheetId, dimension: 'ROWS', startIndex: a, endIndex: b }, destinationIndex: to } })));
+      } catch (e) { console.error('[sheet sync] date order', t, String(e.message).slice(0, 200)); }
+    }
+  }
+
   let running = null;
   // only: 'all' = fill the All Leads tab and touch nothing else
   async function run({ write = Boolean(cfg().write), older = 0, by = 'auto', only = '', reread = true } = {}) {
@@ -534,7 +567,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         }
       };
       if (!write || (!P.add.length && !P.upd.length)) {
-        if (write) { remember(); noteAll(); }
+        if (write) { remember(); noteAll(); await latestFirst(G, id, TT); }
         st.runs.push(result); if (!justAll) st.lastRun = result; if (write && !justAll && !problems.some((p) => p.error)) st.lastError = null; keep();
         return result;
       }
@@ -647,7 +680,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const why = `After writing, these rows do not show the expected number: ${bad.slice(0, 10).join(', ')}. The tabs as they were are saved in backup ${file}; Google Sheets version history also has them.`;
         halt(why); await alert('stopped – a check after writing failed', why);
       }
-      else await paint(G, id, metaOf, now2, placed);
+      else { await paint(G, id, metaOf, now2, placed); await latestFirst(G, id, new Map([...TT, ...now2])); }
       // 4. history: in the sheet's "CRM Sync Log" tab and in the dashboard
       const log = [...P.add.map((s) => [when, s.who, s.name, s.phoneRaw || s.phone, s.project, s.target, s.kind === 'visit' ? 'new site visit' : s.kind === 'pot' ? 'new potential lead' : 'new lead', '', s.status || s.feedback || '', fromText(s)]),
         ...P.upd.map((u) => [when, u.who, u.name, u.phoneRaw || u.phone, u.project, u.target, u.field, u.old, u.value, fromText(u)])];
