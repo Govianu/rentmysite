@@ -75,6 +75,7 @@ function recentAlerts(n = 12) {
 }
 // WhatsApp's reason for a failed message, in words
 function waError(raw) {
+  if (/CHAT_5001|temporarily unavailable/i.test(raw)) return 'WhatsApp was busy for a moment – try again later';
   const s = String(raw || ''), code = (s.match(/\b(13\d{4}|470|368|1013)\b/) || [])[1] || '';
   const known = {
     131049: 'WhatsApp held it back: Meta limits marketing messages to each person (they got many from businesses lately). Try again in a few days',
@@ -87,6 +88,8 @@ function waError(raw) {
     132001: 'Template not found / not approved',
     132018: 'Template variable has line breaks',
     131021: 'Cannot send to our own number',
+    130472: 'WhatsApp is not delivering marketing messages to this person (a WhatsApp test group)',
+    131000: 'WhatsApp had a problem – try again later',
   };
   const msg = (s.match(/"(?:title|message|error_data|details)"\s*:\s*"([^"]{3,160})"/) || [])[1] || '';
   return (known[code] || msg || (s && s !== '{}' ? s.slice(0, 120) : 'no reason given')) + (code ? ` (code ${code})` : '');

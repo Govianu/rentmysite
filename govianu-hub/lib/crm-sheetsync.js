@@ -233,7 +233,34 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
 
   // a tab of the project-wise sheet, fresh from Google
+  // Project tabs whose headings do not match what is typed under them (older headings; the team pastes rows in the Enquiry
+  // order): the columns come from the team's own rows from before the start date. Returns null when those do not say either.
+  const STATUS_WORD = /^(interested|not interested|rnr|jv|follow\s*up)$/i;
+  function byRows(rows) {
+    const hi = rows.slice(0, 6).findIndex((r) => r.some((h) => /number|mobile|phone/i.test(h)) && r.some((h) => /^projects?$/i.test(h)));
+    if (hi < 0) return null;
+    const head = rows[hi], old = rows.slice(hi + 1).filter((r) => { const k = dayKey(r[0]); return /^\d{4}-\d\d-\d\d$/.test(k) && k < fromDay() && [3, 4].some((c) => phones10(r[c]).length); }).slice(0, 8);
+    if (!old.length) return null;
+    const most = (f) => old.filter(f).length * 2 > old.length, isPhone = (c) => (r) => phones10(r[c]).length > 0;
+    const base = { date: 0, owner: 1, client: 2 };
+    // the number is typed twice, the second time under NUMBER, with its own SOURCE and PROJECT headings after it: the headings are right
+    if (/^source$/i.test(head[3]) && /^number$/i.test(head[4]) && /^source$/i.test(head[5]) && /^projects?$/i.test(head[6]) && most(isPhone(3)) && most(isPhone(4)))
+      return { hi, also: 3, col: { ...base, phone: 4, source: 5, project: 6, status: -1, feedback: 7 } };
+    if (most(isPhone(3))) {
+      // G: the status, with the feedback in H – or the feedback itself
+      const g = old.map((r) => r[6] || '').filter(Boolean), words = g.filter((v) => STATUS_WORD.test(v)).length;
+      return { hi, col: { ...base, phone: 3, source: 4, project: 5, ...(!g.length || words * 2 >= g.length ? { status: 6, feedback: 7 } : { status: -1, feedback: 6 }) } };
+    }
+    if (most(isPhone(4))) return { hi, col: { ...base, phone: 4, source: 3, project: 5, status: -1, feedback: 7 } };
+    return null;
+  }
   function readTarget(title, kind, values) {
+    const T = readHead(title, kind, values);
+    if (!T.error || kind !== 'lead' || [ENQ, ALL].some((t) => same(t, title))) return T;
+    const rows = values.map((r) => (r || []).map(clean)), L = byRows(rows);
+    return L ? tabOf(title, kind, rows, L.hi, L.col, L.also) : T;
+  }
+  function readHead(title, kind, values) {
     const rows = values.map((r) => (r || []).map(clean));
     const T = TFIELD[kind];
     const hi = rows.slice(0, 6).findIndex((r) => r.some((h) => T.phone.test(h)) && r.some((h) => T.client.test(h)));
@@ -243,13 +270,16 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     for (const [k, re] of Object.entries(T)) col[k] = head.findIndex((h) => re.test(h));
     if (kind === 'visit' && col.by < 0 && col.phone >= 0 && !head[col.phone + 1]) col.by = col.phone + 1; // Visit: the unnamed column after the number
     for (const k of NEED[kind]) if (col[k] < 0) return { error: `The "${title}" tab has no ${k} column – nothing written` };
-    const sync = SYNC_COLS.map((h) => head.findIndex((x) => x === h));
+    return tabOf(title, kind, rows, hi, col);
+  }
+  function tabOf(title, kind, rows, hi, col, also = -1) {
+    const head = rows[hi], sync = SYNC_COLS.map((h) => head.findIndex((x) => x === h));
     const byPhone = new Map();
     rows.forEach((r, i) => {
       if (i <= hi) return;
-      for (const p of phones10(r[col.phone])) { if (!byPhone.has(p)) byPhone.set(p, []); byPhone.get(p).push({ i, codes: teamLeads.projectsIn(r[col.project]), raw: String(r[col.project] || '').toUpperCase().trim(), day: col.date >= 0 ? dayKey(r[col.date]) : '' }); }
+      for (const p of new Set([...phones10(r[col.phone]), ...(also >= 0 ? phones10(r[also]) : [])])) { if (!byPhone.has(p)) byPhone.set(p, []); byPhone.get(p).push({ i, codes: teamLeads.projectsIn(r[col.project]), raw: String(r[col.project] || '').toUpperCase().trim(), day: col.date >= 0 ? dayKey(r[col.date]) : '' }); }
     });
-    return { title, kind, rows, hi, head, col, sync, byPhone, width: Math.max(head.length, ...rows.map((r) => r.length)) };
+    return { title, kind, rows, hi, head, col, also, sync, byPhone, width: Math.max(head.length, ...rows.map((r) => r.length)) };
   }
   // which row of a target tab is this lead / visit
   function match(T, s, how) {
@@ -429,7 +459,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   }
 
   // the first row the team made by hand (from before the sync): the one with the coloured dropdown chips
-  const teamRow = (T) => T.rows.findIndex((r, i) => i > T.hi && r.some((v) => v) && !(T.sync[3] >= 0 && clean(r[T.sync[3]])) && (!(T.col.date >= 0) || (/^\d{4}-/.test(dayKey(r[T.col.date])) && dayKey(r[T.col.date]) < fromDay())));
+  const teamRow = (T) => T.rows.findIndex((r, i) => i > T.hi && (!(T.also >= 0) || teamLeads.projectsIn(r[T.col.project]).length) && r.some((v) => v) && !(T.sync[3] >= 0 && clean(r[T.sync[3]])) && (!(T.col.date >= 0) || (/^\d{4}-/.test(dayKey(r[T.col.date])) && dayKey(r[T.col.date]) < fromDay())));
   async function enquiry(G, id, metaOf, have) {
     const m = metaOf(ENQ), M = have.get(ENQ) || (m && { ...readTarget(m.title, 'lead', await G.get(id, q(m.title))), sheetId: m.sheetId });
     return M && !M.error ? M : null;
@@ -671,7 +701,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
             const r = new Array(need).fill(null);
             const set = (c, v) => { if (c >= 0 && v && r[c] == null) r[c] = T.fit(c, v); };
             set(T.col.date, ddmmyyyy(dateOfCell(s.date) || now())); // one way of writing dates: 16.12.2026
-            set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone);
+            set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone); if (T.also >= 0) set(T.also, s.phoneRaw || s.phone);
             set(T.col.source, s.source); set(T.col.project, s.project);
             // "Status" written as a sentence is a comment: it goes to Feedback / Comments, not into the status dropdown
             if (T.kind === 'pot') { set(T.col.owner, s.owner); set(T.col.status, [s.status, s.feedback].filter(Boolean).join(' – ')); }
