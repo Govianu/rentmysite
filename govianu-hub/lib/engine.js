@@ -147,7 +147,8 @@ Then mark "Group created" on the lead.`);
   save();
 }
 
-async function alertEmployee(emp, text, phone, { email = false } = {}) {
+// card: a lead card ({ text, fields }) – sent line by line instead of the text (the text stays in the dashboard alerts)
+async function alertEmployee(emp, text, phone, { email = false, card = null } = {}) {
   if (!emp) return;
   if (phone && marks.muted(phone)) return; // marked for review or deleted: nobody is alerted or reminded
   notify(emp.id, text, phone);
@@ -155,6 +156,7 @@ async function alertEmployee(emp, text, phone, { email = false } = {}) {
   text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;
   text = plain(text); // WhatsApp goes without emojis
   const p = normPhone(emp.phone);
+  if (p && card && myop.configured() && await sendCard(p, emp, card)) return;
   if (p && myop.configured()) {
     const { templateName, variable } = db.settings.staffAlert;
     const govLead = phone && gov.everGov(db.leads[phone]);
@@ -172,6 +174,21 @@ async function alertEmployee(emp, text, phone, { email = false } = {}) {
     }
   }
   if (email && mailConfigured()) await sendMail(emp.email, 'Govianu Hub alert', `${text}\n\n${process.env.APP_URL || ''}`).catch(() => {});
+}
+
+// A lead card from the Govianu number: a plain message when their chat with it is open (only the card, nothing else),
+// otherwise the approved card template. False = neither possible: the caller sends the one-line alert instead.
+async function sendCard(p, emp, card) {
+  const open = (db.leads[p]?.govWindowUntil || 0) - now() > 5 * MIN, text = plain(card.text);
+  const ways = [...(open ? ['text'] : []), ...((await gov.cardTemplateStatus().catch(() => '')) === 'approved' ? ['template'] : [])];
+  for (const way of ways) {
+    try {
+      const r = way === 'text' ? await myop.sendText(p, text, gov.BRAND) : await myop.sendTemplate(p, gov.CARD_NAME, { body: Object.fromEntries(Object.entries(card.fields).map(([k, v]) => [k, plain(gov.flat(v)) || '-'])), brand: gov.BRAND });
+      db.messages.push({ id: uid(), myopId: r?.messageId, refId: r?.refId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: true, via: `Govianu number (lead card${way === 'template' ? ', template' : ''})` });
+      return true;
+    } catch (e) { console.error(`[alert] lead card to ${emp.name} (${way}) failed: ${e.message}`); }
+  }
+  return false;
 }
 
 // ───────────────────────── pending (awaiting a human) ─────────────────────────
@@ -1246,4 +1263,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { finalizeCall, rmsSteps, ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { sendCard, finalizeCall, rmsSteps, ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

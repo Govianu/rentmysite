@@ -11,6 +11,10 @@ const reach = require('../lib/govreach');
   const accounts = [{ key: '', name: 'RentMySite (main)', make: TEMPLATES }];
   if (myop.waIdOf('pmb')) accounts.push({ key: 'pmb', name: 'PartnerMyBusiness', make: TEMPLATES, always: !myop.pmbOwnAccount() }); // same MyOperator account: the list cannot tell the two numbers apart
   for (const key of reach.accounts()) accounts.push({ key, name: key === 'govianu' || !key ? 'Govianu' : 'Govianu re-approach ' + key.split('@')[1], make: [reach.HI] });
+  // the lead card for the team goes from the Govianu number
+  const gov = require('../lib/govianu'), main = accounts.find((a) => a.key === gov.BRAND);
+  if (main) main.make = [...main.make, gov.CARD_TEMPLATE];
+  else if (myop.waIdOf(gov.BRAND)) accounts.push({ key: gov.BRAND, name: 'Govianu', make: [gov.CARD_TEMPLATE] });
   for (const a of accounts) {
     console.log(`\n${a.name}`);
     let list;

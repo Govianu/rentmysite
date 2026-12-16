@@ -52,18 +52,29 @@ const ALERT_TEMPLATE = {
   name: ALERT_NAME, language: 'en', category: 'utility', type: 'template',
   components: [{ type: 'BODY', format: 'TEXT', text: ALERT_TEXT, example: { details: 'Missed call on 8088 330 330 from Ravi (+91 90000 00001) at 10:30 am, given to Asha' } }],
 };
+// The lead card, line by line: one variable per line, so it arrives in the format the team uses in its WhatsApp group.
+// (WhatsApp does not approve a text that ends with a variable, hence the last line.)
+const CARD_NAME = 'govianu_lead_card';
+const CARD_TEMPLATE = {
+  name: CARD_NAME, language: 'en', category: 'utility', type: 'template',
+  components: [{ type: 'BODY', format: 'TEXT',
+    text: 'Source: {{source}}\nName: {{name}}\nMobile Number: {{mobile}}\nDate: {{date}}\nProject: {{project}}\nAss to: {{person}}\n\n{{details}}\n\nCurrent status: {{status}}\n\nPlease open the Govianu dashboard to read the chat and call them.',
+    example: { source: 'WhatsApp Web re-approach', name: 'Ravi', mobile: '+91 90000 00001', date: '16.12.2026', project: 'GHMT', person: '@Asha BDM', details: 'Enquired earlier, North Bengaluru only. Now interested in a 3 BHK.', status: 'Asked about RERA approval. Call to confirm and share the location.' } }],
+};
 const flat = (t) => String(t || '').replace(/\s*\n+\s*/g, ' · ').replace(/\s{2,}/g, ' ').trim().slice(0, 900);
-let alertCache = { at: 0, status: '' };
+let alertCache = { at: 0, status: '', card: '' };
 async function alertTemplateStatus(fresh = false) {
   if (myop.DRY_RUN) return 'approved';
   if (!fresh && alertCache.at && now() - alertCache.at < 10 * 60_000) return alertCache.status;
   const list = await myop.listTemplates(myop.sendKey(BRAND)).catch(() => null);
-  if (list) alertCache = { at: now(), status: String(list.find((t) => t.name === ALERT_NAME)?.status || 'not created').toLowerCase() };
+  const st = (name) => String(list.find((t) => t.name === name)?.status || 'not created').toLowerCase();
+  if (list) alertCache = { at: now(), status: st(ALERT_NAME), card: st(CARD_NAME) };
   return alertCache.status;
 }
+async function cardTemplateStatus(fresh = false) { const s = await alertTemplateStatus(fresh); return myop.DRY_RUN ? s : alertCache.card; }
 async function createAlertTemplate() {
   if (!myop.waIdOf(BRAND) && !myop.DRY_RUN) throw new Error('Set GOVIANU_WA_PHONE_NUMBER_ID in the hub .env first');
-  try { await myop.createTemplate(ALERT_TEMPLATE, BRAND); } catch (e) { if (!/exist/i.test(e.message)) throw e; }
+  for (const t of [ALERT_TEMPLATE, CARD_TEMPLATE]) try { await myop.createTemplate(t, BRAND); } catch (e) { if (!/exist/i.test(e.message)) throw e; }
   return { name: ALERT_NAME, status: await alertTemplateStatus(true) };
 }
 // the alerts sent to the team lately and whether WhatsApp delivered them (the dashboard shows these)
@@ -261,11 +272,11 @@ async function assign(lead, { to, by = null, byId = '', why = 'missed call' } = 
   // a re-approach potential: only the person it was given to is alerted (the missed-call desk is not)
   // (the people who look after them are told on WhatsApp who it was given to)
   if (lead.govReach && !lead.govMissedAt) {
-    let card = ''; try { card = crm().reachCard(lead); } catch { /* no CRM */ }
+    let card = null; try { card = await crm().reachCardOf(lead); } catch { /* no CRM */ }
     delete lead.reachHeldNew; delete lead.reachHeldOwner;
     // their day off (Sales: Tuesday) or leave: held, sent the next working morning
     if (!working(u, today())) lead.reachHeldOwner = true;
-    else await engine.alertEmployee(asEmp(u), card ? `🔥 Re-approach lead given to you\n\n${card}\n\nPlease call them – the hub reminds you until you do.` : `🔥 Re-approach lead for you: ${lead.name || '+' + lead.phone}. Please call them.`, lead.phone).catch((e) => console.error('[govianu] alert', e.message));
+    else await engine.alertEmployee(asEmp(u), card ? `🔥 Re-approach lead given to you\n\n${card.text}\n\nPlease call them – the hub reminds you until you do.` : `🔥 Re-approach lead for you: ${lead.name || '+' + lead.phone}. Please call them.`, lead.phone, { card }).catch((e) => console.error('[govianu] alert', e.message));
     try { await crm().reachAssignedNotify([lead], by); } catch (e) { console.error('[govianu] re-approach alert', e.message); }
     return u;
   }
@@ -421,4 +432,4 @@ function assignedText(lead, u, how) {
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
 }
 
-module.exports = { watchIds, setWatch, givenTick, givenOpen, working, today, reachBlankOnce, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { watchIds, setWatch, givenTick, givenOpen, working, today, reachBlankOnce, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, CARD_NAME, CARD_TEMPLATE, cardTemplateStatus, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };

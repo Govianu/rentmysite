@@ -1495,31 +1495,50 @@ const canReach = (req) => req.mgr || reachMgr(req.u);
 // the lead card (the format the team uses in WhatsApp): sent when a potential is given to someone, and in the reminders
 const ddmmyy = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '.');
 const phoneText = (p) => (/^91\d{10}$/.test(p) ? `+91 ${p.slice(2, 7)} ${p.slice(7)}` : '+' + p);
-function reachCard(lead) {
+const cut = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…'; };
+const inMsgs = (lead) => require('./store').messagesOf(lead.phone).filter((m) => m.dir === 'in' && m.text);
+// the AI's two paragraphs are kept on the lead and written again only when they wrote again or the summary changed
+const cardKey = (lead) => [inMsgs(lead).length, lead.aiSummary || '', lead.reachContext || ''].join('|');
+// note: what comes first in the status (a reminder says how long they have waited)
+function reachFields(lead, note = '') {
   const u = userById(lead.salesId), row = require('./govreach').rowOf(lead.phone) || {};
-  const codes = (row.projects || []).join(' / '), named = lead.reachInterest && !/one of our projects|joint venture/.test(lead.reachInterest) ? lead.reachInterest : '';
-  const project = [codes, named].filter(Boolean).join(' – ') || lead.reachInterest || 'Not said yet';
-  const ins = require('./store').messagesOf(lead.phone).filter((m) => m.dir === 'in' && m.text), last = ins[ins.length - 1];
-  const earlier = String(lead.reachContext || '').split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 260);
-  const status = `${last ? `Replied "${String(last.text).replace(/\s+/g, ' ').trim().slice(0, 200)}". ` : ''}${lead.aiSummary || ''}`.trim();
-  return ['Source: WhatsApp Web re-approach', `Name: ${lead.name || 'Not given'}`, `Mobile Number: ${phoneText(lead.phone)}`, `Date: ${ddmmyy(lead.salesAssignedAt || lead.reachPotAt || Date.now())}`, `Project: ${project}`,
-    lead.salesId ? `Ass to: @${u?.name || lead.salesName || 'Sales'}${u?.designation ? ' (' + u.designation + ')' : ''}` : 'Ass to: not assigned yet', '', ...(earlier ? [earlier] : []), `Current status: ${status || 'Replied to our WhatsApp.'}`].join('\n');
+  const codes = (row.projects || []).join(' / '), ins = inMsgs(lead), last = ins[ins.length - 1];
+  const ai = lead.reachCardAi?.key === cardKey(lead) ? lead.reachCardAi : null;
+  const status = ai?.status || `${last ? `Replied "${cut(last.text, 160)}". ` : ''}${lead.aiSummary || ''}`.trim() || 'Replied to our WhatsApp.';
+  return { source: 'WhatsApp Web re-approach', name: cut(lead.name, 60) || 'Not given', mobile: phoneText(lead.phone), date: ddmmyy(lead.salesAssignedAt || lead.reachPotAt || Date.now()),
+    project: cut(codes || lead.reachInterest, 80) || 'Not said yet', person: lead.salesId ? cut(`@${u?.name || lead.salesName || 'Sales'}${u?.designation ? ' ' + u.designation : ''}`, 80) : 'not assigned yet',
+    details: cut(ai?.details || String(lead.reachContext || '').split('\n')[0], 300) || 'Enquired with us earlier.', status: cut([note, status].filter(Boolean).join(' '), 350) };
+}
+const cardText = (f) => [`Source: ${f.source}`, `Name: ${f.name}`, `Mobile Number: ${f.mobile}`, `Date: ${f.date}`, `Project: ${f.project}`, `Ass to: ${f.person}`, '', f.details, '', `Current status: ${f.status}`].join('\n');
+const reachCard = (lead, note) => cardText(reachFields(lead, note));
+// the card as it is sent: the AI writes the two paragraphs first (without it: the notes and the summary as they are)
+async function reachCardOf(lead, note = '') {
+  const key = cardKey(lead);
+  if (lead.reachCardAi?.key !== key) {
+    const timeline = require('./store').messagesOf(lead.phone).filter((m) => m.text && !m.internal).map((m) => ({ who: m.dir === 'in' ? 'CUSTOMER' : 'US', text: m.text }));
+    const out = await require('./ai').leadCard({ lead, timeline }).catch(() => null);
+    if (out?.details && out?.status) lead.reachCardAi = { key, details: out.details, status: out.status };
+  }
+  const fields = reachFields(lead, note);
+  return { fields, text: cardText(fields) };
 }
 // WhatsApp to the people who look after the re-approach potentials (no email)
 // (only those working today: on their day off – Sales: Tuesday – or leave they get nothing)
 const workingToday = (u) => govOf().working(u, govOf().today());
-const reachTell = async (text, phone, skip = []) => { const g = govOf(); let n = 0; for (const p of g.reachLeads()) { if (skip.includes(p.id) || skip.includes(p.name) || !p.phone || !workingToday(p)) continue; await require('./engine').alertEmployee(g.asEmp(p), text, phone).catch((e) => console.error('[reachpots] alert', e.message)); n++; } return n; };
+const reachTell = async (text, phone, skip = [], card = null) => { const g = govOf(); let n = 0; for (const p of g.reachLeads()) { if (skip.includes(p.id) || skip.includes(p.name) || !p.phone || !workingToday(p)) continue; await require('./engine').alertEmployee(g.asEmp(p), text, phone, { card }).catch((e) => console.error('[reachpots] alert', e.message)); n++; } return n; };
 // a new potential came in: they are told on WhatsApp so they can give it to the right person
 async function reachNewNotify(lead) {
   if (!govOf().reachLeads().some(workingToday)) { lead.reachHeldNew = true; return 0; } // everyone off today: sent the next working morning
   delete lead.reachHeldNew;
-  return reachTell(`🆕 New re-approach potential – please assign it to someone in Sales (dashboard → Re-approach potentials). Nobody has it until you do.\n\n${reachCard(lead)}\n\n${require('./govianu').leadLink(lead.phone)}`, lead.phone);
+  const card = await reachCardOf(lead, 'New, please assign it to someone in Sales.');
+  return reachTell(`🆕 New re-approach potential – please assign it to someone in Sales (dashboard → Re-approach potentials). Nobody has it until you do.\n\n${reachCard(lead)}\n\n${require('./govianu').leadLink(lead.phone)}`, lead.phone, [], card);
 }
 // a potential was given to someone: they get the card on WhatsApp (not the person it was given to – they get their own)
 async function reachAssignedNotify(list, by = '') {
   if (!list.length) return 0;
   const who = list[0].salesName || 'Sales', skip = [list[0].salesId, by].filter(Boolean); // not the person it was given to, nor whoever gave it
-  if (list.length === 1) return reachTell(`📋 Re-approach lead given to ${who}${by ? ' by ' + by : ''}. You will be told if they do not call.\n\n${reachCard(list[0])}`, list[0].phone, skip);
+  const card = list.length === 1 ? await reachCardOf(list[0]) : null;
+  if (card) return reachTell(`📋 Re-approach lead given to ${who}${by ? ' by ' + by : ''}. You will be told if they do not call.\n\n${card.text}`, list[0].phone, skip, card);
   return reachTell(`📋 ${list.length} re-approach leads given to ${who}${by ? ' by ' + by : ''}: ${list.slice(0, 15).map((l) => l.name || phoneText(l.phone)).join(', ')}${list.length > 15 ? ' …' : ''}. You will be told about any they do not call.`, list[0].phone, skip);
 }
 // the person who assigned a lead gets the card on its own, to forward to their WhatsApp group. Line by line (a plain
@@ -1527,7 +1546,7 @@ async function reachAssignedNotify(list, by = '') {
 // lines – then they reply anything to the Govianu number and the cards come again line by line.
 const groupWindow = (p) => { const c = hubDb().leads[p]; return Boolean(c && c.govWindowUntil && c.govWindowUntil - now() > 5 * 60_000); };
 async function groupCardText(p, lead) {
-  const myop = require('./myop'), text = require('./plain').plain(reachCard(lead));
+  const myop = require('./myop'), text = require('./plain').plain((await reachCardOf(lead)).text);
   const r = await myop.sendText(p, text, 'govianu');
   hubDb().messages.push({ id: 'gc' + now() + Math.random().toString(36).slice(2, 6), myopId: r?.messageId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: true, via: 'Govianu number (lead card)' });
 }
@@ -1538,6 +1557,11 @@ async function sendGroupCard(user, list) {
     let ok = 0;
     for (const l of list) { try { await groupCardText(p, l); ok++; } catch (e) { console.error('[group card]', e.message); } }
     if (ok === list.length) { st.save(); return ok; }
+  }
+  // the card template is approved: the card itself arrives line by line, nothing to reply to
+  if (list.length === 1 && (await govOf().cardTemplateStatus().catch(() => '')) === 'approved') {
+    const card = await reachCardOf(list[0]);
+    if (await require('./engine').sendCard(p, user, card)) { st.save(); return 1; }
   }
   const pend = (st.db.settings.groupCards ||= {});
   pend[p] = [...new Set([...(pend[p] || []), ...list.map((l) => l.phone)])].slice(-30);
@@ -1581,7 +1605,7 @@ async function reachRemindTick() {
     const owner = g.salesById(l.salesId);
     if (l.reachHeldOwner && owner && workingToday(owner)) {
       delete l.reachHeldOwner; l.reachReleasedAt = now(); n++; // first reminder counted from now, not from the day off
-      await require('./engine').alertEmployee(g.asEmp(owner), `🔥 Re-approach lead for you\n\n${reachCard(l)}\n\nPlease call them – the hub reminds you until you do.`, l.phone).catch((e) => console.error('[reachpots] alert', e.message));
+      await require('./engine').alertEmployee(g.asEmp(owner), `🔥 Re-approach lead for you\n\n${reachCard(l)}\n\nPlease call them – the hub reminds you until you do.`, l.phone, { card: await reachCardOf(l) }).catch((e) => console.error('[reachpots] alert', e.message));
     }
     if (owner && !workingToday(owner)) continue; // the person who has it is off today (Sales: Tuesday): no reminders
     const since = l.salesAssignedAt || 0;
@@ -1589,9 +1613,9 @@ async function reachRemindTick() {
     if (l.reachRemindFor !== since) Object.assign(l, { reachRemindFor: since, reachRemindN: 0, reachRemindAt: 0 });
     if (l.reachRemindN >= RR_MAX || now() < (l.reachRemindN ? l.reachRemindAt + RR_EVERY : Math.max(since, l.reachReleasedAt || 0) + RR_FIRST) || reachCalled(l)) continue;
     l.reachRemindN++; l.reachRemindAt = now(); n++;
-    const u = g.salesById(l.salesId), card = reachCard(l), who = u?.name || l.salesName || 'Sales';
+    const u = g.salesById(l.salesId), card = await reachCardOf(l, `Not called yet, given ${agoText(now() - since)} (reminder ${l.reachRemindN}).`), who = u?.name || l.salesName || 'Sales';
     const people = [...new Map([...(u ? [u] : []), ...g.reachLeads()].map((x) => [x.id, x])).values()].filter(workingToday);
-    for (const p of people) await require('./engine').alertEmployee(g.asEmp(p), `⚠️ Not called yet – ${p.id === l.salesId ? 'given to you' : 'given to ' + who} ${agoText(now() - since)} (reminder ${l.reachRemindN}). Please call them now.\n\n${card}`, l.phone).catch((e) => console.error('[reachpots] reminder', e.message));
+    for (const p of people) await require('./engine').alertEmployee(g.asEmp(p), `⚠️ Not called yet – ${p.id === l.salesId ? 'given to you' : 'given to ' + who} ${agoText(now() - since)} (reminder ${l.reachRemindN}). Please call them now.\n\n${reachCard(l)}`, l.phone, { card }).catch((e) => console.error('[reachpots] reminder', e.message));
   }
   if (n) st.save();
   return n;
@@ -2718,4 +2742,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };
+module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };
