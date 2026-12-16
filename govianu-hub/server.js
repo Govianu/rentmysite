@@ -390,7 +390,7 @@ r.post('/api/import/sheet', admin, h(async (req) => {
 r.post('/api/import/dnd', admin, h((req) => leadsLib.importDnd(req.body?.tab)));
 r.post('/api/import/site', admin, h((req) => leadsLib.syncFromSite(brandOf(req) || 'rentmysite')));
 
-r.get('/api/templates', admin, h(() => myop.listTemplates()));
+r.get('/api/templates', admin, h(async () => (await myop.listTemplates()).filter((t) => !require('./lib/plain').hasEmoji(t.body)))); // no emojis in messages
 r.post('/api/campaign/queue', admin, h((req) => {
   const brand = brandOf(req) || 'rentmysite';
   const pool = Object.values(db.leads).filter((l) => l.brand === brand && (l.campaign?.state || 'none') === 'none' && !leadsLib.skipReason(l));

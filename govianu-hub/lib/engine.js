@@ -1,6 +1,6 @@
 const { db, save, normPhone, fill, uid, now, employee, logActivity, notify, BRANDS } = require('./store');
 const myop = require('./myop');
-const { plain } = require('./plain');
+const { plain, hasEmoji } = require('./plain');
 const { draftReply, aiConfigured } = require('./ai');
 const { sendMail, mailConfigured } = require('./mail');
 const { upsertLead, autoAssign, skipReason } = require('./leads');
@@ -649,6 +649,12 @@ function waBrandOf(lead) {
   }
   return lead.waVia ? (lead.waVia === 'main' ? '' : myop.sendKey(lead.waVia)) : myop.sendKey(lead.brand);
 }
+// an emoji inside a template's own text cannot be taken out here: such a template is not sent
+async function noEmojiTemplate(name, via) {
+  if (myop.DRY_RUN) return;
+  const list = await Promise.resolve().then(() => myop.listTemplates(via)).catch(() => []);
+  if (hasEmoji((list || []).find((t) => t.name === name)?.body)) throw new Error(`The template "${name}" has emojis in its text – choose one without emojis`);
+}
 async function hubSend(user, phone, { text, template, templateBody, headerMediaUrl, by, shownText, buttons }) {
   const lead = db.leads[phone];
   if (!lead) throw new Error('Unknown lead');
@@ -659,6 +665,7 @@ async function hubSend(user, phone, { text, template, templateBody, headerMediaU
   let r;
   let shown;
   if (template) {
+    await noEmojiTemplate(template, via);
     r = await myop.sendTemplate(phone, template, { body: templateBody, headerMediaUrl, brand: via });
     shown = shownText || `[template] ${template}`;
   } else {
@@ -1080,10 +1087,11 @@ async function campaignTick() {
         .catch((e) => (lead.campaign.emailError = e.message));
     }
   } catch (e) {
-    lead.campaign = { state: 'failed', error: e.message };
+    const emoji = /has emojis in its text/.test(e.message); // the template, not this person: they stay in the queue
+    lead.campaign = emoji ? { state: 'queued' } : { state: 'failed', error: e.message };
     failStreak++;
     // Something is wrong for everyone (number id, template, account): stop instead of failing the whole list.
-    if (/phone_number_id/.test(e.message) || failStreak >= 3) {
+    if (emoji || /phone_number_id/.test(e.message) || failStreak >= 3) {
       if (isOut) {
         db.outreachRunning = false;
         db.outreachPausedReason = `Paused after ${failStreak} failed sends: ${e.message}`;
