@@ -80,7 +80,28 @@ function readTab(rows) {
     leads.push({ phone, name: cName > -1 ? r[cName] || '' : '', status: cStatus > -1 ? (r[cStatus] || '').slice(0, 400) : '', feedback: (cFeed > -1 ? r[cFeed] || '' : last).slice(0, 300),
       date: cDate > -1 ? dateOf(r[cDate]) : '', rawDate: cDate > -1 ? r[cDate] || '' : '' });
   }
+  fixYears(leads);
   return { leads, statusCol: cStatus > -1 ? head[cStatus] : '', dateCol: cDate > -1 ? head[cDate] : '', phoneCol: head[cPhone] || '' };
+}
+
+// Rows are added at the bottom, so a date far behind the rows above it (or in the future) with the wrong year is a typo:
+// "18/12/2025" typed under "17/12/2026" means 18/12/2026. Only the year is changed, and only when the fixed date
+// falls between the date above (less a week) and tomorrow.
+function fixYears(leads, today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) {
+  const DAY = 864e5, t = Date.parse(today), ms = (d) => Date.parse(d);
+  let prev = '';
+  for (const l of leads) {
+    if (!l.date) continue;
+    const d = ms(l.date);
+    const behind = prev && ms(prev) - d > 30 * DAY, ahead = d > t + DAY;
+    if (behind || ahead) {
+      const lo = (prev ? ms(prev) : t - 60 * DAY) - 7 * DAY, base = +(prev || today).slice(0, 4);
+      const fix = [base, base + 1, base - 1].map((y) => y + l.date.slice(4)).find((c) => ms(c) >= lo && ms(c) <= t + DAY);
+      if (fix) l.date = fix;
+    }
+    if (!prev || l.date > prev) prev = l.date;
+  }
+  return leads;
 }
 
 // the chosen tabs of a file → this person's lead book
