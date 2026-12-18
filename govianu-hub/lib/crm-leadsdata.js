@@ -42,7 +42,11 @@ function dateOfCell(v) {
     if (!w) return 0;
     m = [w[0], w[1], String('janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(w[2].toLowerCase()) / 3 + 1), w[3]];
   }
-  const y = +m[3] < 100 ? 2000 + +m[3] : +m[3], mo = +m[2], d = +m[1];
+  let y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
+  // a year typed with one digit too many (22024, 20226): the year it becomes without that digit, if only one fits
+  if (m[3].length === 5) { const fit = [...new Set([...m[3]].map((_, i) => +(m[3].slice(0, i) + m[3].slice(i + 1))))].filter((x) => x >= 2000 && x <= new Date().getUTCFullYear() + 1); y = fit.length === 1 ? fit[0] : 0; }
+  if (y < 1900 || y > 2200) return 0;
+  const mo = +m[2], d = +m[1];
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return 0;
   return Date.UTC(y, mo - 1, d);
 }
@@ -111,7 +115,9 @@ async function readBook({ DATA_DIR, id, prev = [], sh = null, now = Date.now }) 
       const t = parse(values);
       // newest first when the tab has dates (rows without a date keep their place at the end)
       let order = t.rows.map((_, i) => i);
-      if (t.dates) order = order.sort((a, b) => (t.dates[b] || -1) - (t.dates[a] || -1) || a - b);
+      // a date after tomorrow is a typing mistake in the sheet (14.11.2027): at the end, with the rows without a date
+      const soon = Date.now() + 2 * 86_400_000, at = (i) => (t.dates[i] && t.dates[i] <= soon ? t.dates[i] : -1);
+      if (t.dates) order = order.sort((a, b) => at(b) - at(a) || a - b);
       const text = JSON.stringify({ rows: order.map((i) => t.rows[i]), rowNos: order.map((i) => t.rowNos[i]) });
       const name = `${sha(title)}-${sha(text)}.json`, f = path.join(DIR(DATA_DIR), name);
       if (!fs.existsSync(f)) { fs.writeFileSync(f + '.tmp', text); fs.renameSync(f + '.tmp', f); } // unchanged: not written again
