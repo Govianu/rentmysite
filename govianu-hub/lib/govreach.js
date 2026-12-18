@@ -278,19 +278,31 @@ async function opener(key = 'govianu') {
 const nextQueued = () => Object.values(st().rows).filter((x) => x.status === 'queued').sort((a, b) => (/Visit/.test(b.kind || '') - /Visit/.test(a.kind || '')) || b.enquiryAt - a.enquiryAt)[0];
 async function sendTick() {
   const s = st(), set = settings();
-  if (!set.on || !OFFICE() || !myop.configured()) return null;
+  const idle = (why) => { s.why = why ? { at: now(), text: why } : null; return null; };
+  if (!set.on) return idle('');
+  if (!OFFICE()) return idle('');
+  if (!myop.configured()) return idle('The WhatsApp (MyOperator) connection is not set up on the hub');
   if (s.day.date !== today()) s.day = { date: today(), n: 0, by: {} };
   s.day.by ||= {}; s.lastBy ||= {};
   const gap = Math.floor((9 * 60 * 60_000) / Math.max(1, set.perDay)); // each number: spread over the 9 office hours
-  let first = null;
-  for (const snd of senders().filter((x) => x.on)) {
-    if ((s.day.by[snd.key] || 0) >= set.perDay || now() - (s.lastBy[snd.key] || 0) < gap) continue;
-    const tpl = await opener(snd.key); if (!tpl) continue; // this number's template is not approved yet
+  const on = senders().filter((x) => x.on);
+  if (!on.length) return idle('No number is ticked to send from');
+  if (!nextQueued()) return idle('Everyone in the list has been messaged – press "Import from the Enquiry and Visit tabs" to add new people');
+  let first = null, waiting = 0; const full = [], noTpl = [];
+  for (const snd of on) {
+    if ((s.day.by[snd.key] || 0) >= set.perDay) { full.push(snd.number); continue; }
+    if (now() - (s.lastBy[snd.key] || 0) < gap) { waiting++; continue; }
+    const tpl = await opener(snd.key);
+    if (!tpl) { noTpl.push(snd.number + ' (template ' + ((await templateStatus(HI_NAME, snd.key).catch(() => '')) || 'unknown') + ')'); continue; } // this number's template is not approved / WhatsApp did not answer
     const r = nextQueued(); if (!r) break;
     await sendOne(r, snd, tpl);
     first ||= r;
   }
-  return first;
+  if (first || waiting) return (s.why = null, first);
+  const bits = [];
+  if (noTpl.length) bits.push('WhatsApp will not let these numbers use the message template right now: ' + noTpl.join(', '));
+  if (full.length) bits.push('today\'s limit reached on ' + full.join(', '));
+  return idle(bits.join(' · ') || 'Nothing could be sent – check the numbers below');
 }
 async function sendOne(r, snd = { key: 'govianu', number: MAIN_NUMBER() }, tpl = HI_NAME) {
   const s = st(), engine = require('./engine'), gov = require('./govianu');
@@ -314,7 +326,8 @@ async function sendOne(r, snd = { key: 'govianu', number: MAIN_NUMBER() }, tpl =
     Object.assign(r, { status: 'failed', error: String(e.message).slice(0, 120), from: snd.number, via: snd.key });
     s.lastSentAt = now(); s.lastBy[snd.key] = now();
     // WhatsApp limiting this number: stop sending from it and say so (the others carry on)
-    if (/limit|quality|spam|blocked|131048|131056|368/i.test(e.message)) {
+    const perPerson = /131049|131026|131050|131047|131056|healthy ecosystem|each person|not on whatsapp|turned off marketing|this person/i.test(e.message);
+    if (!perPerson && /131048|\b368\b|130429|quality|spam|blocked|rate limit/i.test(e.message)) {
       const set = settings(); set.off = { ...(set.off || {}), [snd.key]: true }; set.pausedNumbers = { ...(set.pausedNumbers || {}), [snd.key]: 'WhatsApp limited ' + snd.number + ': ' + String(e.message).slice(0, 100) };
       if (!senders().some((x) => x.on)) Object.assign(set, { on: false, pausedReason: 'WhatsApp limited every number' });
     }
@@ -471,7 +484,7 @@ function stats() {
   return { settings: settings(), counts: counts(), total: Object.keys(s.rows).length, sentToday: s.day.date === today() ? s.day.n : 0, importedAt: s.importedAt || null, lastImport: s.lastImport || null,
     senders: senders().map((x) => ({ ...x, today: s.day.date === today() ? (s.day.by || {})[x.key] || 0 : 0 })), opener: HI_TEXT, oldTemplate: TEMPLATE_NAME,
     numbers: numbersList(), unlinkedIds: unlinkedIds(), aiOff: aiOff().length, spamList: spamList(),
-    sync: s.sync, sheet: sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '', source: Boolean(sourceId()), serviceEmail: serviceEmail(), template: HI_NAME, sent: sentList(), failReasons: failReasons() };
+    sync: s.sync, sheet: sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '', source: Boolean(sourceId()), serviceEmail: serviceEmail(), template: HI_NAME, sent: sentList(), failReasons: failReasons(), why: s.why && now() - s.why.at < 10 * 60_000 ? s.why.text : '' };
 }
 // ── WhatsApp numbers added in the dashboard (db.settings.reachNumbers) ──
 const digits10 = (s) => String(s || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
@@ -580,6 +593,13 @@ let started = false;
 function start() {
   if (started) return;
   started = true;
+  {
+    const set = settings(), wrong = /131049|131026|131050|131047|131056|healthy ecosystem|each person|not on whatsapp|turned off marketing|this person/i;
+    let fixed = 0;
+    for (const [k, why] of Object.entries(set.pausedNumbers || {})) if (wrong.test(why)) { delete set.pausedNumbers[k]; if (set.off) delete set.off[k]; fixed++; }
+    if (fixed && set.pausedReason === 'WhatsApp limited every number') { set.on = true; delete set.pausedReason; }
+    if (fixed) { console.log('[re-approach] switched back on ' + fixed + ' number(s) that were paused for a one-person WhatsApp refusal'); save(); }
+  }
   setInterval(() => sendTick().catch((e) => console.error('[re-approach]', e.message)), 60_000).unref();
   setInterval(() => syncSheet().catch((e) => { st().sync = { at: now(), ok: false, error: String(e.message).slice(0, 160) }; console.error('[re-approach sheet]', e.message); }), 10 * 60_000).unref();
   // new enquiries in the sheet join the list once a day
