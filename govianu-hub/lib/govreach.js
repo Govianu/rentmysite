@@ -275,7 +275,22 @@ async function opener(key = 'govianu') {
   return use;
 }
 // site visits first, then enquiries; newest first
-const nextQueued = () => Object.values(st().rows).filter((x) => x.status === 'queued').sort((a, b) => (/Visit/.test(b.kind || '') - /Visit/.test(a.kind || '')) || b.enquiryAt - a.enquiryAt)[0];
+const RETRY_WAIT = 3 * 24 * 3600_000; // Meta: a person held back for too many marketing messages can be tried again after a few days
+const RETRY_OK = /held it back|had a problem|was busy/i; // temporary refusals worth one more try
+const ready = (x) => x.status === 'queued' && !(x.notBefore > now());
+const nextQueued = () => Object.values(st().rows).filter(ready).sort((a, b) => (/Visit/.test(b.kind || '') - /Visit/.test(a.kind || '')) || b.enquiryAt - a.enquiryAt)[0];
+function queueRetries() {
+  const s = st(); let n = 0;
+  for (const r of Object.values(s.rows)) {
+    if (r.retried || !r.sentAt || r.status !== 'sent') continue;
+    const { text, lead } = statusOf(r);
+    if (!/^Failed/.test(text) || !RETRY_OK.test(text) || lead?.optedOut || lead?.dnd) continue;
+    Object.assign(r, { status: 'queued', retried: 1, firstTryAt: r.sentAt, firstError: text, notBefore: r.sentAt + RETRY_WAIT });
+    n++;
+  }
+  if (n) { logActivity(null, 'campaign', null, 'Re-approach: ' + n + ' people WhatsApp held back get one more try (each 3 days after their first message)'); save(); }
+  return n;
+}
 async function sendTick() {
   const s = st(), set = settings();
   const idle = (why) => { s.why = why ? { at: now(), text: why } : null; return null; };
@@ -287,7 +302,10 @@ async function sendTick() {
   const gap = Math.floor((9 * 60 * 60_000) / Math.max(1, set.perDay)); // each number: spread over the 9 office hours
   const on = senders().filter((x) => x.on);
   if (!on.length) return idle('No number is ticked to send from');
-  if (!nextQueued()) return idle('Everyone in the list has been messaged – press "Import from the Enquiry and Visit tabs" to add new people');
+  if (!nextQueued()) {
+    const later = Object.values(s.rows).filter((x) => x.status === 'queued' && x.notBefore > now()).map((x) => x.notBefore).sort((a, b) => a - b);
+    return idle(later.length ? later.length + ' second tries are waiting – the next one can go on ' + new Date(later[0]).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Everyone in the list has been messaged – press "Import from the Enquiry and Visit tabs" to add new people');
+  }
   let first = null, waiting = 0; const full = [], noTpl = [];
   for (const snd of on) {
     if ((s.day.by[snd.key] || 0) >= set.perDay) { full.push(snd.number); continue; }
@@ -339,6 +357,7 @@ async function sendOne(r, snd = { key: 'govianu', number: MAIN_NUMBER() }, tpl =
 // ── status of each row (from the chat, the AI and the calls) ──
 function statusOf(r) {
   const lead = db.leads[r.phone];
+  if (r.status === 'queued' && r.retried) return { text: 'Second try queued' + (r.notBefore > now() ? ' (from ' + new Date(r.notBefore).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) + ')' : ''), lead };
   if (!lead || !r.sentAt) return { text: r.status === 'failed' ? 'Failed: ' + (r.error || '') : r.status.startsWith('skipped') ? 'Skipped (' + r.status.slice(9) + ')' : 'Queued' };
   const msgs = messagesOf(r.phone).filter((m) => m.at >= r.sentAt - 60_000);
   const first = msgs.find((m) => m.dir === 'out');
@@ -600,6 +619,7 @@ function start() {
     if (fixed && set.pausedReason === 'WhatsApp limited every number') { set.on = true; delete set.pausedReason; }
     if (fixed) { console.log('[re-approach] switched back on ' + fixed + ' number(s) that were paused for a one-person WhatsApp refusal'); save(); }
   }
+  if (!st().retry1Done) { const n = queueRetries(); st().retry1Done = now(); save(); console.log('[re-approach] second try queued for ' + n + ' people'); }
   setInterval(() => sendTick().catch((e) => console.error('[re-approach]', e.message)), 60_000).unref();
   setInterval(() => syncSheet().catch((e) => { st().sync = { at: now(), ok: false, error: String(e.message).slice(0, 160) }; console.error('[re-approach sheet]', e.message); }), 10 * 60_000).unref();
   // new enquiries in the sheet join the list once a day
@@ -608,4 +628,4 @@ function start() {
 
 // the WhatsApp accounts the re-approach sends from (scripts/missed-call-templates.js)
 const accounts = () => [...new Set(senders().map((x) => acctOf(x.key)))];
-module.exports = { HI, accounts, rowOf: (phone) => st().rows[phone] || null, makeTest, fixTestNumbers, spamList, bringBack, aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
+module.exports = { queueRetries, HI, accounts, rowOf: (phone) => st().rows[phone] || null, makeTest, fixTestNumbers, spamList, bringBack, aiOff, aiOnAll, addNumber, removeNumber, findWaId, numbersList, unlinkedIds, templateStatuses, senders, pickVisits, merge, HI_NAME, HI_TEXT, tplTest, isReach, quiet, pick, interestOf, parseDate, importLeads, sendTick, sendOne, syncSheet, tableRows, counts, stats, setOn, templateStatus, createTemplate, start, TEMPLATE, TEMPLATE_NAME, TEXT, HEAD, setApi: (f) => { api = f; } };
