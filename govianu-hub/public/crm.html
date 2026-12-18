@@ -785,16 +785,16 @@ function dayWord(date){ return date === S.me.today ? "today" : "on " + new Date(
 function callSentence(t, date, you){
   if (!t.calls && !t.missed && !t.leadsApproached) return "No calls " + dayWord(date) + " yet.";
   var s = plural(t.callsOut, "call") + " dialled " + dayWord(date) + ", " + t.connected + " connected (" + mins(t.talkSec) + " of talking).";
-  if (t.missed) s += " " + plural(t.missed, "missed call") + (t.missedNotCalledBack ? " – " + t.missedNotCalledBack + " still to call back" : ", all called back") + ".";
+  if (t.missed) s += t.missedNotCalledBack ? " " + plural(t.missedNotCalledBack, "missed call") + " not called back yet (" + t.missed + " missed in all)." : " " + plural(t.missed, "missed call") + ", all called back.";
   s += " " + plural(t.leadsApproached, "unique lead") + " reached" + (t.potential ? ", " + plural(t.potential, "potential lead") + " in the lead sheet (" + (t.potentialMatched || 0) + " matched to a connected call)" : "") + ".";
   return s;
 }
-// Calls dialled · Calls connected (tap: the connected calls and their recordings) · Missed calls · Unique leads reached
+// Calls dialled · Calls connected (tap: the connected calls and their recordings) · Missed calls not called back yet · Unique leads reached
 function callTiles(t, uid, date){
   var tile = function(label, v, cls, sub){ return '<div' + (cls ? ' class="' + cls + '"' : "") + '><span class="meta">' + label + "</span><b>" + v + "</b>" + (sub ? '<span class="meta">' + sub + "</span>" : "") + "</div>"; };
   return '<div class="mystats ctiles">' + tile("Calls dialled", t.callsOut) +
     '<div class="ctlink" role="button" tabindex="0" data-conn="' + esc(uid || "") + '" data-date="' + esc(date || "") + '" title="See the connected calls and play the recordings"><span class="meta">Calls connected</span><b>' + t.connected + '</b><span class="meta">tap for recordings ›</span></div>' +
-    tile("Missed calls", t.missed, t.missedNotCalledBack ? "badv" : "") +
+    tile("Not called back", t.missedNotCalledBack || 0, t.missedNotCalledBack ? "badv" : "", t.missed ? "of " + plural(t.missed, "missed call") : "") +
     '<div class="ctlink" role="button" tabindex="0" data-pot="' + esc(uid || "") + '" data-date="' + esc(date || "") + '" title="Connected calls that your lead sheet marks as interested"><span class="meta">Potential leads</span><b>' + (t.potential || 0) + '</b><span class="meta">' + (t.potential ? (t.potentialMatched || 0) + " matched to calls ›" : "from the lead sheet ›") + "</span></div>" + "</div>";
 }
 function callRow(c){
