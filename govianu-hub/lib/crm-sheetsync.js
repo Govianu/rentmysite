@@ -338,15 +338,17 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const visits = visitT && !justAll ? readPersonalTab(vals(visitT), 'visit').rows : [];
         const pots = potT && !justAll ? readPersonalTab(vals(potT), 'lead').rows : [];
         // columns in another order than the template (DATE, LEAD OWNER, CUSTOMER NAME, NUMBER, SOURCE, PROJECT…) would put
-        // every value in the wrong column of the project-wise sheet: such a tab is not synced at all
-        const odd = (rows, name) => {
+        // every value in the wrong column of the project-wise sheet: such a tab is not synced at all. Only the rows the sync
+        // would copy (dated from the start day) are looked at – older rows further down in another layout do not matter.
+        const odd = (all, name, kind) => {
+          const rows = all.filter((r) => fromOk({ date: r.date, kind }));
           const withP = rows.filter((r) => r.project);
           if (withP.length >= 3 && withP.filter((r) => teamLeads.projectsIn(r.project).length).length < withP.length * 0.6) return `the PROJECT column of "${name}" mostly has no project code (e.g. "${withP.find((r) => !teamLeads.projectsIn(r.project).length).project}")`;
           const owners = new Set(rows.map((r) => String(r.owner || '').toLowerCase()).filter(Boolean));
           if (rows.length >= 10 && owners.size > Math.max(6, rows.length * 0.3)) return `the LEAD OWNER column of "${name}" has ${owners.size} different names – it looks like customer names`;
           return '';
         };
-        const bad = [leadT && odd(leads, leadT), potT && odd(pots, potT)].filter(Boolean);
+        const bad = [leadT && odd(leads, leadT, 'all'), potT && odd(pots, potT, 'lead')].filter(Boolean);
         if (bad.length) { problems.push({ who: p.name, error, why: bad.join('; ') + ' – the columns do not match the template, so this sheet is not synced. Put the columns in the template order.' }); continue; }
         const byPh = new Map(leads.map((l) => [l.phone, l]));
         for (const l of leads) if (called.get(p.id)?.has(l.phone)) { const k = p.id + '|' + l.phone, had = book.get(k); if (!had || (dateOfCell(l.date) || 0) >= (dateOfCell(had.date) || 0)) book.set(k, l); }
