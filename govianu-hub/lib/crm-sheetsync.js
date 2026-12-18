@@ -95,12 +95,12 @@ const dayKey = (v) => { const t = dateOfCell(v); return t ? new Date(t + 5.5 * 3
 const PFIELD = {
   lead: {
     phone: (h) => /number|mobile|phone|contact|whats/i.test(h) && !/lead\s*id|alternate|\balt\b/i.test(h),
-    name: (h) => /customer|client|\bcx\b|^name$/i.test(h),
+    name: (h) => /customer|client|\bcx\b|^name$|business\s*names?/i.test(h),
     owner: (h) => /owner/i.test(h),
     project: (h) => /project/i.test(h),
     source: (h) => /source/i.test(h),
     status: (h) => /^status$|present\s*status/i.test(h),
-    feedback: (h) => /feedback|remark|comment/i.test(h),
+    feedback: (h) => /feedback|remark|comment|^responses?$/i.test(h),
     date: (h) => /^date$/i.test(h),
   },
   visit: {
