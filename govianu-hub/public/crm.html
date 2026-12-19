@@ -549,7 +549,7 @@ function login(mode){
       '<p class="meta">Log in with <b>your own email</b> and choose the department you are working in today.</p>' +
       '<form id="lf"><label for="le">Your email</label><input id="le" type="email" autocomplete="username" required>' +
       '<label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>' +
-      '<label for="ld">Department</label><select id="ld">' + depts + '<option value="all">All departments (HR / admin)</option></select>' +
+      '<label for="ld">Department</label><select id="ld">' + depts + '<option value="all">All departments (admin)</option></select>' +
       '<p class="err" id="lerr"></p><button class="btn" style="width:100%;justify-content:center">Log in</button></form>' +
       '<div class="alt"><button class="linkbtn" data-mode="join">New employee? Create your account</button><button class="linkbtn" data-mode="reset">Forgot password?</button></div>';
     else if (mode === "join") body =
@@ -990,7 +990,7 @@ function leadsTab(){
         (d.at ? " (last updated <b>" + esc(agoShort(d.at)) + "</b>)" : "") + "." + (d.url ? ' <a href="' + esc(d.url) + '" target="_blank" rel="noopener">Open the sheet ↗</a>' : "") + '</p></div>' + (d.connected && S.me.manager ? '<div style="display:flex;gap:.8rem;align-items:center;flex:0 0 auto"><button class="linkbtn" id="ldmarked" type="button">Marked leads</button><button class="btn ghost sm" id="ldsync">Read the sheet again</button></div>' : "") + "</div>" +
       (d.error && S.me.manager ? '<p class="meta" style="color:var(--bad)">Last sync failed: ' + esc(d.error) + "</p>" : "") +
       (tabs.length ? '<div class="ldgroups" role="tablist" aria-label="Groups">' + groups.map(function(g){ var c = LDG[g] || LDG.Leads; var names = tabs.filter(function(t){ return t.group === g; }).map(function(t){ return t.title.trim(); }); var sub = g === TEAMG ? (team.preview ? "Preview – only HR / admin see this" : "Each Sales person’s leads, potentials and visits") : names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : ""); return '<button role="tab" data-ldg="' + esc(g) + '" aria-selected="' + (g === st.group) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><b>' + esc(g) + "</b><small>" + esc(sub) + "</small></button>"; }).join("") + "</div>" +
-        (S.me.manager ? '<p class="meta" style="margin:-.4rem 0 .9rem">HR / admin: <button class="linkbtn" data-ldg="__plan">Sheet sync (automatic updates)</button></p>' : "") +
+        (S.me.manager ? '<p class="meta" style="margin:-.4rem 0 .9rem">Admin: <button class="linkbtn" data-ldg="__plan">Sheet sync (automatic updates)</button></p>' : "") +
         (st.group === TEAMG ? '<div class="ldtabs tmembers" id="tmembers" style="--c1:' + LDG[TEAMG][0] + '"><span class="meta">Loading the team…</span></div><section class="card" id="ldbox"><p class="empty">Loading…</p></section>'
           : special ? '<section class="card" id="ldbox"><p class="empty">Loading…</p></section>'
           : '<div class="ldtabs" style="--c1:' + (LDG[st.group] || LDG.Leads)[0] + '">' + inGroup.map(function(t){ return '<button data-ldt="' + esc(t.title) + '" aria-pressed="' + (t.title === st.tab) + '"' + (t.error ? ' title="' + esc(t.error) + '"' : "") + ">" + esc(t.title) + "</button>"; }).join("") + "</div>" +
@@ -2362,7 +2362,7 @@ function helpPage(){
     '<section class="card" style="margin-top:1rem"><h2>New since this video</h2><div class="newc">' +
       '<div><span class="tag">My day</span><b class="nt">Going out during the day</b><p>Leaving for a site visit, lunch, a client meeting or the bank? Press <b>Going out?</b>, pick the reason and press <b>I’m back</b> when you return. Both times are saved and go into your DPR.</p></div>' +
       '<div><span class="tag">Department → Tasks</span><b class="nt">My sheet</b><p>Keep your daily report in your own Google Sheet? Share it with the dashboard as a Viewer and paste the link. It shows day by day – newest first, with your rating – and HR and admin see it too.</p></div>' +
-      (mgr ? '<div><span class="tag">For HR / admin</span><b class="nt">Team sheets</b><p>Department → Tasks lists everyone who has added a sheet, with their last entry. Select a name to see that person’s activity. Out-of-office times are under Attendance.</p></div>'
+      (mgr ? '<div><span class="tag">For admin</span><b class="nt">Team sheets</b><p>Department → Tasks lists everyone who has added a sheet, with their last entry. Select a name to see that person’s activity. Out-of-office times are under Attendance.</p></div>'
            : '<div><span class="tag">Projects</span><b class="nt">Summary</b><p>Projects → Summary shows where every project stands in each department, straight from the SUMMARY tab of the sheet.</p></div>') +
     "</div></section>" +
     '<div class="grid g2" style="margin-top:1rem"><section class="card"><h2>Your day in six steps</h2>' +
@@ -2377,7 +2377,7 @@ function helpPage(){
       step("", "My drive", "Share your work folder once and its files show up here, always up to date.") +
       step("", "Forgot your password?", "On the sign-in page tap <b>Forgot password</b> – a code comes to your own email.") +
       step("", "On your phone", "Open hub.govianu.com/crm in your browser and add it to your home screen.") +
-      (mgr ? step("", "For HR", "Overview shows who is in, late or missing a DPR. Approvals has leave and late/early requests. DPR & tasks and Attendance have the full records.") : "") +
+      (mgr ? step("", "For admin", "Overview shows who is in, late or missing a DPR. Approvals has leave and late/early requests. DPR & tasks and Attendance have the full records.") : "") +
     "</section></div>";
   var v = document.getElementById("hvid"), btns = V().querySelectorAll("[data-ch]");
   btns.forEach(function(b){ b.onclick = function(){ v.currentTime = chaps[+b.dataset.ch][0]; v.play(); v.scrollIntoView({behavior: "smooth", block: "center"}); }; });

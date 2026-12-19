@@ -76,7 +76,11 @@ function checkPw(pw, stored) {
   const got = crypto.scryptSync(String(pw), salt, 32);
   return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
 }
-const isManager = (u) => u && (u.role === 'admin' || u.role === 'hr');
+// Only admins manage (all departments, approvals, attendance register, employees, calls, leads). HR people use the
+// dashboard like any other department: the HR department is theirs even if it is not ticked on their record.
+const isManager = (u) => Boolean(u && u.role === 'admin');
+const memberOf = (u, dept) => (u.departments || []).includes(dept) || (u.role === 'hr' && dept === 'hrop');
+const homeDept = (u) => (u.departments || []).find((k) => DEPT[k]) || (u.role === 'hr' ? 'hrop' : 'all');
 const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '', empId: u.empId || '', designation: u.designation || '', reportsTo: u.reportsTo || '', doj: u.doj || '', weekOff: Array.isArray(u.weekOff) ? u.weekOff : [], offDays: rules.offDays(u) };
 const userById = (id) => db.users.find((u) => u.id === id);
 // Tasks people wrote for themselves are now a daily POA (plan of action) with no ticking. Open ones from before move into
@@ -660,7 +664,7 @@ router.post('/api/login', h((req, res) => {
   if (!u || !checkPw(req.body.password, u.pw)) { tries.set(email, { n: t.n + 1, at: now() }); throw err(401, 'Wrong email or password'); }
   tries.delete(email);
   const dept = String(req.body.dept || '');
-  if (dept === 'all' ? !isManager(u) : !DEPT[dept] || (!isManager(u) && !(u.departments || []).includes(dept))) throw err(403, dept === 'all' ? 'Only HR and admin can open all departments' : 'You are not in this department. Choose your department, or ask HR to add you.');
+  if (dept === 'all' ? !isManager(u) : !DEPT[dept] || (!isManager(u) && !memberOf(u, dept))) throw err(403, dept === 'all' ? 'Only admin can open all departments' : 'You are not in this department. Choose your department, or ask HR to add you.');
   u.lastLoginAt = now();
   save();
   startSession(req, res, u, dept);
@@ -775,7 +779,7 @@ router.post('/api/code/verify', h((req, res) => {
   else { u = db.users.find((x) => x.email === email); if (!u) throw err(400, 'Account not found'); u.pw = hashPw(pw); }
   db.codes = db.codes.filter((x) => x !== c);
   u.lastLoginAt = now(); save();
-  const dept = isManager(u) && !(u.departments || []).length ? 'all' : (u.departments || [])[0] || 'all';
+  const dept = isManager(u) && !(u.departments || []).length ? 'all' : homeDept(u);
   startSession(req, res, u, dept);
   return { ok: true, dept };
 }));
@@ -803,7 +807,9 @@ router.use('/api', (req, res, next) => {
     const s = jwt.verify(req.cookies?.[COOKIE] || '', SECRET);
     const u = userById(s.uid);
     if (!u || u.active === false) throw new Error('signed out');
-    req.u = u; req.dept = s.dept; req.mgr = isManager(u);
+    req.u = u; req.mgr = isManager(u);
+    // a session from before HR stopped being a manager may still say "all departments"
+    req.dept = s.dept === 'all' && !req.mgr ? homeDept(u) : s.dept;
     next();
   } catch { res.status(401).json({ error: 'Please sign in' }); }
 });
