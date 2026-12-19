@@ -40,7 +40,7 @@ const MAX_NEW = Number(process.env.SHEETSYNC_MAX_NEW) || 150;
 const MAX_ALL = Number(process.env.SHEETSYNC_MAX_ALL) || 500; // All Leads rows per run (its own limit, so potentials never wait for them)
 const MAX_UPDATES = Number(process.env.SHEETSYNC_MAX_UPDATES) || 600;
 const LEAD_TAB = /^\s*all\s*leads?\s*$/i;
-const VISIT_TAB = /^\s*site\s*visits?\s*$/i;
+const VISIT_TAB = /^\s*site\s*visi?te?s?\s*$/i; // "Site Visits", "SITE VISITE", "Site visit"…
 const POT_TAB = /^\s*(sales\s*)?potential\s*leads?\s*$/i;
 // project code = its tab in the project-wise sheet
 const DEFAULT_TABS = `GGOVI = G-NAKSHATRA /GG0VI
