@@ -619,6 +619,12 @@ function start() {
     if (fixed && set.pausedReason === 'WhatsApp limited every number') { set.on = true; delete set.pausedReason; }
     if (fixed) { console.log('[re-approach] switched back on ' + fixed + ' number(s) that were paused for a one-person WhatsApp refusal'); save(); }
   }
+  // 19.12.2026: the first 6 months are done – widen to 12 months, so the enquiries and visits of the 6 months before
+  // join the list (people already in it keep their status and are not messaged again)
+  if (!st().widened12) {
+    settings().months = Math.max(12, settings().months || 6); st().widened12 = now(); save();
+    setTimeout(() => importLeads().then((r) => { console.log('[re-approach] now 12 months: ' + r.added + ' more people added'); return syncSheet(); }).catch((e) => console.error('[re-approach import]', e.message)), 30_000).unref();
+  }
   if (!st().retry1Done) { const n = queueRetries(); st().retry1Done = now(); save(); console.log('[re-approach] second try queued for ' + n + ' people'); }
   setInterval(() => sendTick().catch((e) => console.error('[re-approach]', e.message)), 60_000).unref();
   setInterval(() => syncSheet().catch((e) => { st().sync = { at: now(), ok: false, error: String(e.message).slice(0, 160) }; console.error('[re-approach sheet]', e.message); }), 10 * 60_000).unref();
