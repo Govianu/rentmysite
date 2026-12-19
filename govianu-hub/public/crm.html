@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,12 +8,13 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/crm/icon-32.png">
 <link rel="apple-touch-icon" href="/crm/icon-180.png">
 <meta name="theme-color" content="#0b5d63">
+<meta name="color-scheme" content="only light">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* Govianu CRM – quiet office look: white paper, near-black ink, one deep teal, fine rules, Caslon headings */
-:root{--bg:#ffffff;--wash:#f4f6f6;--ink:#15181b;--muted:#5d666d;--card:#ffffff;--line:#e2e6e8;--brand:#0b5d63;--brand-soft:#e4f0f0;--ok:#1d6b45;--ok-soft:#e5f2ea;--warn:#965a06;--warn-soft:#fbf0dc;--bad:#a8321f;--bad-soft:#fbe8e4;color-scheme:light}
+:root{--bg:#ffffff;--wash:#f4f6f6;--ink:#15181b;--muted:#5d666d;--card:#ffffff;--line:#e2e6e8;--brand:#0b5d63;--brand-soft:#e4f0f0;--ok:#1d6b45;--ok-soft:#e5f2ea;--warn:#965a06;--warn-soft:#fbf0dc;--bad:#a8321f;--bad-soft:#fbe8e4;color-scheme:only light}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1415;--wash:#141c1d;--ink:#e7edec;--muted:#9aaaa8;--card:#121a1b;--line:#253031;--brand:#62c3c8;--brand-soft:#15302f;--ok:#6fd19f;--ok-soft:#14301f;--warn:#efb45c;--warn-soft:#33260f;--bad:#f08a76;--bad-soft:#3a1913;color-scheme:dark}}
 :root[data-theme=dark]{--bg:#0e1415;--wash:#141c1d;--ink:#e7edec;--muted:#9aaaa8;--card:#121a1b;--line:#253031;--brand:#62c3c8;--brand-soft:#15302f;--ok:#6fd19f;--ok-soft:#14301f;--warn:#efb45c;--warn-soft:#33260f;--bad:#f08a76;--bad-soft:#3a1913;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -630,7 +631,7 @@ function govLink(m){
   var q = new URLSearchParams(location.search), p = q.get("gl"); if (!p) return;
   q.delete("gl"); try { history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); } catch (e) {}
   S.openGov = p.replace(/\D/g, "");
-  S.tab = m.manager ? "calls" : m.reachPots ? "mycalls" : "today"; S.mcPane = "missed";
+  S.tab = m.manager ? (m.me.role === "admin" ? "calls" : "hr") : m.reachPots ? "mycalls" : "today"; S.mcPane = "missed";
 }
 // two accounts on one device: switch without typing the password again (each stays signed in for its 12 hours)
 function accountsMenu(){
@@ -654,6 +655,8 @@ function tabsFor(){
   var t = [["today", "My day"], ["dept", "Department"], ["projects", "Projects"], ["mydrive", "My drive"], ["leave", "Leave & permission"], ["attendance", "My attendance"], ["help", "How the dashboard works"]];
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
   if (S.me.manager) t = [["hr", "Overview"], ["calls", "Sales calls"], ["reach", "Re-approach"], ["leads", "All leads"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
+  // Sales calls, Re-approach and All leads are for admins; HR sees the HR tabs only
+  if (S.me.manager && S.me.me.role !== "admin") t = t.filter(function(x){ return ["calls", "reach", "leads"].indexOf(x[0]) < 0; });
   if (!S.me.manager) t.splice(2, 0, ["leads", "All leads"]);
   if (!S.me.manager && S.me.reachPots) t.splice(1, 0, ["mycalls", S.me.calls.sales ? "My calls" : "Re-approach potentials"]);
   return t;
@@ -665,6 +668,7 @@ function hello(){ var h = new Date().toLocaleTimeString("en-GB", {timeZone: "Asi
 function render(){
   if (!S.me) return login();
   var m = S.me;
+  if (!tabsFor().some(function(t){ return t[0] === S.tab; }) && ["calls", "reach", "leads"].indexOf(S.tab) >= 0) S.tab = m.manager ? "hr" : "today";
   app.innerHTML = '<header class="top"><div class="wrap"><div class="logo"><span class="mark">G</span><span>Govianu <span>Employees</span></span></div><span class="pill">' + esc(m.deptName) + '</span>' +
     '<div class="who"><span>' + esc(m.me.name) + (m.me.role !== "employee" ? " · " + esc(m.me.role.toUpperCase()) : "") + '</span><span class="av" title="' + esc(m.me.name) + '">' + initials(m.me.name) + '</span><button class="btn ghost sm" id="pw">My profile</button><button class="btn ghost sm" id="acc" title="Switch or add an account">' + ((m.accounts || []).length > 1 ? "Switch account (" + m.accounts.length + ")" : "+ Account") + '</button><button class="btn ghost sm" id="lo">Sign out</button></div></div>' +
     '<div class="wrap"><nav class="tabs" role="tablist">' + tabsFor().map(function(t){ return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + "</button>"; }).join("") + '</nav></div></header>' + dayStrip(m) + '<main class="wrap" id="view"></main><dialog id="pf" class="pd" aria-label="My profile"></dialog>';
@@ -2373,7 +2377,7 @@ function helpPage(){
       step("", "My drive", "Share your work folder once and its files show up here, always up to date.") +
       step("", "Forgot your password?", "On the sign-in page tap <b>Forgot password</b> – a code comes to your own email.") +
       step("", "On your phone", "Open hub.govianu.com/crm in your browser and add it to your home screen.") +
-      (mgr ? step("", "For HR", "Overview shows who is in, late or missing a DPR. Approvals has leave and late/early requests. DPR & tasks and Attendance have the full records; Sales calls shows the team’s calls.") : "") +
+      (mgr ? step("", "For HR", "Overview shows who is in, late or missing a DPR. Approvals has leave and late/early requests. DPR & tasks and Attendance have the full records.") : "") +
     "</section></div>";
   var v = document.getElementById("hvid"), btns = V().querySelectorAll("[data-ch]");
   btns.forEach(function(b){ b.onclick = function(){ v.currentTime = chaps[+b.dataset.ch][0]; v.play(); v.scrollIntoView({behavior: "smooth", block: "center"}); }; });
