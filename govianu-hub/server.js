@@ -67,6 +67,9 @@ r.post('/api/site-event', h(async (req) => {
 const crm = require('./lib/crm');
 r.use('/crm', crm.router);
 
+// ───── forms on the plain-HTML company website (enquiry, brochure, joint venture): no login, emailed to the sales inbox ─────
+r.use('/site', require('./lib/site-forms').createSiteForms());
+
 // ───── public project pages (the Govianu assistant sends these links to customers) ─────
 const projects = require('./lib/govprojects');
 r.get('/projects', (req, res) => res.set('Cache-Control', 'no-store').type('html').send(projects.index()));
