@@ -27,6 +27,7 @@ const { statusOf } = require('./crm-status');
 const path = require('path');
 const zlib = require('zlib');
 const { dateOfCell, retry } = require('./crm-leadsdata');
+const PS = require('./crm-projectsheets');
 
 const ENQ = 'Enquiry';
 const ALL = 'All Leads'; // every lead of every Sales person (potential or not), from allFrom() on
@@ -435,10 +436,10 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     return { add, upd, olderMissing, skipped, gone, tooOld, from: fromDay(), allFrom: allFrom() };
   }
 
-  function backup(tabs, why) {
+  function backup(tabs, why, sheet = targetId()) {
     fs.mkdirSync(BK, { recursive: true });
     const name = `${new Date(now()).toISOString().replace(/[:.]/g, '-')}.json.gz`;
-    fs.writeFileSync(path.join(BK, name), zlib.gzipSync(JSON.stringify({ at: now(), sheet: targetId(), why, tabs })));
+    fs.writeFileSync(path.join(BK, name), zlib.gzipSync(JSON.stringify({ at: now(), sheet, why, tabs })));
     const all = fs.readdirSync(BK).filter((f) => f.endsWith('.json.gz')).sort();
     for (const f of all.slice(0, Math.max(0, all.length - 200))) fs.unlinkSync(path.join(BK, f));
     return name;
@@ -597,16 +598,167 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     }
   }
 
-  let running = null;
+  // ── each project's own sheet (lib/crm-projectsheets.js) ──
+  // The same leads and site visits that go to the project-wise sheet are copied into the project's own sheet: its leads
+  // tab and its "Site Visits" tab. Only new rows (a number already there from the start date on is never added twice),
+  // inserted under the header in the team's own look; nothing there is ever changed or deleted. Preview until an admin
+  // presses Start; a backup of the tab before every write; every row is checked after writing.
+  const projText = () => cfg().projSheets || '';
+  const projList = () => PS.parseList(projText(), (x) => teamLeads.projectsIn(x));
+  const hp = { clean, phones10, dayKey, projectsIn: (v) => teamLeads.projectsIn(v) };
+  const OTHER_TAB = /site\s*visit|meeting|network|activit|informal|template|response|\bdnd\b|\brea\b|copy of/i;
+  const isDay = (v) => /^\d{4}-\d\d-\d\d$/.test(dayKey(v));
+  async function mirror({ src, write, by }) {
+    const list = projList(), on = Boolean(write && cfg().projWrite);
+    const out = { at: now(), by, write: on, sheets: [], add: [], gone: 0, problems: [], left: 0 };
+    if (!list.length) { st.projPreview = out; return out; }
+    const G = await g();
+    const wanted = src.filter((s) => (s.kind === 'lead' || s.kind === 'visit') && s.codes?.length && fromOk(s));
+    let room = MAX_NEW;
+    const when = stamp(now()), log = [];
+    const ins = (st.projIns ||= {});
+    for (const p of list) {
+      const info = { code: p.code, leadTab: '', visitTab: '', cols: '', add: 0, have: 0, note: '' };
+      out.sheets.push(info);
+      const mine = wanted.filter((s) => s.codes.includes(p.code));
+      try {
+        const tabs = (await G.meta(p.id)).filter((x) => !x.hidden);
+        const leadM = tabs.find((t) => hp.projectsIn(t.title).includes(p.code) && !OTHER_TAB.test(t.title)) || tabs.find((t) => !OTHER_TAB.test(t.title));
+        const visitM = tabs.find((t) => VISIT_TAB.test(t.title));
+        const want = [leadM, visitM].filter(Boolean);
+        const vals = G.batchGet ? await G.batchGet(p.id, want.map((t) => q(t.title))) : await Promise.all(want.map((t) => G.get(p.id, q(t.title))));
+        const valsOf = (m) => vals[want.indexOf(m)] || [];
+        const L = leadM ? PS.learnLead(valsOf(leadM), hp) : { error: 'no leads tab' };
+        const V = visitM ? readTarget(visitM.title, 'visit', valsOf(visitM)) : { error: 'no "Site Visits" tab' };
+        info.leadTab = leadM ? leadM.title : ''; info.visitTab = visitM ? visitM.title : '';
+        if (!L.error) { const nm = ['date', 'owner', 'client', 'phone', 'source', 'project', 'status', 'feedback']; info.cols = nm.filter((k) => L.col[k] >= 0).map((k) => `${k} ${String.fromCharCode(65 + L.col[k])}`).join(', '); }
+        const notes = [];
+        if (L.error && mine.some((s) => s.kind === 'lead')) notes.push(`leads tab "${info.leadTab}": ${L.error} – no leads copied`);
+        if (V.error && mine.some((s) => s.kind === 'visit')) notes.push(`${V.error} – no visits copied`);
+        // what is there already: a lead = the number on a row dated from the start date on; a visit = the number within 3 days
+        const dms = (d) => (/^\d{4}-\d\d-\d\d$/.test(d) ? Date.parse(d) : NaN);
+        const there = (T, s) => {
+          for (let i = T.hi + 1; i < T.rows.length; i++) {
+            const r = T.rows[i];
+            if (!phones10(r[T.col.phone]).includes(s.phone)) continue;
+            const d = T.col.date >= 0 ? dayKey(r[T.col.date]) : '';
+            if (s.kind === 'lead' ? !isDay(r[T.col.date]) || d >= fromDay() : !isDay(r[T.col.date]) || !s.day || Math.abs(dms(d) - dms(s.day)) <= 3 * 86_400_000) return true;
+          }
+          return false;
+        };
+        const add = { lead: [], visit: [] }, now1 = new Set();
+        for (const s of mine.sort((a, b) => (dateOfCell(b.date) || 0) - (dateOfCell(a.date) || 0))) {
+          const T = s.kind === 'lead' ? L : V;
+          if (T.error) continue;
+          const k = `${p.code}|${s.kind}|${s.phone}|${s.kind === 'visit' ? s.day : ''}`;
+          if (now1.has(k)) continue; // two people with the same client: once
+          now1.add(k);
+          if (there(T, s)) { info.have++; continue; }
+          if (ins[k]) { out.gone++; continue; } // added earlier and removed by the team since: not again
+          if (room <= 0) { out.left++; continue; }
+          room--; add[s.kind].push(s);
+        }
+        info.add = add.lead.length + add.visit.length;
+        for (const s of [...add.lead, ...add.visit]) out.add.push({ code: p.code, tab: s.kind === 'lead' ? info.leadTab : info.visitTab, who: s.who, name: s.name, phone: s.phoneRaw || s.phone, project: s.project, kind: s.kind, date: s.date, status: s.status });
+        info.note = notes.join('; ');
+        if (notes.length) out.problems.push({ who: p.code, why: info.note });
+        if (!on || !info.add) continue;
+
+        // write: one request for the whole spreadsheet, rows under the header in the look of the team's first row
+        const file = backup(Object.fromEntries(want.map((m) => [`${p.code} › ${m.title}`, valsOf(m)])), `before copying ${info.add} rows into the ${p.code} sheet`, p.id);
+        const reqs = [], placed = [];
+        const cell = (v) => ({ userEnteredValue: { stringValue: String(v ?? '') } });
+        const listOf = (v) => (v?.dataValidation?.condition?.type === 'ONE_OF_LIST' ? (v.dataValidation.condition.values || []).map((x) => x.userEnteredValue) : null);
+        const key = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+        for (const [kind, T, M] of [['lead', L, leadM], ['visit', V, visitM]]) {
+          const rows = add[kind];
+          if (!rows.length) continue;
+          let model = [];
+          try { model = G.look ? ((await G.look(p.id, `${q(M.title)}!A${T.hi + 2}:${T.hi + 2}`))[0] || []) : []; } catch (e) { console.error('[project sheets] row look', e.message); }
+          const fit = (c, v) => {
+            const o = listOf(model[c]); if (!o || !v) return v;
+            const k = teamLeads.projectsIn(v);
+            return o.find((x) => x === v) || o.find((x) => key(x) === key(v)) || (c === T.col.project && k.length === 1 && o.find((x) => { const y = teamLeads.projectsIn(x); return y.length === 1 && y[0] === k[0]; })) || v;
+          };
+          const width = Math.max(model.length, ...Object.values(T.col).filter((c) => c >= 0).map((c) => c + 1));
+          reqs.push({ insertDimension: { range: { sheetId: M.sheetId, dimension: 'ROWS', startIndex: T.hi + 1, endIndex: T.hi + 1 + rows.length }, inheritFromBefore: false } });
+          rows.forEach((s, n) => {
+            const r = new Array(width).fill(null);
+            const set = (c, v) => { if (c >= 0 && v && r[c] == null) r[c] = fit(c, v); };
+            set(T.col.date, ddmmyyyy(dateOfCell(s.date) || now()));
+            set(T.col.client, s.name || 'NA'); set(T.col.phone, s.phoneRaw || s.phone);
+            set(T.col.source, s.source); set(T.col.project, s.project);
+            if (kind === 'lead') {
+              set(T.col.owner, s.owner);
+              // the status dropdown only gets a word it has; the person's own words go to the note column
+              const word = statusOf(s.status || s.feedback), o = listOf(model[T.col.status]);
+              if (T.col.status >= 0 && word) { const hit = o ? o.find((x) => key(x) === key(word)) : word; if (hit) set(T.col.status, hit); }
+              set(T.col.feedback, s.feedback || s.status);
+            } else { set(T.col.report, report(s)); set(T.col.status, s.status); set(T.col.by, s.by); }
+            const look = (v, c) => { const m = model[c] || {}; const o = v == null ? {} : cell(v); if (m.userEnteredFormat) o.userEnteredFormat = m.userEnteredFormat; if (m.dataValidation) o.dataValidation = m.dataValidation; return o; };
+            reqs.push({ updateCells: { start: { sheetId: M.sheetId, rowIndex: T.hi + 1 + n, columnIndex: 0 }, rows: [{ values: r.map(look) }], fields: model.length ? 'userEnteredValue,userEnteredFormat,dataValidation' : 'userEnteredValue' } });
+            placed.push({ kind, M, T, row: T.hi + 1 + n, s });
+          });
+        }
+        try { await G.batch(p.id, reqs); }
+        catch (e) {
+          const m = e.message + JSON.stringify(e.response?.data || '');
+          const why = /403|permission|PERMISSION_DENIED/i.test(m) ? `cannot edit the ${p.code} sheet – share it with ${serviceEmail() || 'the service account'} as an Editor` : `${p.code} sheet: ${String(e.message).slice(0, 160)}`;
+          info.note = why; out.problems.push({ who: p.code, why }); info.add = 0; continue;
+        }
+        // read back: every new row must carry the number meant for it
+        const back = G.batchGet ? await G.batchGet(p.id, want.map((t) => q(t.title))) : await Promise.all(want.map((t) => G.get(p.id, q(t.title))));
+        const bad = placed.filter((x) => !phones10(((back[want.indexOf(x.M)] || [])[x.row] || [])[x.T.col.phone]).includes(x.s.phone));
+        if (bad.length) {
+          const why = `After copying into the ${p.code} sheet these rows do not show the expected number: ${bad.slice(0, 8).map((x) => `${x.M.title} row ${x.row + 1}`).join(', ')}. The tabs as they were are in backup ${file}; Google's version history has them too.`;
+          cfg().projWrite = false; cfg().projStoppedWhy = why; cfg().projStoppedAt = now(); save();
+          out.problems.push({ who: p.code, why }); await alert('stopped copying to the project sheets – a check after writing failed', why);
+          break;
+        }
+        for (const x of placed) {
+          ins[`${p.code}|${x.kind}|${x.s.phone}|${x.kind === 'visit' ? x.s.day : ''}`] = when;
+          log.push([when, x.s.who, x.s.name, x.s.phoneRaw || x.s.phone, x.s.project, `${p.code} sheet › ${x.M.title}`, x.kind === 'visit' ? 'site visit copied to the project sheet' : 'lead copied to the project sheet', '', x.s.status || x.s.feedback || '', fromText(x.s)]);
+          st.history.push({ at: now(), who: x.s.who, name: x.s.name, phone: x.s.phone, project: x.s.project, action: 'copied', text: `to the ${p.code} sheet (${x.M.title})` });
+        }
+        info.written = true;
+      } catch (e) {
+        const m = e.message + JSON.stringify(e.response?.data || '');
+        info.note = /403|permission/i.test(m) ? `share this sheet with ${serviceEmail() || 'the service account'} as an Editor` : /404|not found/i.test(m) ? 'sheet not found – check the link' : String(e.message).slice(0, 160);
+        out.problems.push({ who: p.code, why: info.note });
+      }
+    }
+    if (log.length) {
+      try { const id = targetId(); if (id) await G.append(id, q(LOG_TAB) + '!A1', log); } catch (e) { console.error('[project sheets] log tab', e.message); }
+      out.written = log.length;
+    }
+    const keys = Object.keys(ins); for (const k of keys.slice(0, Math.max(0, keys.length - 50000))) delete ins[k];
+    out.add = out.add.slice(0, 300);
+    st.projPreview = out;
+    return out;
+  }
+  function setProjSheets(text, by) {
+    cfg().projSheets = String(text || '').trim().slice(0, 12000); save();
+    st.history.push({ at: now(), who: by, action: 'project sheets', text: `project sheet list changed (${projList().length} sheets)` }); keep();
+    return status();
+  }
+  function projOn(on, by) {
+    if (on && !projList().length) throw Object.assign(new Error('Add the project sheets first (CODE = link, one per line)'), { status: 400 });
+    Object.assign(cfg(), on ? { projWrite: true, projStoppedWhy: '', projStartedBy: by, projStartedAt: now() } : { projWrite: false, projStoppedWhy: `switched off by ${by}`, projStoppedAt: now() }); save();
+    st.history.push({ at: now(), who: by, action: on ? 'started' : 'stopped', text: on ? 'copying to the project sheets switched on' : 'copying to the project sheets switched off' }); keep();
+    return status();
+  }
+
+  let running = null, lastSrc = null;
   // only: 'all' = fill the All Leads tab and touch nothing else
   async function run({ write = Boolean(cfg().write), older = 0, by = 'auto', only = '', reread = true } = {}) {
     const justAll = only === 'all';
     if (running) return running;
-    running = (async () => {
+    const body = async () => {
       const id = targetId();
       if (!id) throw new Error('No project-wise leads sheet connected (All leads → Connect the leads sheet)');
       const G = await g();
       const { src, problems } = await readPeople(justAll);
+      lastSrc = src;
       const halt = justAll ? stopAll : stopWriting;
       const meta = await G.meta(id);
       const metaOf = (t) => meta.find((x) => same(x.title, t));
@@ -776,7 +928,17 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       st.runs.push(result); if (!justAll) st.lastRun = result; if (!bad.length && !justAll) st.lastError = null; keep();
       if (reread) leadsData.sync({ fresh: true }).catch(() => {}); // the CRM shows it straight away (in the worker: the hub does it)
       return result;
-    })().finally(() => { running = null; });
+    };
+    running = (async () => {
+      const r = await body();
+      // then each project's own sheet gets the same leads and visits (never stops the main sync)
+      if (!justAll && r && !r.error && !r.checkFailed && lastSrc) {
+        try { r.proj = await mirror({ src: lastSrc, write, by }); }
+        catch (e) { console.error('[project sheets]', e.message); st.projPreview = { ...(st.projPreview || {}), at: now(), error: String(e.message).slice(0, 200) }; }
+        keep();
+      }
+      return r;
+    })().finally(() => { running = null; lastSrc = null; });
     return running;
   }
 
@@ -881,6 +1043,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       all: allStatus(), write: Boolean(cfg().write), baselineAt: st.baselineAt || null, startedBy: cfg().startedBy || '', startedAt: cfg().startedAt || null, stoppedWhy: cfg().stoppedWhy || '', stoppedAt: cfg().stoppedAt || null,
       lastRun: st.lastRun || null, lastError: st.lastError || null, preview: st.preview || null, history: st.history.slice(-200).reverse(), backups: backups(),
       serviceEmail: serviceEmail(), people: people().map((p) => ({ id: p.id, name: p.name, owner: p.owner, linked: Boolean(p.sheetId), file: p.file, on: p.on })), limits: { MAX_NEW, MAX_UPDATES }, cols: SYNC_COLS, logTab: LOG_TAB, tabsText: tabsText(),
+      proj: { text: projText(), count: projList().length, on: Boolean(cfg().projWrite), startedBy: cfg().projStartedBy || '', startedAt: cfg().projStartedAt || null, stoppedWhy: cfg().projStoppedWhy || '', stoppedAt: cfg().projStoppedAt || null, last: st.projPreview || null },
     };
   }
 
@@ -910,7 +1073,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   const runs1 = via('run', run);
   // the same automatic run is not queued twice
   const runAny = (o = {}) => { if (!remote || api || (o.by && o.by !== 'auto')) return runs1(o); return (auto ||= runs1(o).finally(() => { auto = null; })); };
-  return { fillAll: via('fillAll', fillAll), allStatus, run: runAny, startWriting: via('startWriting', startWriting), stop, addOlder: via('addOlder', addOlder), setTabs, setPeople, runs, undo: via('undo', undo), status, start: () => start(runAny), busy: () => busy > 0 || Boolean(running), setApi: (a) => { api = a; }, _state: () => st };
+  return { fillAll: via('fillAll', fillAll), allStatus, run: runAny, startWriting: via('startWriting', startWriting), stop, addOlder: via('addOlder', addOlder), setTabs, setPeople, setProjSheets, projOn, runs, undo: via('undo', undo), status, start: () => start(runAny), busy: () => busy > 0 || Boolean(running), setApi: (a) => { api = a; }, _state: () => st };
 }
 
 module.exports = { create, readPersonalTab, phones10, SYNC_COLS, DEFAULT_TABS };

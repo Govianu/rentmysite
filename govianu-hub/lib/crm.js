@@ -1817,6 +1817,9 @@ router.post('/api/sheetsync/now', mgr, h(async (req) => { adminOnly(req); const 
 router.post('/api/sheetsync/start', mgr, h(async (req) => { adminOnly(req); const r = await inTime(sheetSync.startWriting(req.u.name)); return r === LATE ? { ...sheetSync.status(), ...still } : r; }));
 router.post('/api/sheetsync/tabs', mgr, h((req) => { adminOnly(req); return sheetSync.setTabs(req.body?.text, req.u.name); }));
 router.post('/api/sheetsync/people', mgr, h((req) => { adminOnly(req); return sheetSync.setPeople(req.body?.ids, req.u.name); }));
+router.post('/api/sheetsync/projects', mgr, h((req) => { adminOnly(req); return sheetSync.setProjSheets(req.body?.text, req.u.name); }));
+router.post('/api/sheetsync/projects/on', mgr, h((req) => { adminOnly(req); return sheetSync.projOn(true, req.u.name); }));
+router.post('/api/sheetsync/projects/off', mgr, h((req) => sheetSync.projOn(false, req.u.name)));
 router.get('/api/sheetsync/runs', mgr, h(() => sheetSync.runs()));
 router.post('/api/sheetsync/undo', mgr, h(async (req) => { adminOnly(req); const r = await inTime(sheetSync.undo(req.body?.when, req.u.name)); return r === LATE ? still : r; }));
 router.post('/api/sheetsync/stop', mgr, h((req) => sheetSync.stop(req.u.name)));

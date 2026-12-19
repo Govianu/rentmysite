@@ -1204,6 +1204,19 @@ function syncPanel(el){
         (p.gone.length ? "<h4>Removed from a personal sheet – kept in Enquiry (" + p.gone.length + ")</h4>" + tbl(["Sales person", "Number", "Project", "Note"], p.gone.map(function(x){ return [x.who, x.phone, x.project, x.why]; })) : "")
       : '<p class="meta">Press “Check now (preview)” to see what it would add and update.</p>') +
       "<h3>Project → its tab</h3><p class=\"meta\">One line each: CODE = tab name. A project not listed goes to Enquiry only.</p><textarea id=\"sstabs\" rows=\"8\" style=\"width:100%;font-family:monospace\"" + (admin ? "" : " readonly") + ">" + esc(s.tabsText) + "</textarea>" + (admin ? '<button class="btn ghost sm" id="sstabsave">Save the list</button>' : "") +
+      (function(){
+        var P = s.proj || {}, L = P.last;
+        return "<h3>Each project’s own sheet (Drive project folders)</h3>" +
+          '<p class="meta">The same new leads and site visits also go into the project’s own sheet: its leads tab and its <b>Site Visits</b> tab. Only rows that are not there yet, inserted under the header in the team’s own look – nothing there is changed or deleted, the tab is backed up first and every row is checked after writing. One line each: <b>CODE = link of the sheet</b>. Each sheet must be shared with the service account as an Editor.</p>' +
+          '<div class="card" style="border-left:4px solid ' + (P.on ? "var(--ok)" : "var(--warn)") + '"><p style="margin:0 0 .4rem"><b>' + (P.on ? "Copying to the project sheets is ON" : "Copying to the project sheets is OFF (preview only)") + "</b>" + (P.on && P.startedBy ? ' <span class="meta">· started by ' + esc(P.startedBy) + " " + when(P.startedAt) + "</span>" : "") + "</p>" +
+          (P.stoppedWhy && !P.on ? '<p class="meta" style="margin:.2rem 0">Stopped: ' + esc(P.stoppedWhy) + " (" + when(P.stoppedAt) + ")</p>" : "") +
+          (admin ? '<div class="row" style="gap:.5rem;flex-wrap:wrap">' + (P.on ? '<button class="btn ghost sm" id="ssprojoff">Stop copying</button>' : '<button class="btn sm" id="ssprojon">Start copying to the project sheets</button>') + "</div>" : "") + "</div>" +
+          (L ? '<p class="meta">' + (L.write ? "Last copy " : "Last check ") + when(L.at) + (L.error ? ' – <span style="color:var(--bad)">' + esc(L.error) + "</span>" : "") + " · " + (L.written ? L.written + " rows copied" : (L.add || []).length + " rows would be copied") + (L.left ? " · " + L.left + " more in the next runs" : "") + (L.gone ? " · " + L.gone + " removed by the team earlier, not added again" : "") + "</p>" +
+            tbl(["Project", "Leads tab", "Columns found", "Site Visits tab", "Already there", "To copy", "Note"], (L.sheets || []).map(function(x){ return [x.code, x.leadTab, x.cols, x.visitTab, x.have, x.add, x.note]; })) +
+            ((L.add || []).length ? "<h4>" + (L.write ? "Copied" : "Would copy") + " (" + L.add.length + ")</h4>" + tbl(["Project", "Tab", "Sales person", "Client", "Number", "Date", "Status"], L.add.map(function(x){ return [x.code, x.tab, x.who, x.name, x.phone, x.date, x.status]; })) : "")
+          : '<p class="meta">Press “Check now (preview)” above to see what would be copied.</p>') +
+          '<textarea id="ssproj" rows="8" style="width:100%;font-family:monospace" placeholder="GAG = https://docs.google.com/spreadsheets/d/…"' + (admin ? "" : " readonly") + ">" + esc(P.text || "") + "</textarea>" + (admin ? '<button class="btn ghost sm" id="ssprojsave">Save the project sheets</button>' : "");
+      })() +
       "<h3>History</h3>" + tbl(["When", "Who", "Client", "Number", "Project", "Change", "Was", "Now"], s.history.slice(0, 100).map(function(x){ return [when(x.at), x.who, x.name || "", x.phone || "", x.project || "", x.action, x.old || "", x.text || ""]; })) +
       "<h3>Backups (latest 20)</h3><p class=\"meta\">Saved on the server in data/sheet-backups before every write. Google Sheets’ own File → Version history has every version too.</p>" + tbl(["File", "Size"], s.backups.map(function(b){ return [b.file, Math.round(b.size / 1024) + " KB"]; }));
     var b = function(id, fn){ var x = document.getElementById(id); if (x) x.onclick = fn; };
@@ -1215,6 +1228,9 @@ function syncPanel(el){
       [].forEach.call(el2.querySelectorAll(".ssundo"), function(x){ x.onclick = function(){ if (!confirm("Remove the " + x.getAttribute("data-n") + " rows the sync added at " + x.getAttribute("data-when") + "? A backup is taken first.")) return; toast("Removing…"); api("/sheetsync/undo", {method: "POST", body: {when: x.getAttribute("data-when")}}).then(function(r){ toast(r.still ? "Still removing – look again in a few minutes" : "Removed " + r.removed + " rows"); syncPanel(el); }).catch(function(e){ fail(e); syncPanel(el); }); }; });
     }).catch(function(e){ var el2 = document.getElementById("ssruns"); if (el2) el2.innerHTML = "<h3>Undo a sync</h3><p class=\"meta\">" + esc(e.message) + "</p>"; });
     b("sstabsave", function(){ go("tabs", {text: document.getElementById("sstabs").value}, "Saved"); });
+    b("ssprojsave", function(){ go("projects", {text: document.getElementById("ssproj").value}, "Saved – press Check now (preview) to see what would be copied"); });
+    b("ssprojon", function(){ go("projects/on", null, "Copying to the project sheets started", "Start copying new leads and site visits into each project’s own sheet? Only rows not there yet are added, under the header; the tab is backed up first. It runs with every sync (every 15 minutes)."); });
+    b("ssprojoff", function(){ go("projects/off", null, "Copying to the project sheets stopped", "Stop copying to the project sheets?"); });
     b("ssprev", function(){ go("preview", null, "Preview ready"); });
     b("ssnow", function(){ go("now", null, "Synced"); });
     b("ssstop", function(){ go("stop", null, "Automatic updates stopped", "Stop writing to the project-wise sheet?"); });
