@@ -1389,6 +1389,14 @@ function syncPanel(el){
         (p.skipped.length ? "<h4>Skipped (" + p.skipped.length + ")</h4>" + tbl(["Sales person", "Number", "Project", "Tab", "Why"], p.skipped.map(function(x){ return [x.who, x.phone, x.project, x.target || "", x.why]; })) : "") +
         (p.gone.length ? "<h4>Removed from a personal sheet – kept in Enquiry (" + p.gone.length + ")</h4>" + tbl(["Sales person", "Number", "Project", "Note"], p.gone.map(function(x){ return [x.who, x.phone, x.project, x.why]; })) : "")
       : '<p class="meta">Press “Check now (preview)” to see what it would add and update.</p>') +
+      (function(){
+        var M = s.meet;
+        return "<h3>Sales meetings</h3><p class=\"meta\">Each ticked person’s <b>Sales meeting</b> tab → the project-wise sheet’s meetings tab" + (M && M.tab ? " (<b>" + esc(M.tab) + "</b>)" : "") + ". New meetings only (dated from the start day on), newest on top; a meeting already there (same number within 3 days) is not added again.</p>" +
+          (!M ? '<p class="meta">Not checked yet – press Check now or Sync now.</p>' :
+            '<p class="meta">' + (M.write ? "Last sync " : "Last check ") + when(M.at) + (M.error ? ' – <span style="color:var(--bad)">' + esc(M.error) + "</span>" : "") + " · " + (M.written ? M.written + " meetings added" : (M.add || []).length + " meetings " + (M.write ? "to add" : "would be added")) + (M.have ? " · " + M.have + " already there" : "") + (M.gone ? " · " + M.gone + " removed by the team earlier, not added again" : "") + "</p>" +
+            ((M.problems || []).length ? '<p style="color:var(--bad)">' + M.problems.map(function(x){ return esc(x.who + ": " + x.why); }).join("<br>") + "</p>" : "") +
+            ((M.add || []).length ? tbl(["From", "Date", "Client", "Number", "Project", "Taken by"], M.add.map(function(x){ return [x.who, x.date, x.name, x.phone, x.project, x.by]; })) : ""));
+      })() +
       "<h3>Project → its tab</h3><p class=\"meta\">One line each: CODE = tab name. A project not listed goes to Enquiry only.</p><textarea id=\"sstabs\" rows=\"8\" style=\"width:100%;font-family:monospace\"" + (admin ? "" : " readonly") + ">" + esc(s.tabsText) + "</textarea>" + (admin ? '<button class="btn ghost sm" id="sstabsave">Save the list</button>' : "") +
       (function(){
         var P = s.proj || {}, L = P.last;

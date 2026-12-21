@@ -5,6 +5,7 @@
 //    "G-NAKSHATRA /GG0VI", … – the list is editable on the Sheet sync page).
 //  - "Site Visits" tab → the Visit tab (Tumakuru projects → "TUMKUR Site Visits").
 //  - "sales potential leads" tab → the Potential Leads tab (BDM Name = the lead owner).
+//  - "Sales meeting" tab → the meetings tab ("Sales.Meetings2026"): new meetings only, newest on top.
 //  Other tabs of the personal sheets (professional network, REA, DND, …) are never read.
 //
 // Safety first – this sheet is the heart of the company:
@@ -43,6 +44,24 @@ const MAX_UPDATES = Number(process.env.SHEETSYNC_MAX_UPDATES) || 600;
 const LEAD_TAB = /^\s*all\s*leads?\s*$/i;
 const VISIT_TAB = /^\s*site\s*visi?te?s?\s*$/i; // "Site Visits", "SITE VISITE", "Site visit"…
 const POT_TAB = /^\s*(sales\s*)?potential\s*leads?\s*$/i;
+const MEET_TAB = /^\s*sales\s*meetings?\s*$/i; // a personal sheet's "Sales meeting" tab
+const MEETS_TAB = /sales\W*meetings?/i; // the project-wise sheet's meetings tab ("Sales.Meetings2026")
+// a "Sales meeting" tab: DATE, Meeting made by, CUSTOMER NAME, NUMBER, PROJECT, SUMMARY, STATUS, RESPONSE (any order)
+function readMeetings(rows) {
+  rows = rows || [];
+  const hi = rows.findIndex((r, i) => i < 10 && r.some((v) => /^\s*date\s*$/i.test(v)) && r.some((v) => /number|mobile|phone|contact/i.test(v)));
+  if (hi < 0) return { rows: [], error: 'no DATE / NUMBER header' };
+  const h = rows[hi].map((v) => clean(v).toLowerCase()), at = (re) => h.findIndex((v) => re.test(v));
+  const col = { date: at(/^date/), by: at(/made\s*by|taken\s*by|meeting\s*by|^by$/), name: at(/customer|client\s*name|^name$/), phone: at(/number|mobile|phone|contact/), project: at(/project/), summary: at(/summary/), status: at(/status/), response: at(/response/) };
+  const out = [];
+  for (let i = hi + 1; i < rows.length; i++) {
+    const r = rows[i], v = (k) => (col[k] >= 0 ? clean(r[col[k]]) : '');
+    const ph = phones10(v('phone'));
+    if (!ph.length || !dateOfCell(v('date'))) continue;
+    out.push({ date: v('date'), day: dayKey(v('date')), by: v('by'), name: v('name'), phone: ph[0], phoneRaw: v('phone'), project: v('project'), summary: v('summary'), status: String(col.status >= 0 ? r[col.status] || '' : '').trim(), response: v('response') });
+  }
+  return { rows: out };
+}
 // project code = its tab in the project-wise sheet
 const DEFAULT_TABS = `GGOVI = G-NAKSHATRA /GG0VI
 GCHIK = GCHIK
@@ -317,7 +336,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
 
   // read the two tabs of every personal sheet
   async function readPeople(onlyAll = false) {
-    const src = [], problems = [];
+    const src = [], problems = [], meets = [];
     const G = await g();
     const called = new Map(), book = new Map(); // person → their calls by number; person|number → the row in their own sheet
     if (onlyAll || allOn()) for (const c of calls()) { if (!called.has(c.uid)) called.set(c.uid, new Map()); called.get(c.uid).set(c.phone, c); }
@@ -330,7 +349,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const titles = (await G.meta(p.sheetId)).filter((x) => !x.hidden).map((x) => x.title);
         const leadT = titles.find((t) => LEAD_TAB.test(t)), visitT = titles.find((t) => VISIT_TAB.test(t)), potT = titles.find((t) => POT_TAB.test(t));
         if (!leadT) problems.push({ who: p.name, why: 'no "All leads" tab in their sheet' });
-        const want = [[leadT, '!A1:Z8000'], [visitT, '!A1:Z4000'], [potT, '!A1:Z4000']].filter((x) => x[0] && (!justAll || x[0] === leadT));
+        const meetT = titles.find((t) => MEET_TAB.test(t));
+        const want = [[leadT, '!A1:Z8000'], [visitT, '!A1:Z4000'], [potT, '!A1:Z4000'], [meetT, '!A1:Z3000']].filter((x) => x[0] && (!justAll || x[0] === leadT));
         if (!want.length) continue;
         const got = G.batchGet ? await G.batchGet(p.sheetId, want.map(([t, r]) => q(t) + r)) : await Promise.all(want.map(([t, r]) => G.get(p.sheetId, q(t) + r)));
         const vals = (t) => (t ? got[want.findIndex((x) => x[0] === t)] : null);
@@ -338,6 +358,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         const leads = leadT ? readPersonalTab(vals(leadT), 'lead', justAll ? allFrom() : '', called.get(p.id)).rows : [];
         const visits = visitT && !justAll ? readPersonalTab(vals(visitT), 'visit').rows : [];
         const pots = potT && !justAll ? readPersonalTab(vals(potT), 'lead').rows : [];
+        if (meetT && !justAll) for (const m of readMeetings(vals(meetT)).rows) if (m.day >= fromDay()) meets.push({ ...m, uid: p.id, who: p.name });
         // columns in another order than the template (DATE, LEAD OWNER, CUSTOMER NAME, NUMBER, SOURCE, PROJECT…) would put
         // every value in the wrong column of the project-wise sheet: such a tab is not synced at all. Only the rows the sync
         // would copy (dated from the start day) are looked at – older rows further down in another layout do not matter.
@@ -380,7 +401,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const project = l.project || (teamLeads.projectsIn(c.project).length ? c.project : '');
       src.push({ kind: 'all', call: true, uid: p.id, who: p.name, owner: l.owner || p.owner, phone: c.phone, phoneRaw: c.raw || c.phone, name: l.name || c.name, project, codes: teamLeads.projectsIn(project), source: c.source || sourceName(l.source) || 'Individual call', date: ddmmyyyy(c.at), status: '', feedback: c.text, key: `C|${c.phone}|`, tab: '' });
     }
-    return { src, problems };
+    return { src, problems, meets };
   }
 
   // what a run would change, against fresh copies of the target tabs
@@ -748,7 +769,71 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
     return status();
   }
 
-  let running = null, lastSrc = null;
+  let running = null, lastSrc = null, lastMeets = null;
+
+  // ── each person's "Sales meeting" tab → the project-wise sheet's meetings tab ("Sales.Meetings2026") ──
+  // Only new meetings (dated from the start day on) are added, newest on top under the header, in the look of the
+  // team's first row. A meeting already there (same number within 3 days) is never added twice, one the team deleted
+  // is not added again, and nothing there is ever changed or deleted. Backup before writing; rows checked after.
+  async function meetings({ rows, write, by }) {
+    const out = { at: now(), by, write, tab: '', add: [], have: 0, gone: 0, problems: [] };
+    const id = targetId();
+    if (!id || !rows) { st.meetPreview = out; return out; }
+    const G = await g();
+    const tabs = (await G.meta(id)).filter((x) => !x.hidden && MEETS_TAB.test(x.title));
+    const yr = String(new Date(now()).getFullYear());
+    const M = tabs.find((t) => t.title.includes(yr)) || tabs[0];
+    if (!M) { out.problems.push({ who: 'meetings', why: 'no "Sales meetings" tab in the project-wise sheet' }); st.meetPreview = out; return out; }
+    out.tab = M.title;
+    const vals = await G.get(id, q(M.title));
+    const hi = vals.findIndex((r, i) => i < 10 && r.some((v) => /^\s*date\s*$/i.test(v)));
+    if (hi < 0) { out.problems.push({ who: M.title, why: 'no DATE header in its first rows' }); st.meetPreview = out; return out; }
+    const h = vals[hi].map((v) => clean(v).toLowerCase()), at = (re) => h.findIndex((v) => re.test(v));
+    const col = { date: at(/^date/), name: at(/client\s*name|customer/), phone: at(/client\s*number|number|mobile|phone|contact/), by: at(/taken\s*by|made\s*by/), project: at(/^project/), location: at(/location|venue/), comment: at(/^comments?$/) };
+    if (col.phone < 0 || col.date < 0) { out.problems.push({ who: M.title, why: 'no date / number column' }); st.meetPreview = out; return out; }
+    const dms = (d) => Date.parse(d);
+    const there = (m) => vals.some((r, i) => i > hi && phones10(r[col.phone]).includes(m.phone) && (!dateOfCell(r[col.date]) || Math.abs(dms(dayKey(r[col.date])) - dms(m.day)) <= 3 * 86_400_000));
+    const ins = (st.meetIns ||= {}), seen = new Set(), add = [];
+    for (const m of rows.slice().sort((a, b) => (dateOfCell(b.date) || 0) - (dateOfCell(a.date) || 0))) {
+      const k = `${m.phone}|${m.day}`;
+      if (seen.has(k)) continue; // the same meeting in two people's sheets: once
+      seen.add(k);
+      if (there(m)) { out.have++; continue; }
+      if (ins[k]) { out.gone++; continue; }
+      if (add.length < MAX_NEW) add.push(m);
+    }
+    out.add = add.map((m) => ({ who: m.who, name: m.name, phone: m.phoneRaw || m.phone, project: m.project, date: m.date, by: m.by }));
+    if (!write || !add.length) { st.meetPreview = out; return out; }
+    const file = backup({ [M.title]: vals }, `before adding ${add.length} meetings to ${M.title}`);
+    let model = [];
+    try { model = G.look ? ((await G.look(id, `${q(M.title)}!A${hi + 2}:${hi + 2}`))[0] || []) : []; } catch (e) { console.error('[sheet sync] meetings look', e.message); }
+    const width = Math.max(model.length, ...Object.values(col).filter((c) => c >= 0).map((c) => c + 1));
+    const cell = (v) => ({ userEnteredValue: { stringValue: String(v ?? '') } });
+    const reqs = [{ insertDimension: { range: { sheetId: M.sheetId, dimension: 'ROWS', startIndex: hi + 1, endIndex: hi + 1 + add.length }, inheritFromBefore: false } }];
+    add.forEach((m, n) => {
+      const r = new Array(width).fill(null), set = (c, v) => { if (c >= 0 && v && r[c] == null) r[c] = v; };
+      set(col.date, ddmmyyyy(dateOfCell(m.date))); set(col.name, m.name || 'NA'); set(col.phone, m.phoneRaw || m.phone);
+      set(col.by, m.by || m.who); set(col.project, m.project); set(col.location, m.summary);
+      set(col.comment, [m.status, m.response && `Response: ${m.response}`].filter(Boolean).join('\n\n') || (col.location < 0 ? m.summary : ''));
+      const look = (v, c) => { const x = model[c] || {}; const o = v == null ? {} : cell(v); if (x.userEnteredFormat) o.userEnteredFormat = x.userEnteredFormat; if (x.dataValidation) o.dataValidation = x.dataValidation; return o; };
+      reqs.push({ updateCells: { start: { sheetId: M.sheetId, rowIndex: hi + 1 + n, columnIndex: 0 }, rows: [{ values: r.map(look) }], fields: model.length ? 'userEnteredValue,userEnteredFormat,dataValidation' : 'userEnteredValue' } });
+    });
+    try { await G.batch(id, reqs); }
+    catch (e) { out.problems.push({ who: M.title, why: /403|permission/i.test(e.message + JSON.stringify(e.response?.data || '')) ? `cannot edit the project-wise sheet – share it with ${serviceEmail() || 'the service account'} as an Editor` : String(e.message).slice(0, 160) }); st.meetPreview = out; return out; }
+    const back = await G.get(id, q(M.title));
+    const bad = add.filter((m, n) => !phones10((back[hi + 1 + n] || [])[col.phone]).includes(m.phone));
+    if (bad.length) { const why = `After adding meetings to ${M.title} some rows do not show the expected number. The tab as it was is in backup ${file}; Google's version history has it too.`; out.problems.push({ who: M.title, why }); await alert('a check after adding meetings failed', why); }
+    const when = stamp(now()), log = [];
+    for (const m of add) {
+      ins[`${m.phone}|${m.day}`] = when;
+      log.push([when, m.who, m.name, m.phoneRaw || m.phone, m.project, M.title, 'new sales meeting', '', m.response || m.summary || '', `${m.who} › Sales meeting`]);
+      st.history.push({ at: now(), who: m.who, name: m.name, phone: m.phone, project: m.project, action: 'meeting added', text: `added to ${M.title}` });
+    }
+    try { await G.append(id, q(LOG_TAB) + '!A1', log); } catch (e) { console.error('[sheet sync] log tab', e.message); }
+    out.written = add.length;
+    st.meetPreview = out;
+    return out;
+  }
   // only: 'all' = fill the All Leads tab and touch nothing else
   async function run({ write = Boolean(cfg().write), older = 0, by = 'auto', only = '', reread = true } = {}) {
     const justAll = only === 'all';
@@ -757,8 +842,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       const id = targetId();
       if (!id) throw new Error('No project-wise leads sheet connected (All leads → Connect the leads sheet)');
       const G = await g();
-      const { src, problems } = await readPeople(justAll);
-      lastSrc = src;
+      const { src, problems, meets } = await readPeople(justAll);
+      lastSrc = src; lastMeets = meets;
       const halt = justAll ? stopAll : stopWriting;
       const meta = await G.meta(id);
       const metaOf = (t) => meta.find((x) => same(x.title, t));
@@ -937,8 +1022,13 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
         catch (e) { console.error('[project sheets]', e.message); st.projPreview = { ...(st.projPreview || {}), at: now(), error: String(e.message).slice(0, 200) }; }
         keep();
       }
+      if (!justAll && r && !r.error && !r.checkFailed && lastMeets) {
+        try { r.meet = await meetings({ rows: lastMeets, write, by }); }
+        catch (e) { console.error('[sheet sync] meetings', e.message); st.meetPreview = { at: now(), error: String(e.message).slice(0, 200) }; }
+        keep();
+      }
       return r;
-    })().finally(() => { running = null; lastSrc = null; });
+    })().finally(() => { running = null; lastSrc = null; lastMeets = null; });
     return running;
   }
 
@@ -1043,6 +1133,7 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
       all: allStatus(), write: Boolean(cfg().write), baselineAt: st.baselineAt || null, startedBy: cfg().startedBy || '', startedAt: cfg().startedAt || null, stoppedWhy: cfg().stoppedWhy || '', stoppedAt: cfg().stoppedAt || null,
       lastRun: st.lastRun || null, lastError: st.lastError || null, preview: st.preview || null, history: st.history.slice(-200).reverse(), backups: backups(),
       serviceEmail: serviceEmail(), people: people().map((p) => ({ id: p.id, name: p.name, owner: p.owner, linked: Boolean(p.sheetId), file: p.file, on: p.on })), limits: { MAX_NEW, MAX_UPDATES }, cols: SYNC_COLS, logTab: LOG_TAB, tabsText: tabsText(),
+      meet: st.meetPreview || null,
       proj: { text: projText(), count: projList().length, on: Boolean(cfg().projWrite), startedBy: cfg().projStartedBy || '', startedAt: cfg().projStartedAt || null, stoppedWhy: cfg().projStoppedWhy || '', stoppedAt: cfg().projStoppedAt || null, last: st.projPreview || null },
     };
   }
