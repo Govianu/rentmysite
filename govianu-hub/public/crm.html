@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/crm/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/crm/icon-32.png">
 <link rel="apple-touch-icon" href="/crm/icon-180.png">
+<link rel="manifest" href="/crm/manifest.webmanifest">
 <meta name="theme-color" content="#0b5d63">
 <meta name="color-scheme" content="only light">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -519,6 +520,7 @@ aside.side nav.tabs button.sub{padding:.45rem .8rem .45rem 1.9rem;font-size:.9re
 aside.side nav.tabs button.sub[aria-selected=true]{color:#fff}
 aside.side nav.tabs button .nb{display:inline-block;margin-left:.4rem;padding:0 .4rem;border-radius:99px;background:#fdf0dc;color:#8a5200;font-size:.72rem;font-weight:700}
 .mainc{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.mainc .wrap{max-width:1480px;margin:0;padding-left:clamp(14px,2.4vw,36px);padding-right:clamp(14px,2.4vw,36px)}
 .mainc header.top{background:#fff;box-shadow:0 1px 0 var(--line);border-bottom:0;color:var(--ink)}
 .mainc header.top .wrap{justify-content:flex-end;min-height:56px}
 .mainc header.top .who{color:var(--muted)}
@@ -539,6 +541,11 @@ aside.side nav.tabs button .nb{display:inline-block;margin-left:.4rem;padding:0 
 .wtr{display:flex;align-items:center;gap:.8rem;padding:.55rem .8rem;border:1px solid var(--line);border-radius:10px;background:#fff;flex-wrap:wrap}
 .wtr.now{border-color:#99d5cf;background:#f0fbf9}.wtr.on{border-color:var(--brand);background:#e4f0f0}.wtr.done{opacity:.75}
 .wtr .t{flex:0 0 7.2rem;font-weight:700;color:var(--brand);font-size:.9rem}
+.wtr label{display:flex;align-items:center;gap:.7rem;margin:0;font-weight:500;font-size:.95rem;cursor:pointer;flex:1 1 auto}
+.wtr input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:var(--brand)}
+.wtr.done label{text-decoration:line-through;color:var(--muted)}
+.wtbar{height:8px;border-radius:99px;background:var(--wash);overflow:hidden;margin:.2rem 0 .8rem}.wtbar i{display:block;height:100%;background:var(--brand)}
+.ogalert{border:1px solid #f3c7bd;background:#fdf1ee;border-radius:12px;padding:.8rem 1rem;margin:0 0 1rem}.ogalert b{color:var(--bad)}
 .wtr .n{flex:1 1 200px;font-weight:600}
 .wtr .s{font-size:.84rem;color:var(--muted)}
 .ogsum{display:flex;gap:.6rem;flex-wrap:wrap;margin:0 0 1rem}
@@ -673,7 +680,7 @@ function login(mode){
     };
   });
 }
-function start(){ gmailReturn(); api("/me").then(function(m){ S.adding = null; S.me = m; S.tab = m.manager ? "hr" : "today"; govLink(m); render(); }).catch(function(){ S.adding = null; S.me = null; login(); }); }
+function start(){ gmailReturn(); api("/me").then(function(m){ S.adding = null; S.me = m; S.tab = m.manager ? "hr" : "today"; if (location.hash === "#activity") S.tab = m.manager ? "ongoing" : m.me.role === "hr" ? "activity" : S.tab; govLink(m); render(); }).catch(function(){ S.adding = null; S.me = null; login(); }); }
 function govLink(m){
   var q = new URLSearchParams(location.search), p = q.get("gl"); if (!p) return;
   q.delete("gl"); try { history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); } catch (e) {}
@@ -706,6 +713,7 @@ function tabsFor(){
   if (S.me.manager && S.me.me.role !== "admin") t = t.filter(function(x){ return ["calls", "reach", "leads"].indexOf(x[0]) < 0; });
   if (!S.me.manager) t.splice(2, 0, ["leads", "All leads"]);
   if (!S.me.manager && S.me.reachPots) t.splice(1, 0, ["mycalls", S.me.calls.sales ? "My calls" : "Re-approach potentials"]);
+  if (!S.me.manager && S.me.me.role === "hr") t.splice(1, 0, ["activity", "Team activity"]);
   // My drive lives under Projects in the menu
   var di = -1, pi = -1; t.forEach(function(x, i){ if (x[0] === "mydrive") di = i; });
   if (di >= 0) { var md = t.splice(di, 1)[0]; t.forEach(function(x, i){ if (x[0] === "projects") pi = i; }); t.splice(pi >= 0 ? pi + 1 : t.length, 0, md); }
@@ -735,7 +743,7 @@ function render(){
   document.getElementById("pw").onclick = profile;
   document.getElementById("acc").onclick = accountsMenu;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, ongoing: ongoingTab, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, ongoing: ongoingTab, activity: ongoingTab, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
 }
 // the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
 function needsDayIn(m){ var a = m.attendance; return m.me.role !== "admin" && m.workingDay && !m.onLeave && !(a && a.in); }
@@ -746,9 +754,17 @@ function dayStrip(m){
   if (!needsDayIn(m) || S.tab === "today") return "";
   return '<div class="wrap"><div class="daystrip"><span><b>You haven’t logged in for the day yet.</b> Press the button when you start work.</span><button class="btn sm" id="dsin">Log in for the day</button></div></div>';
 }
+function wtWhere(cb){
+  if (!navigator.geolocation) return cb(null);
+  toast("Checking you are at the office…");
+  navigator.geolocation.getCurrentPosition(function(p){ cb({lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy}); }, function(){ cb(null); }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
+}
 function dayIn(after){
   var w = waPre();
-  api("/attendance/in", {method: "POST"}).then(function(a){
+  wtWhere(function(loc){ dayInGo(w, loc, after); });
+}
+function dayInGo(w, loc, after){
+  api("/attendance/in", {method: "POST", body: loc || {}}).then(function(a){
     S.me.attendance = a; waGo(w, waText("in", S.me, a), "att");
     toast(a.late && !a.lateOk ? "You’re logged in. You are late today – HR has been told." : "You’re logged in for the day.");
     (after || today)();
@@ -1748,87 +1764,93 @@ function today(){
   refreshMe(todayDraw);
 }
 
-/* ───────── Timed tasks: my timetable, the "time is over – why?" and "what are you doing now?" pop-ups, Ongoing tasks ───────── */
+/* ───────── Daily tasks (10 per department, ticked), the 2-hourly "what are you doing now?", notifications, Team activity ───────── */
 function wtCard(st){
   var box = document.getElementById("wtbox"); if (!box) return;
-  if (!st) { api("/worktime/me").then(function(r){ S.wt = r; wtCard(r); }).catch(function(){ box.innerHTML = '<h2>My tasks now</h2><p class="meta">Could not load your timetable.</p>'; }); return; }
-  var alerts = "Notification" in window && Notification.permission === "default" ? '<button class="btn ghost sm" id="wtalert" type="button">Turn on pop-up alerts on this device</button>' : "";
-  var head = '<h2>My tasks now</h2>' + (st.active ? '<div class="banner" style="margin:0 0 .7rem"><span>Now on <b>' + esc(st.active.title) + "</b>" + (st.active.time ? " (" + esc(st.active.time) + ")" : "") + " since " + time(st.active.at) + "</span></div>" : "");
-  var rows = st.slots.length ? '<div class="wtl">' + st.slots.map(function(s){
-    var cls = s.active ? "on" : s.now ? "now" : s.started ? "done" : "";
-    var tag = s.active ? "In progress" : s.started ? "Done" : s.now ? "Now" : "";
-    return '<div class="wtr ' + cls + '"><span class="t">' + esc(s.time) + '</span><span class="n">' + esc(s.title) + '</span>' + (tag ? '<span class="s">' + tag + "</span>" : "") + (s.active ? "" : '<button class="btn sm' + (s.now ? "" : " ghost") + '" type="button" data-wtstart="' + s.i + '">Start</button>') + "</div>";
-  }).join("") + "</div>" : '<p class="meta" style="margin-top:-.3rem">Your timetable for the day isn’t set yet – the admin adds it. Meanwhile, tell us what you are working on.</p>';
-  box.innerHTML = head + (st.overrun && !st.overrun.answered ? '<div class="banner red"><span>Time for <b>' + esc(st.overrun.title) + "</b> (" + esc(st.overrun.time) + ") is over. Start the next task or tell us why.</span></div>" : "") + rows +
-    '<div class="row" style="margin-top:.8rem"><div style="flex:2 1 240px"><label for="wtfree">Working on something else?</label><input id="wtfree" maxlength="160" placeholder="e.g. Client call about Parkview"></div><div style="flex:0;align-self:flex-end"><button class="btn ghost" id="wtgo" type="button">Start this</button></div></div>' +
-    '<p class="meta" style="margin-top:.6rem">Every ' + (st.checkEvery / 60) + " hours we ask what you are doing – your answer goes to the admin. " + alerts + "</p>";
-  box.querySelectorAll("[data-wtstart]").forEach(function(b){ b.onclick = function(){ b.disabled = true; wtStart({slot: +b.dataset.wtstart}); }; });
-  document.getElementById("wtgo").onclick = function(){ var v = document.getElementById("wtfree").value.trim(); if (!v) { toast("Write what you are starting"); return; } wtStart({title: v}); };
-  var al = document.getElementById("wtalert"); if (al) al.onclick = function(){ Notification.requestPermission().then(function(){ wtCard(S.wt); }); };
+  if (!st) { api("/worktime/me").then(function(r){ S.wt = r; wtCard(r); }).catch(function(){ box.innerHTML = '<h2>My tasks today</h2><p class="meta">Could not load your tasks.</p>'; }); return; }
+  var pct = st.total ? Math.round(st.done * 100 / st.total) : 0;
+  var push = wtPushState();
+  box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + st.done + " of " + st.total + " done</span></h2>" +
+    '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="wtl">' + st.tasks.map(function(t){ return '<div class="wtr' + (t.done ? " done" : "") + '"><label><input type="checkbox" data-wtick="' + t.i + '"' + (t.done ? " checked" : "") + "> " + esc(t.title) + "</label>" + (t.done ? '<span class="s">' + time(t.at) + "</span>" : "") + "</div>"; }).join("") + "</div>" +
+    '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
+    (push === "off" ? '<div class="banner red" style="margin:.7rem 0 0"><span><b>Turn on alerts on this device</b> – the 2-hourly check comes as a notification even when the dashboard is closed.</span><button class="btn sm" id="wtalert" type="button">Turn on alerts</button></div>' : push === "blocked" ? '<p class="meta" style="margin-top:.7rem">Alerts are blocked for this site in your browser settings – allow notifications for the dashboard so the 2-hourly check reaches you.</p>' : push === "iphone" ? '<p class="meta" style="margin-top:.7rem">On iPhone: tap Share → <b>Add to Home Screen</b>, open the dashboard from there and turn on alerts – then the 2-hourly check reaches you.</p>' : "");
+  box.querySelectorAll("[data-wtick]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/worktime/tick", {method: "POST", body: {task: +c.dataset.wtick, done: c.checked}}).then(function(r){ S.wt = r; wtCard(r); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
+  document.getElementById("wtupd").onclick = function(){ wtAsk(S.wt || st, true); };
+  var al = document.getElementById("wtalert"); if (al) al.onclick = function(){ wtPush(true, function(){ wtCard(S.wt); }); };
 }
-function wtStart(body, after){ api("/worktime/start", {method: "POST", body: body}).then(function(r){ S.wt = r; toast("Started: " + (r.active ? r.active.title : "")); wtCard(r); if (after) after(r); }).catch(fail); }
+// notifications: "off" = can be turned on, "on", "blocked", "iphone" = needs Add to Home Screen, "none" = not possible
+function wtPushState(){
+  var ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = window.navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return ios && !standalone ? "iphone" : "none";
+  return Notification.permission === "granted" ? "on" : Notification.permission === "denied" ? "blocked" : "off";
+}
+function wtKey(b64){ var p = (b64 + "===".slice((b64.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"), r = atob(p), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+function wtPush(ask, then){
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) { if (ask) toast(/iPhone|iPad/.test(navigator.userAgent) ? "On iPhone, add the dashboard to the Home Screen first (Share → Add to Home Screen)" : "This browser can’t show alerts – use Chrome or Edge"); return; }
+  var base = API.replace(/\/api$/, "");
+  var go = function(){
+    navigator.serviceWorker.register(base + "/sw.js", {scope: base + "/"}).then(function(reg){
+      return api("/push/key").then(function(k){
+        return reg.pushManager.getSubscription().then(function(sub){ return sub || reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: wtKey(k.key)}); });
+      });
+    }).then(function(sub){ return api("/push/subscribe", {method: "POST", body: sub.toJSON()}); }).then(function(){ if (ask) { toast("Alerts are on for this device"); api("/push/test", {method: "POST"}).catch(function(){}); } if (then) then(); })
+      .catch(function(e){ if (ask) fail(e); });
+  };
+  if (Notification.permission === "granted") go();
+  else if (ask) Notification.requestPermission().then(function(p){ if (p === "granted") go(); else { toast("Alerts were not allowed"); if (then) then(); } });
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function(e){ if (e.data && e.data.wt) { if (/#activity/.test(e.data.url || "") && S.me && (S.me.manager || S.me.me.role === "hr")) { S.tab = S.me.manager ? "ongoing" : "activity"; render(); } else wtCheck(); } });
 function wtNotify(text){
-  try { if ("Notification" in window && Notification.permission === "granted" && (document.hidden || !document.hasFocus())) { var n = new Notification("Govianu", {body: text, icon: "/crm/icon-180.png", tag: "govianu-wt", requireInteraction: true}); n.onclick = function(){ window.focus(); n.close(); }; } } catch (e) {}
+  try { if ("Notification" in window && Notification.permission === "granted" && (document.hidden || !document.hasFocus())) { var n = new Notification("Govianu", {body: text, icon: API.replace(/\/api$/, "") + "/icon-180.png", tag: "wt-now", requireInteraction: true}); n.onclick = function(){ window.focus(); n.close(); }; } } catch (e) {}
 }
 function wtWatch(){
   if (!S.me || S.me.me.role === "admin") return;
-  if (!S.wtT) S.wtT = setInterval(wtCheck, 60000);
+  if (!S.wtT) { S.wtT = setInterval(wtCheck, 60000); wtPush(false); }
   setTimeout(wtCheck, 1500);
 }
 function wtCheck(){
   if (!S.me || S.me.me.role === "admin") return;
   var d = document.getElementById("wtdlg"); if (d && d.open) return;
-  api("/worktime/me").then(function(st){
-    S.wt = st;
-    if (st.overrun && !st.overrun.answered) wtAsk("reason", st);
-    else if (st.checkDue) wtAsk("now", st);
-  }).catch(function(){});
+  api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue) wtAsk(st); }).catch(function(){});
 }
-function wtAsk(kind, st){
+function wtAsk(st, own){
   var d = document.getElementById("wtdlg");
-  if (!d) { d = document.createElement("dialog"); d.id = "wtdlg"; d.className = "wtd"; d.addEventListener("cancel", function(e){ e.preventDefault(); }); document.body.appendChild(d); }
-  var o = st.overrun;
-  if (kind === "reason") {
-    d.setAttribute("aria-label", "Task time is over");
-    d.innerHTML = "<h2>Your task time is over</h2><p>Time for <b>" + esc(o.title) + "</b> (" + esc(o.time) + ") has passed" + (o.onTitle && o.onTitle !== o.title ? " – you are still on <b>" + esc(o.onTitle) + "</b>" : "") + ".</p>" +
-      (o.next >= 0 ? '<div class="acts" style="margin-top:.4rem"><button class="btn" id="wtnext" type="button">Start next: ' + esc(o.nextTitle) + "</button></div><p class=\"meta\" style=\"margin:.8rem 0 0\">Or, if you are still on it, tell us why:</p>" : "<p class=\"meta\">Tell us why:</p>") +
-      '<label for="wtr">Reason</label><textarea id="wtr" rows="3" maxlength="500" placeholder="e.g. The client call ran over, finishing in 20 minutes"></textarea><div class="acts"><button class="btn" id="wtsend" type="button">Send reason</button></div>';
-    wtNotify("Time for " + o.title + " is over – start the next task or tell us why.");
-  } else {
-    d.setAttribute("aria-label", "What are you doing now?");
-    d.innerHTML = "<h2>What are you doing right now?</h2><p class=\"meta\">A quick update every " + (st.checkEvery / 60) + " hours – it goes to the admin.</p>" +
-      (st.active ? '<div class="acts" style="margin-top:.2rem"><button class="btn ghost" id="wtsame" type="button">Still on: ' + esc(st.active.title) + "</button></div>" : "") +
-      '<label for="wtr">Right now I am</label><textarea id="wtr" rows="3" maxlength="500" placeholder="e.g. Calling the Kengeri leads"></textarea><div class="acts"><button class="btn" id="wtsend" type="button">Send</button></div>';
-    wtNotify("What are you doing right now? Tap to answer.");
-  }
-  var done = function(r){ S.wt = r; d.close(); toast("Thanks – noted"); wtCard(r); };
-  var nx = document.getElementById("wtnext"); if (nx) nx.onclick = function(){ nx.disabled = true; wtStart({slot: o.next}, function(r){ d.close(); }); };
-  var sm = document.getElementById("wtsame"); if (sm) sm.onclick = function(){ sm.disabled = true; api("/worktime/now", {method: "POST", body: {text: "Still on " + st.active.title}}).then(done).catch(function(e){ sm.disabled = false; fail(e); }); };
+  if (!d) { d = document.createElement("dialog"); d.id = "wtdlg"; d.className = "wtd"; document.body.appendChild(d); }
+  d.oncancel = function(e){ if (!own) e.preventDefault(); };
+  var open = st.tasks.filter(function(t){ return !t.done; }).slice(0, 4);
+  d.setAttribute("aria-label", "What are you doing right now?");
+  d.innerHTML = "<h2>What are you doing right now?</h2><p class=\"meta\">" + (own ? "Tell HR what you are on." : "Your " + (st.checkEvery / 60) + "-hour update – it goes to HR.") + "</p>" +
+    (open.length ? '<p class="meta" style="margin:.6rem 0 .3rem">Tap one of your tasks, or write it below:</p><div class="acts" style="margin-top:0">' + open.map(function(t){ return '<button class="btn ghost sm" type="button" data-wtq="' + esc(t.title) + '">' + esc(t.title) + "</button>"; }).join("") + "</div>" : "") +
+    '<label for="wtr">Right now I am</label><textarea id="wtr" rows="3" maxlength="500" placeholder="e.g. Calling the Kengeri leads"></textarea><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div>";
+  if (!own) wtNotify("What are you doing right now? Tap to answer.");
+  d.querySelectorAll("[data-wtq]").forEach(function(b){ b.onclick = function(){ document.getElementById("wtr").value = b.dataset.wtq; document.getElementById("wtr").focus(); }; });
+  var x = document.getElementById("wtx"); if (x) x.onclick = function(){ d.close(); };
   document.getElementById("wtsend").onclick = function(){
-    var b = this, v = document.getElementById("wtr").value.trim(); if (!v) { toast(kind === "reason" ? "Please write the reason" : "Write what you are doing"); return; }
-    b.disabled = true; api(kind === "reason" ? "/worktime/reason" : "/worktime/now", {method: "POST", body: {text: v}}).then(done).catch(function(e){ b.disabled = false; fail(e); });
+    var b = this, v = document.getElementById("wtr").value.trim(); if (!v) { toast("Write what you are doing"); return; }
+    b.disabled = true; api("/worktime/now", {method: "POST", body: {text: v}}).then(function(r){ S.wt = r; d.close(); toast("Thanks – sent to HR"); wtCard(r); }).catch(function(e){ b.disabled = false; fail(e); });
   };
   if (!d.open) d.showModal();
 }
 function ongoingTab(){
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Ongoing tasks</h1><p class="meta">Who is on what right now, in every department. Updates every minute.</p></div></div><div id="oglive"><p class="meta">Loading…</p></div><div id="ogset"></div>';
+  var isAdmin = S.me.me.role === "admin";
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">' + (isAdmin ? "Ongoing tasks" : "Team activity") + '</h1><p class="meta">Who is in, what everyone is doing (their 2-hourly updates) and how many of their 10 tasks are done. Updates every minute.</p></div></div><div id="oglive"><p class="meta">Loading…</p></div><div id="ogset"></div>';
   var first = true;
   var draw = function(){
-    if (S.tab !== "ongoing" || !document.getElementById("oglive")) { clearInterval(S.ogT); return; }
+    if (["ongoing", "activity"].indexOf(S.tab) < 0 || !document.getElementById("oglive")) { clearInterval(S.ogT); return; }
     api("/worktime/ongoing").then(function(d){
       var live = document.getElementById("oglive"); if (!live) return;
       var rows = d.rows, n = function(f){ return rows.filter(f).length; };
-      var sum = '<div class="ogsum"><div><span class="meta">Working</span><b>' + n(function(r){ return r.status === "Working"; }) + '</b></div><div><span class="meta">Past task time</span><b>' + n(function(r){ return r.overrun; }) + '</b></div><div><span class="meta">Out of office</span><b>' + n(function(r){ return /^Out/.test(r.status); }) + '</b></div><div><span class="meta">Not in / on leave</span><b>' + n(function(r){ return /Not logged in|On leave/.test(r.status); }) + "</b></div></div>";
+      var who = function(l){ return l.map(function(r){ return "<b>" + esc(r.name) + "</b>" + (r.phone ? ' <a href="tel:' + esc(r.phone) + '">call</a>' : ""); }).join(", "); };
+      var alerts = (d.notIn.length ? '<div class="ogalert"><b>Not logged in (' + d.notIn.length + "):</b> " + who(d.notIn) + " – please check on them.</div>" : "") + (d.notAnswering.length ? '<div class="ogalert"><b>Not answering their 2-hour check (' + d.notAnswering.length + "):</b> " + who(d.notAnswering) + " – please check on them.</div>" : "");
+      var sum = '<div class="ogsum"><div><span class="meta">Working</span><b>' + n(function(r){ return r.flag === "ok"; }) + '</b></div><div><span class="meta">Not answering</span><b>' + d.notAnswering.length + '</b></div><div><span class="meta">Not logged in</span><b>' + d.notIn.length + '</b></div><div><span class="meta">Out of office</span><b>' + n(function(r){ return /^Out/.test(r.status); }) + '</b></div><div><span class="meta">On leave</span><b>' + n(function(r){ return r.status === "On leave"; }) + "</b></div></div>";
       var cur = null, body = rows.map(function(r){
         var h = "";
         if (r.deptName !== cur) { cur = r.deptName; h = '<tr class="dh"><td colspan="5">' + esc(cur) + "</td></tr>"; }
-        var ans = [];
-        if (r.reason) ans.push("<div><b>Reason</b> (" + time(r.reason.at) + "): " + esc(r.reason.text) + "</div>");
-        if (r.lastNow) ans.push("<div><b>Said</b> (" + time(r.lastNow.at) + "): " + esc(r.lastNow.text) + "</div>");
-        return h + "<tr><td><b>" + esc(r.name) + "</b></td><td>" + (r.task ? esc(r.task) + (r.time ? ' <span class="meta">(' + esc(r.time) + ")</span>" : "") + '<div class="meta">since ' + time(r.since) + "</div>" : '<span class="meta">—</span>') + "</td><td>" + (r.plan ? esc(r.plan) : '<span class="meta">' + (r.hasSlots ? "—" : "No timetable") + "</span>") + '</td><td class="st ' + r.flag + '">' + esc(r.status) + (r.overrun ? '<div class="meta">' + esc(r.overrun.title) + " ended " + esc(r.overrun.time.split("–")[1] || "") + "</div>" : "") + "</td><td>" + (ans.join("") || '<span class="meta">—</span>') + "</td></tr>";
+        return h + "<tr><td><b>" + esc(r.name) + "</b>" + (r.inAt ? '<div class="meta">in ' + time(r.inAt) + "</div>" : "") + '</td><td class="st ' + r.flag + '">' + esc(r.status) + "</td><td>" + (r.lastNow ? esc(r.lastNow.text) + '<div class="meta">' + time(r.lastNow.at) + "</div>" : '<span class="meta">—</span>') + "</td><td><b>" + r.done + "</b>/" + r.total + (r.doneList.length ? '<div class="meta">' + esc(r.doneList.slice(-2).join("; ")) + "</div>" : "") + "</td><td>" + (r.dueAt ? time(r.dueAt) : '<span class="meta">—</span>') + "</td></tr>";
       }).join("");
-      var feed = d.feed.length ? d.feed.map(function(f){ return "<div><span class=\"meta\">" + time(f.at) + "</span> <b>" + esc(f.name) + "</b> " + (f.kind === "start" ? "started <b>" + esc(f.title) + "</b>" : f.kind === "reason" ? "gave a reason" + (f.title ? " for " + esc(f.title) : "") + ": " + esc(f.text) : "is doing: " + esc(f.text)) + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
-      live.innerHTML = sum + '<section class="card"><div class="tw"><table class="ptable ogt"><thead><tr><th style="width:18%">Person</th><th style="width:22%">Now on</th><th style="width:18%">Timetable says</th><th style="width:17%">Status</th><th style="width:25%">Latest answers</th></tr></thead><tbody>' + (body || '<tr><td colspan="5" class="empty">No employees yet</td></tr>') + '</tbody></table></div></section><section class="card ogfeed" style="margin-top:1rem"><h2>Today’s updates</h2>' + feed + "</section>";
+      var feed = d.feed.length ? d.feed.map(function(f){ return "<div><span class=\"meta\">" + time(f.at) + "</span> <b>" + esc(f.name) + "</b> " + (f.kind === "tick" ? "ticked <b>" + esc(f.title) + "</b>" : "is doing: " + esc(f.text)) + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
+      live.innerHTML = alerts + sum + '<section class="card"><div class="tw"><table class="ptable ogt"><thead><tr><th style="width:20%">Person</th><th style="width:18%">Status</th><th style="width:32%">Doing now (latest update)</th><th style="width:18%">Tasks done</th><th style="width:12%">Next check</th></tr></thead><tbody>' + (body || '<tr><td colspan="5" class="empty">No employees yet</td></tr>') + '</tbody></table></div></section><section class="card ogfeed" style="margin-top:1rem"><h2>Today’s updates</h2>' + feed + "</section>";
       if (first) { first = false; ogSettings(d.settings); }
     }).catch(fail);
   };
@@ -1836,26 +1858,26 @@ function ongoingTab(){
 }
 function ogSettings(c){
   var el = document.getElementById("ogset"); if (!el || !S.me || S.me.me.role !== "admin") return;
-  var person = Object.assign({}, c.person || {}), dept = Object.assign({}, c.dept || {});
-  var pname = {}; c.people.forEach(function(p){ pname[p.id] = p.name; });
-  var depts = c.departments.concat(c.departments.some(function(x){ return x.key === "hrop"; }) ? [] : []);
-  el.innerHTML = '<details class="card" style="margin-top:1rem"' + (S.ogOpen ? " open" : "") + ' id="ogfold"><summary><b>Timetables, pop-ups and the 3-hour report</b> <span class="meta">· admin</span></summary>' +
-    '<p class="meta">One line per task: <b>09:00-11:00 Professional network</b>. A person’s own timetable replaces their department’s.</p>' +
-    '<div class="grid g2">' + depts.map(function(x){ return '<div><label for="wtd_' + x.key + '">' + esc(x.name) + '</label><textarea id="wtd_' + x.key + '" data-wtd="' + x.key + '" rows="4" placeholder="09:00-11:00 Professional network&#10;11:00-13:00 Calls">' + esc(dept[x.key] || "") + "</textarea></div>"; }).join("") + "</div>" +
-    '<h3>One person’s own timetable</h3><div class="row"><div style="flex:1 1 220px"><label for="wtp">Person</label><select id="wtp"><option value="">Choose…</option>' + c.people.map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + (person[p.id] ? " ✓" : "") + "</option>"; }).join("") + '</select></div><div style="flex:2 1 300px"><label for="wtpt">Their timetable</label><textarea id="wtpt" rows="4" disabled placeholder="Choose a person first"></textarea></div></div>' +
-    '<h3>Pop-ups and report</h3><div class="row"><div style="flex:1 1 160px"><label for="wtg">Ask for a reason after (minutes)</label><input id="wtg" type="number" min="0" max="120" value="' + c.grace + '"></div><div style="flex:1 1 160px"><label for="wtc">“What are you doing?” every (minutes)</label><input id="wtc" type="number" min="30" max="480" value="' + c.checkEvery + '"></div><div style="flex:1 1 160px"><label for="wtre">Report every (minutes)</label><input id="wtre" type="number" min="60" max="600" value="' + c.reportEvery + '"></div></div>' +
-    '<label for="wtto">Send the report to</label><input id="wtto" value="' + esc(c.reportTo || "") + '" placeholder="' + esc((c.defaultTo || []).join(", ") || "emails, separated by commas") + '"><p class="meta">Empty = all admins. Add the support address here, separated by commas.' + (c.lastReport ? " Last sent " + when(c.lastReport.at) + " to " + esc(c.lastReport.to) + "." : "") + (c.reportError ? ' <span style="color:var(--bad)">Last send failed: ' + esc(c.reportError) + "</span>" : "") + "</p>" +
+  var o = c.office || {}, any = c.anywhere || [];
+  el.innerHTML = '<details class="card" style="margin-top:1rem"' + (S.ogOpen ? " open" : "") + ' id="ogfold"><summary><b>Tasks, office location, check-ins and the 3-hour report</b> <span class="meta">· admin</span></summary>' +
+    '<h3>Office location – “Log in for the day” works only here</h3><p class="meta">Stand in the office and press the button (on a phone works best). ' + (c.office ? "Set " + when(c.office.at) + " by " + esc(c.office.by || "") + "." : "<b>Not set yet – people can log in from anywhere.</b>") + ' Phones and laptops are often only accurate to 20–50 m indoors, so up to 50 m of the device’s reported accuracy is allowed on top of the distance.</p>' +
+    '<div class="row"><div style="flex:1 1 140px"><label for="wolat">Latitude</label><input id="wolat" value="' + esc(o.lat != null ? o.lat : "") + '"></div><div style="flex:1 1 140px"><label for="wolng">Longitude</label><input id="wolng" value="' + esc(o.lng != null ? o.lng : "") + '"></div><div style="flex:0 1 130px"><label for="worad">Distance (m)</label><input id="worad" type="number" min="5" max="2000" value="' + esc(o.radius || 10) + '"></div><div style="flex:0;align-self:flex-end;display:flex;gap:.5rem"><button class="btn ghost" id="wohere" type="button">Use where I am now</button>' + (c.office ? '<button class="btn bad" id="wooff" type="button">Turn off</button>' : "") + "</div></div>" +
+    '<label>Can log in from anywhere (site / field work)</label><div style="columns:3 200px">' + c.people.map(function(p){ return '<label style="font-weight:400;margin:.2rem 0;display:flex;gap:.4rem;align-items:center"><input type="checkbox" style="width:auto" data-woany="' + p.id + '"' + (any.indexOf(p.id) >= 0 ? " checked" : "") + "> " + esc(p.name) + "</label>"; }).join("") + "</div>" +
+    '<h3>10 tasks for each department</h3><p class="meta">One task per line. People tick them off on My day.</p><div class="grid g2">' + c.departments.map(function(x){ return '<div><label for="wtt_' + x.key + '">' + esc(x.name) + '</label><textarea id="wtt_' + x.key + '" data-wtt="' + x.key + '" rows="10">' + esc(c.tasks[x.key] || "") + "</textarea></div>"; }).join("") + "</div>" +
+    '<h3>Check-ins and report</h3><div class="row"><div style="flex:1 1 160px"><label for="wtc">Ask “what are you doing?” every (minutes)</label><input id="wtc" type="number" min="30" max="480" value="' + c.checkEvery + '"></div><div style="flex:1 1 160px"><label for="wtn">Tell HR if no answer after (minutes)</label><input id="wtn" type="number" min="5" max="240" value="' + c.noAnswer + '"></div><div style="flex:1 1 160px"><label for="wtre">Email report every (minutes)</label><input id="wtre" type="number" min="60" max="600" value="' + c.reportEvery + '"></div></div>' +
+    '<label for="wtto">Send the report to</label><input id="wtto" value="' + esc(c.reportTo || "") + '" placeholder="' + esc((c.defaultTo || []).join(", ") || "emails, separated by commas") + '"><p class="meta">Empty = all admins. To add support, write every address here, separated by commas (include the admins too).' + (c.lastReport ? " Last sent " + when(c.lastReport.at) + " to " + esc(c.lastReport.to) + "." : "") + (c.reportError ? ' <span style="color:var(--bad)">Last send failed: ' + esc(c.reportError) + "</span>" : "") + "</p>" +
     '<div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.8rem"><button class="btn" id="wtsave" type="button">Save</button><button class="btn ghost" id="wtprev" type="button">Preview the report</button><button class="btn ghost" id="wtsendr" type="button">Send the report now</button></div><pre id="wtpre" class="meta" style="white-space:pre-wrap;display:none;margin-top:.8rem"></pre></details>';
   document.getElementById("ogfold").ontoggle = function(){ S.ogOpen = this.open; };
-  var sel = document.getElementById("wtp"), pt = document.getElementById("wtpt");
-  sel.onchange = function(){ pt.disabled = !sel.value; pt.value = sel.value ? person[sel.value] || "" : ""; };
-  pt.oninput = function(){ if (sel.value) person[sel.value] = pt.value; };
-  el.querySelectorAll("[data-wtd]").forEach(function(t){ t.oninput = function(){ dept[t.dataset.wtd] = t.value; }; });
+  document.getElementById("wohere").onclick = function(){ var b = this; b.disabled = true; wtWhere(function(l){ b.disabled = false; if (!l) { toast("Could not get the location – allow location for this site"); return; } document.getElementById("wolat").value = l.lat.toFixed(6); document.getElementById("wolng").value = l.lng.toFixed(6); toast("Got it (accurate to about " + Math.round(l.acc) + " m) – press Save"); }); };
+  var off = document.getElementById("wooff"); if (off) off.onclick = function(){ api("/worktime/settings", {method: "POST", body: {office: null}}).then(function(r){ toast("Office check turned off"); S.ogOpen = true; ogSettings(r); }).catch(fail); };
   document.getElementById("wtsave").onclick = function(){
-    var b = this; b.disabled = true;
-    api("/worktime/settings", {method: "POST", body: {dept: dept, person: person, grace: document.getElementById("wtg").value, checkEvery: document.getElementById("wtc").value, reportEvery: document.getElementById("wtre").value, reportTo: document.getElementById("wtto").value}}).then(function(r){
-      b.disabled = false; toast(r.bad && r.bad.length ? "Saved – but these lines were not understood: " + r.bad.slice(0, 3).join(" | ") : "Saved"); S.ogOpen = true; ogSettings(r);
-    }).catch(function(e){ b.disabled = false; fail(e); });
+    var b = this, tasks = {}, anyw = [], lat = document.getElementById("wolat").value.trim(), lng = document.getElementById("wolng").value.trim();
+    el.querySelectorAll("[data-wtt]").forEach(function(t){ tasks[t.dataset.wtt] = t.value; });
+    el.querySelectorAll("[data-woany]").forEach(function(x){ if (x.checked) anyw.push(x.dataset.woany); });
+    var body = {tasks: tasks, anywhere: anyw, checkEvery: document.getElementById("wtc").value, noAnswer: document.getElementById("wtn").value, reportEvery: document.getElementById("wtre").value, reportTo: document.getElementById("wtto").value};
+    if (lat && lng) body.office = {lat: lat, lng: lng, radius: document.getElementById("worad").value};
+    b.disabled = true;
+    api("/worktime/settings", {method: "POST", body: body}).then(function(r){ b.disabled = false; toast("Saved"); S.ogOpen = true; ogSettings(r); }).catch(function(e){ b.disabled = false; fail(e); });
   };
   document.getElementById("wtprev").onclick = function(){ api("/worktime/report").then(function(r){ var p = document.getElementById("wtpre"); p.style.display = "block"; p.textContent = r.text; }).catch(fail); };
   document.getElementById("wtsendr").onclick = function(){ var b = this; b.disabled = true; api("/worktime/report/send", {method: "POST"}).then(function(r){ b.disabled = false; toast("Report sent to " + r.to); }).catch(function(e){ b.disabled = false; fail(e); }); };
@@ -1891,7 +1913,7 @@ function todayDraw(){
     else if (!m.dprToday && istMin() > (o.outMin || 1080) - 60 && m.workingDay && !m.onLeave) warn = '<div class="banner">Almost done for the day? Don’t forget your DPR – you can send it any time until midnight.</div>';
     V().innerHTML =
       '<section class="hero"><div class="hero-top"><div><p>' + new Date(m.today + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + "</p><h1>" + hello() + ", " + esc(firstName(m.me.name)) + "</h1><p>" + esc(m.deptName === "All departments" ? "Govianu" : m.deptName) + " · office " + esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime || "6:00 PM") + "</p></div><div>" + act + "</div></div>" +
-        '<div class="chiprow">' + chips.join("") + "</div></section>" + warn + (m.me.role !== "admin" ? '<section class="card" id="wtbox" style="margin-top:1rem"><h2>My tasks now</h2><p class="meta">Loading your timetable…</p></section>' : "") + outCard(m) +
+        '<div class="chiprow">' + chips.join("") + "</div></section>" + warn + (m.me.role !== "admin" ? '<section class="card" id="wtbox" style="margin-top:1rem"><h2>My tasks today</h2><p class="meta">Loading…</p></section>' : "") + outCard(m) +
       '<div class="grid g2">' +
       '<div class="card"><h2>Today’s plan (POA)</h2><p class="meta" style="margin-top:-.3rem">What will you do today? Write one per line and press Send – it is emailed like your DPR, and WhatsApp opens with it ready for your group.</p>' +
         '<label for="tt">Today I will</label><textarea id="tt" rows="5" placeholder="Call the Parkview owner&#10;Send the JV papers to Legal&#10;Site visit at Kengeri">' + esc(poaText) + "</textarea>" +

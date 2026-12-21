@@ -613,6 +613,9 @@ router.get('/', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path
 router.get('/how-it-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.mp4')));
 router.get('/privacy', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'privacy.html')));
 // the dashboard's icon (browser tab, bookmarks, phone home screen)
+// the notification worker (2-hourly "what are you doing?" even when the dashboard is closed) and the home-screen app file
+router.get('/sw.js', (req, res) => res.set({ 'Cache-Control': 'no-cache', 'Content-Type': 'text/javascript; charset=utf-8' }).sendFile(path.join(__dirname, '..', 'public', 'crm-sw.js')));
+router.get('/manifest.webmanifest', (req, res) => res.set('Content-Type', 'application/manifest+json').send(JSON.stringify({ name: 'Govianu Employees', short_name: 'Govianu', start_url: './', scope: './', display: 'standalone', background_color: '#ffffff', theme_color: '#0b5d63', icons: [{ src: 'icon-180.png', sizes: '180x180', type: 'image/png' }, { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml' }] })));
 for (const f of ['favicon.svg', 'icon-180.png', 'icon-32.png']) router.get('/' + f, (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, '..', 'public', f)));
 router.get('/how-it-works.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.jpg')));
 router.get('/api/departments', (req, res) => res.json({ departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })), setup: !db.users.length }));
@@ -878,8 +881,9 @@ router.post('/api/attendance/in', h((req) => {
   const d = today();
   let a = db.attendance.find((x) => x.uid === req.u.id && x.date === d);
   if (a?.in) throw err(400, 'You are already logged in for today');
+  const geo = worktime.geoCheck(req.u, req.body || {}); // only at the office
   if (!a) { a = { id: uid(), uid: req.u.id, date: d }; db.attendance.push(a); }
-  a.in = now(); a.dept = req.dept === 'all' ? '' : req.dept; save();
+  a.in = now(); if (geo) a.geo = geo; a.dept = req.dept === 'all' ? '' : req.dept; save();
   rules.afterCheckIn(req.u, a);
   return rules.withFlags(a);
 }));
@@ -2044,18 +2048,22 @@ function startEod() {
 router.get('/api/eod', mgr, h(async (req) => eodReport(String(req.query.date || today()))));
 router.post('/api/eod/send', mgr, h(async (req) => { const d = String(req.body.date || today()); if (!calls.isDate(d)) throw err(400, 'Choose a date'); return sendEod(d, true); }));
 
-// Timed tasks (lib/crm-worktime.js): the person's timetable, starting a task, the "time is over – why?" and the
-// "what are you doing now?" answers; admins see everyone live (Ongoing tasks) and get a report every 3 hours
+// Daily tasks and activity (lib/crm-worktime.js): 10 tasks per department to tick, the 2-hourly "what are you doing
+// now?" (also as a phone / laptop notification), HR's live view, the 3-hourly report, and push notifications
 const worktime = require('./crm-worktime');
-worktime.init({ db, save: () => save(), now, today, uid, userById, deptsOf: (u) => deptsOf(u), DEPT, DEPARTMENTS, onLeave: (id, d) => onLeave(id, d), minOf: (ms) => require('./crm-rules').minOf(ms), officeMail: (to, cc, subject, text) => officeMail(to, cc, subject, text) });
+worktime.init({ db, save: () => save(), now, today, uid, userById, deptsOf: (u) => deptsOf(u), DEPT, DEPARTMENTS, onLeave: (id, d) => onLeave(id, d), minOf: (ms) => require('./crm-rules').minOf(ms), officeMail: (to, cc, subject, text) => officeMail(to, cc, subject, text), shift: (u, d) => rules.shift(u, d), workingFor: (id, d) => rules.workingFor(id, d) });
+const hrOrAdmin = (req, res, next) => (req.u.role === 'admin' || req.u.role === 'hr' ? next() : res.status(403).json({ error: 'HR or admin only' }));
 router.get('/api/worktime/me', h((req) => worktime.state(req.u)));
-router.post('/api/worktime/start', h((req) => worktime.start(req.u, req.body || {})));
-router.post('/api/worktime/reason', h((req) => worktime.reason(req.u, req.body || {})));
+router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
-router.get('/api/worktime/ongoing', mgr, h(() => worktime.ongoing()));
+router.get('/api/worktime/ongoing', hrOrAdmin, h(() => worktime.ongoing()));
 router.post('/api/worktime/settings', admin, h((req) => worktime.saveSettings(req.body || {}, req.u.name)));
-router.get('/api/worktime/report', mgr, h(() => worktime.reportText()));
+router.get('/api/worktime/report', hrOrAdmin, h(() => worktime.reportText()));
 router.post('/api/worktime/report/send', admin, h(async () => worktime.sendReport(true)));
+router.get('/api/push/key', h(() => ({ key: worktime.pushKey() })));
+router.post('/api/push/subscribe', h((req) => worktime.subscribe(req.u, req.body || {})));
+router.get('/api/push/next', h((req) => worktime.nextMsg(req.u)));
+router.post('/api/push/test', h(async (req) => ({ sent: await worktime.pushTo(req.u.id, { title: 'Govianu alerts are on', body: 'You will get the 2-hourly “what are you doing?” here.', tag: 'wt-test' }) })));
 
 // Sales: their own lead sheet (numbers + status) – linked Google Sheet or uploaded .xlsx / .csv; HR / admin can do it for them (?uid=)
 const leadbook = () => require('./crm-leadbook');
