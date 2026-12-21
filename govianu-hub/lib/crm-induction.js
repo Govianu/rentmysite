@@ -32,6 +32,7 @@ const TOUR_COMMON = {
   assigned: 'When HR or management gives you a task, it appears at the top of My tasks under Assigned by management, with who gave it and when it is due. When you finish it, tick it, and they are told straight away.',
   sheet: 'Your work sheet needs one tab called Task Alloted, with these columns: Date, Task ID, Task, Details, Task allotted by, and Status. Write one row for each task, and change the Status to Done when you finish it.',
   add: 'Keep this work sheet in Google Sheets. Press Share, add the dashboard’s Google account as a viewer, then paste the sheet’s link under My sheets, on the same page. From then on, your tasks come from your sheet, and they are ticked by themselves when the Status says Done.',
+  network: 'Everyone at Govianu, in every department, also builds our professional network. Keep a tab called Professional Network in your work sheet, with the date, the name and company, their business, and their contact number. Add two hundred new contacts every month.',
   contact: 'If you are stuck, ask the people shown on the screen. They are your team, and HR. Welcome to Govianu.',
 };
 const TOUR = {
@@ -41,7 +42,7 @@ const TOUR = {
     dept: 'In the department sheet, you update the Sales Potentials and J V potentials tabs. Your calls and leads are under Sales calls, Re-approach and All leads in the left menu.' },
   hrop: { role: 'Welcome to the HR and Operations team. You hire people, and look after the team and the office.',
     work: 'Each morning, check today’s attendance and call anyone who has not logged in. Call the candidates scheduled for interview, rate each interview, and share the shortlisted names. Post or refresh the job openings, screen new resumes, and schedule tomorrow’s interviews. Follow up leave and permission requests, complete the joining formalities for new hires, and check the team’s two-hourly updates in Team activity. You can also give tasks to anyone, from the Assign a task box on the Overview.',
-    extra: 'Also keep tabs such as Interviews taken and Professional network, each with a Date column, and one row for each entry.', extraTab: { name: 'Interviews taken', cols: ['Date', 'Candidate role', 'Rating', 'Result'] },
+    extra: 'Also keep an Interviews taken tab, with the date, the candidate’s role, the rating and the result.', extraTab: { name: 'Interviews taken', cols: ['Date', 'Candidate role', 'Rating', 'Result'] },
     dept: 'In the department sheet, you update the HR, Operations and Common tasks tabs.' },
   legal: { role: 'Welcome to the Legal team. You handle the land and project paperwork for Govianu.',
     work: 'Every day, check today’s court case dates and hearings. Follow up pending land and acquisition meetings, and review the documents for the ongoing projects. Follow up with the sub-registrar and government offices, draft or check agreements such as J V, sale and rental, and call the advocates on pending matters. Check the status of approvals and licences, and share legal updates with the project teams.',
@@ -69,7 +70,7 @@ const TOUR = {
     dept: 'In the department sheet, you update the Funds and Accounts tabs.' },
 };
 // the 8 parts in order: [kind, narration]
-const tourParts = (key) => { const t = TOUR[key]; if (!t) return null; return [['role', t.role], ['work', t.work], ['tasks', TOUR_COMMON.tasks], ['assigned', TOUR_COMMON.assigned], ['sheet', TOUR_COMMON.sheet + ' ' + t.extra], ['add', TOUR_COMMON.add], ['dept', t.dept], ['contact', TOUR_COMMON.contact]]; };
+const tourParts = (key) => { const t = TOUR[key]; if (!t) return null; return [['role', t.role], ['work', t.work], ['tasks', TOUR_COMMON.tasks], ['assigned', TOUR_COMMON.assigned], ['sheet', TOUR_COMMON.sheet + ' ' + t.extra], ['network', TOUR_COMMON.network], ['add', TOUR_COMMON.add], ['dept', t.dept], ['contact', TOUR_COMMON.contact]]; };
 
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const PII = /@|\+?\d[\d\s-]{8,}\d/; // emails and phone numbers are never shown

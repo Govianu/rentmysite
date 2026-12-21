@@ -2194,7 +2194,7 @@ setInterval(async () => {
   try { for (const u of db.users.filter((x) => x.active !== false && x.role !== 'admin' && hasSources(x))) await refreshSheetWork(u).catch((e) => console.error('[sheet tasks]', u.name, e.message)); }
   finally { sheetWorkBusy = false; }
 }, 10 * 60_000).unref?.();
-worktime.init({ sheetTasks: (u) => sheetWork.get(u.id) || null, db, save: () => save(), now, today, uid, userById, deptsOf: (u) => deptsOf(u), DEPT, DEPARTMENTS, onLeave: (id, d) => onLeave(id, d), minOf: (ms) => require('./crm-rules').minOf(ms), officeMail: (to, cc, subject, text) => officeMail(to, cc, subject, text), shift: (u, d) => rules.shift(u, d), workingFor: (id, d) => rules.workingFor(id, d) });
+worktime.init({ whatsapp: (u, text) => u.phone ? require('./engine').alertEmployee(govOf().asEmp(u), text) : null, sheetTasks: (u) => sheetWork.get(u.id) || null, db, save: () => save(), now, today, uid, userById, deptsOf: (u) => deptsOf(u), DEPT, DEPARTMENTS, onLeave: (id, d) => onLeave(id, d), minOf: (ms) => require('./crm-rules').minOf(ms), officeMail: (to, cc, subject, text) => officeMail(to, cc, subject, text), shift: (u, d) => rules.shift(u, d), workingFor: (id, d) => rules.workingFor(id, d) });
 const hrOrAdmin = (req, res, next) => (req.u.role === 'admin' || req.u.role === 'hr' ? next() : res.status(403).json({ error: 'HR or admin only' }));
 router.get('/api/worktime/me', h(async (req) => {
   // their sheet is read again when they open My tasks (at most every 2 minutes, or now with ?fresh=1), waiting up to 8 seconds

@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/crm/icon-32.png">
 <link rel="apple-touch-icon" href="/crm/icon-180.png">
 <link rel="manifest" href="/crm/manifest.webmanifest">
-<meta name="theme-color" content="#0b5d63">
+<meta name="theme-color" content="#1b2033">
 <meta name="color-scheme" content="only light">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -659,6 +659,55 @@ label{color:#344054}
 .ogsum>div[data-ogf]:focus-visible{outline:2px solid #0f766e;outline-offset:2px}
 .ogtap{display:block;font-size:.72rem;opacity:.7;margin-top:.1rem}
 .ogfbar{display:flex;align-items:center;gap:.6rem;margin:0 0 .7rem;font-size:.92rem}.ogfbar .linkbtn{color:#0f766e;font-weight:600}
+
+/* ───────── console look (Dec 2026): navy menu + top bar, flat white panels, fine borders, compact type ───────── */
+:root{--navy:#1b2033;--navy2:#252b40;--wash:#f4f5f7;--line:#e3e6eb;--ink:#1d2433;--muted:#6b7385;--brand:#0f766e;--brand-soft:#e7f3f1;--acc:#2f6fdf}
+body{background:#f4f5f7;font:400 14px/1.5 Inter,"Segoe UI",system-ui,sans-serif;color:#1d2433}
+h1,h2,h3,.hrh,.lh,.dtitle h2,.pd-head h2,.card h2{font-family:Inter,"Segoe UI",system-ui,sans-serif!important;font-weight:600!important;letter-spacing:-.01em}
+h1.hrh,.hrh{font-size:1.3rem}
+.card h2{font-size:1rem}
+aside.side{background:var(--navy)!important;box-shadow:none;padding:1rem .6rem 1.4rem;flex-basis:228px}
+aside.side .logo,aside.side .logo>span{font-weight:700;font-size:1rem}
+aside.side .logo>span>span{color:#7dd3c8!important}
+aside.side .logo .mark{border-radius:50%;background:#2ec4b6!important;color:#fff!important}
+aside.side .deptpill{background:transparent;border-color:rgba(255,255,255,.16);color:rgba(255,255,255,.7);border-radius:4px}
+aside.side .navlbl{color:rgba(255,255,255,.38);font-size:.66rem}
+aside.side nav.tabs button{color:rgba(255,255,255,.72);font-size:.9rem;padding:.55rem .75rem;border-radius:6px;font-weight:500}
+aside.side nav.tabs button:hover{background:rgba(255,255,255,.06);color:#fff}
+aside.side nav.tabs button[aria-selected=true],aside.side nav.tabs button[aria-selected=true]:hover{background:var(--navy2);color:#fff;box-shadow:inset 3px 0 0 #2ec4b6}
+aside.side nav.tabs button[aria-selected=true] .nic{color:#2ec4b6}
+.mainc header.top{background:var(--navy)!important;box-shadow:none;backdrop-filter:none;color:#fff}
+.mainc header.top .who,.mainc header.top .who b{color:rgba(255,255,255,.85)}
+.mainc header.top .who .av{background:#2ec4b6;color:#fff}
+.mainc header.top .btn.ghost{background:transparent;border-color:rgba(255,255,255,.25);color:#fff}
+.mainc header.top .btn.ghost:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.5);color:#fff}
+main{padding:1.3rem 0 3rem}
+.card{border-radius:6px;box-shadow:none;border:1px solid #e3e6eb;padding:1.05rem 1.2rem}
+.card:hover{box-shadow:none}
+.card>h2:first-child,.card .sechead{padding-bottom:.65rem;margin-bottom:.85rem;border-bottom:1px solid #eceef2}
+.btn{border-radius:6px;box-shadow:none;font-size:.88rem;padding:.5rem .95rem;background:var(--navy);border-color:var(--navy)}
+.btn:hover{background:#2b3250;border-color:#2b3250}
+.btn.ghost{background:#fff;color:#1d4ed8;border-color:#c9d3e3}
+.btn.ghost:hover{background:#f3f6fc;color:#1d4ed8;border-color:#1d4ed8}
+.btn.sm{border-radius:5px;font-size:.8rem;padding:.3rem .65rem}
+.btn.ok{background:var(--brand);border-color:var(--brand)}
+input,select,textarea{border-radius:6px;box-shadow:none;border-color:#d4d9e1}
+input:focus,select:focus,textarea:focus{outline:2px solid rgba(47,111,223,.18);border-color:#2f6fdf}
+.linkbtn{color:#1d4ed8}
+.subtabs button{border-radius:5px!important;font-size:.85rem!important;padding:.35rem .75rem!important}
+.subtabs button[aria-selected=true]{background:var(--navy)!important;color:#fff!important;border-color:var(--navy)!important}
+.seg,.seg button{border-radius:6px}
+.seg button[aria-selected=true]{background:var(--navy)}
+.cpanes button[aria-selected=true]{color:#1d2433;border-color:#1d2433}
+.ptable th,.ldt th{background:#f7f8fa;font-size:.7rem;color:#6b7385}
+.ptable td,.ldt td{font-size:.88rem;padding:.6rem .85rem}
+.ogsum>div,.hrinfo,.wtr{border-radius:6px;box-shadow:none}
+.ogsum>div::after{display:none}
+.banner,.ogalert{border-radius:6px}
+dialog{border-radius:8px}
+.chip,.chips button{border-radius:5px}
+.tgt{display:flex;align-items:baseline;gap:.6rem;margin-top:1rem}.tgt b{font-size:2.6rem;color:#2ec4b6;line-height:1}.tgt span{font-size:1rem;opacity:.85}
+@media(max-width:860px){aside.side{flex-basis:auto}}
 </style>
 </head>
 <body>
@@ -2087,9 +2136,17 @@ function wtWatch(){
   if (!S.wtT) { S.wtT = setInterval(wtCheck, 60000); wtPush(false); }
   setTimeout(wtCheck, 1500);
 }
+var wtBlinkT = 0, wtTitle = document.title;
+function wtBlink(on){
+  clearInterval(wtBlinkT); document.title = wtTitle; if (!on) return;
+  var k = 0; wtBlinkT = setInterval(function(){ document.title = (k++ % 2) ? wtTitle : "⏰ Update due – Govianu"; }, 1000);
+  try { var C = window.AudioContext || window.webkitAudioContext, a = new C(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.35); } catch (e) {}
+}
+document.addEventListener("visibilitychange", function(){ if (!document.hidden) { if (S.me) wtCheck(); } });
+window.addEventListener("focus", function(){ if (S.me) wtCheck(); });
 function wtCheck(){
   if (!S.me || S.me.me.role === "admin") return;
-  var d = document.getElementById("wtdlg"); if (d && d.open) return;
+  var d = document.getElementById("wtdlg"); if (d && d.open) { if (!document.hidden && document.hasFocus()) wtBlink(false); return; }
   api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue) wtAsk(st); }).catch(function(){});
 }
 function wtAsk(st, own){
@@ -2103,7 +2160,8 @@ function wtAsk(st, own){
     '<label for="wtdid">What did you do in the last ' + hrs + ' hours?</label><textarea id="wtdid" rows="3" maxlength="400" placeholder="e.g. Called 18 Kengeri leads, 4 interested, fixed 1 site visit"></textarea>' +
     '<label for="wtnext" style="margin-top:.6rem">What will you do next?</label><textarea id="wtnext" rows="2" maxlength="400" placeholder="e.g. Follow up the 4 interested leads on WhatsApp"></textarea>' +
     '<p class="meta" id="wterr" style="color:var(--bad);min-height:1em;margin:.3rem 0 0"></p><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div>";
-  if (!own) wtNotify("Your " + hrs + "-hour update: what did you do, and what will you do next?");
+  if (!own) { wtNotify("Your " + hrs + "-hour update: what did you do, and what will you do next?"); if (document.hidden || !document.hasFocus()) wtBlink(true); }
+  d.onclose = function(){ wtBlink(false); };
   var x = document.getElementById("wtx"); if (x) x.onclick = function(){ d.close(); };
   document.getElementById("wtsend").onclick = function(){
     var b = this, did = document.getElementById("wtdid").value.trim(), next = document.getElementById("wtnext").value.trim(), er = document.getElementById("wterr");
@@ -2472,6 +2530,9 @@ function tourPlayer(el, d){
         '<div data-gs="b" style="display:none"><table><tr>' + xt.cols.map(function(c){ return "<th>" + esc(c.toUpperCase()) + "</th>"; }).join("") + "</tr><tr>" + xt.cols.map(function(c, i){ return "<td>" + (i === 0 ? today : "…") + "</td>"; }).join("") + "</tr></table></div>" +
         '<div class="tabs"><span class="on" data-gt="a">Task Alloted</span><span data-gt="b">' + esc(xt.name) + "</span></div></div></div>";
     }
+    if (kind === "network") return '<div class="txt"><div class="kick">Every department · every month</div><h2>Build your professional network</h2>' +
+      '<div class="gs" data-f="0"><div class="bar">▦ My work sheet</div><table><tr><th>DATE</th><th>NAME / COMPANY</th><th>BUSINESS</th><th>CONTACT NUMBER</th></tr><tr><td>' + today + '</td><td>Name – Company</td><td>Their business</td><td>98xxxxxxxx</td></tr><tr><td>' + today + '</td><td>…</td><td>…</td><td>…</td></tr></table><div class="tabs"><span>Task Alloted</span><span class="on">Professional Network</span></div></div>' +
+      '<div class="tgt" data-f="0.55"><b>200</b><span>new contacts every month</span></div></div>';
     if (kind === "dept") return '<div class="txt"><div class="kick">The department sheet</div><h2>What you update</h2>' + (P.deptSheets.length ? '<div class="chipz">' + P.deptSheets.map(function(n, i){ return '<span data-f="' + (i * 0.1).toFixed(2) + '">' + esc(n) + "</span>"; }).join("") + "</div>" : '<p data-f="0.1">Your own work sheet is your record – keep it up to date every day.</p>') + "</div>";
     if (kind === "contact") return '<div class="txt"><div class="kick">You are not alone</div><h2>Who to ask</h2><div class="ppl">' + (P.contacts.length ? P.contacts.map(function(n, i){ return '<div data-f="' + (i * 0.06).toFixed(2) + '"><b>' + esc(ini(n)) + "</b>" + esc(n) + (P.hr.indexOf(n) > -1 ? "<small>HR</small>" : "") + "</div>"; }).join("") : "<div><b>HR</b>Ask HR</div>") + "</div></div>";
     return '<div class="txt"><h2>' + esc(kind) + "</h2></div>";
@@ -2743,7 +2804,7 @@ function mySheetCard(el, uid, fresh){
     S.mshQ = S.mshQ || "";
     // the activity view suits day-by-day logs (a date column, or long text); plain lists open as a table
     var canAct = t0 && (t0.dateCol > -1 || t0.rows.some(function(r){ return r.some(function(c){ return c.length > 80; }); }));
-    var view = canAct ? (S.mshView || "act") : "table";
+    var view = "table"; canAct = false; // the "Day by day" view is gone – always the table
     var label = function(s){ return s.title + (s.from ? " · " + s.from : ""); };
     var picker = sheets.length < 2 ? "" : sheets.length <= 8
       ? '<div class="subtabs keep sheetpick" role="tablist" aria-label="Sheets" style="margin-top:.7rem">' + sheets.map(function(s){ return '<button role="tab" data-msh="' + esc(s.sid) + '" aria-selected="' + (s.sid === d.sheet.sid) + '" title="' + esc(label(s)) + '">' + esc(s.title) + (s.from ? ' <span>' + esc(s.from.split(" › ")[0]) + "</span>" : "") + "</button>"; }).join("") + "</div>"
