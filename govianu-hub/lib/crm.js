@@ -617,6 +617,7 @@ router.get('/privacy', (req, res) => res.set('Cache-Control', 'public, max-age=3
 router.get('/sw.js', (req, res) => res.set({ 'Cache-Control': 'no-cache', 'Content-Type': 'text/javascript; charset=utf-8' }).sendFile(path.join(__dirname, '..', 'public', 'crm-sw.js')));
 router.get('/manifest.webmanifest', (req, res) => res.set('Content-Type', 'application/manifest+json').send(JSON.stringify({ name: 'Govianu Employees', short_name: 'Govianu', start_url: './', scope: './', display: 'standalone', background_color: '#ffffff', theme_color: '#0b5d63', icons: [{ src: 'icon-180.png', sizes: '180x180', type: 'image/png' }, { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml' }] })));
 for (const f of ['favicon.svg', 'icon-180.png', 'icon-32.png']) router.get('/' + f, (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, '..', 'public', f)));
+router.get('/tour/:file', (req, res) => { const f = String(req.params.file); if (!/^[a-z]+\.(mp3|png|jpg)$/.test(f)) return res.status(404).end(); res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, '..', 'public', 'tour', f), (e) => { if (e && !res.headersSent) res.status(404).end(); }); });
 router.get('/how-it-works.jpg', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.jpg')));
 router.get('/api/departments', (req, res) => res.json({ departments: DEPARTMENTS.map(({ key, name }) => ({ key, name })), setup: !db.users.length }));
 
@@ -1148,10 +1149,35 @@ router.post('/api/tasks', h((req) => {
   db.tasks.push(...made); save();
   return made.length === 1 ? taskOut(made[0]) : { tasks: made.map(taskOut) };
 }));
+const canAssign = (u) => u && (u.role === 'admin' || u.role === 'hr');
+router.get('/api/assign', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const people = db.users.filter((u) => u.active !== false && u.id !== req.u.id).map((u) => ({ id: u.id, name: u.name, email: u.email || '', depts: (u.departments || []).filter((k) => DEPT[k]).length ? (u.departments || []).filter((k) => DEPT[k]) : [homeDept(u)] }));
+  const given = db.tasks.filter((t) => t.assigned && t.byId === req.u.id).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || b.createdAt - a.createdAt).slice(0, 30).map(taskOut);
+  return { people, depts: Object.values(DEPT).map((d) => ({ key: d.key, name: d.name })), given };
+}));
+router.post('/api/assign', h(async (req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const u = userById(String(req.body.uid || ''));
+  if (!u || u.active === false) throw err(400, 'Pick the person');
+  const title = String(req.body.title || '').trim().slice(0, 300), detail = String(req.body.detail || '').trim().slice(0, 1000);
+  if (!title) throw err(400, 'Write the task');
+  const dueAt = Date.parse(String(req.body.due || '') + 'T23:59:59+05:30') || Date.parse(today() + 'T23:59:59+05:30');
+  const t = { id: uid(), uid: u.id, title, detail, project: '', dept: (u.departments || [])[0] || homeDept(u), dueAt, createdAt: now(), by: req.u.name, byId: req.u.id, assigned: true };
+  db.tasks.push(t); save();
+  const due = new Date(dueAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+  worktime.pushTo(u.id, { title: `New task from ${req.u.name}`, body: `${title}${detail ? ' – ' + cut(detail, 80) : ''} (due ${due})`, tag: 'task-' + t.id, url: './' }).catch(() => null);
+  if (u.email) deliver(u.email, `New task from ${req.u.name}: ${cut(title, 60)}`, `${req.u.name} has given you a task on the Govianu dashboard.\n\nTask: ${title}${detail ? '\nDetails: ' + detail : ''}\nDue: ${due}\n\nOpen Department → My tasks to see it, and tick it when it is done: https://hub.govianu.com/crm`).catch(() => null);
+  return taskOut(t);
+}));
 router.patch('/api/tasks/:id', h((req) => {
   const t = db.tasks.find((x) => x.id === req.params.id);
   if (!t || (t.uid !== req.u.id && !req.mgr)) throw err(404, 'Task not found');
-  if (req.body.done !== undefined) t.doneAt = req.body.done ? now() : undefined;
+  if (req.body.done !== undefined) {
+    const was = t.doneAt; t.doneAt = req.body.done ? now() : undefined;
+    // the person who gave the task hears when it is done
+    if (t.assigned && t.byId && !was && t.doneAt && t.byId !== req.u.id) worktime.pushTo(t.byId, { title: `${userById(t.uid)?.name || 'A task'} finished a task`, body: cut(t.title, 120), tag: 'task-done-' + t.id, url: './' }).catch(() => null);
+  }
   if (req.mgr) {
     if (req.body.title) t.title = String(req.body.title);
     if (req.body.dueAt) t.dueAt = Date.parse(req.body.dueAt) || t.dueAt;
@@ -1160,7 +1186,7 @@ router.patch('/api/tasks/:id', h((req) => {
   return taskOut(t);
 }));
 router.delete('/api/tasks/:id', h((req) => {
-  const i = db.tasks.findIndex((x) => x.id === req.params.id && (req.mgr || (x.uid === req.u.id && !x.doneAt)));
+  const i = db.tasks.findIndex((x) => x.id === req.params.id && (req.mgr || (x.assigned && x.byId === req.u.id) || (x.uid === req.u.id && !x.doneAt && !x.assigned)));
   if (i < 0) throw err(404, 'Task not found');
   db.tasks.splice(i, 1); save();
 }));
@@ -2171,7 +2197,8 @@ router.get('/api/worktime/me', h(async (req) => {
   // their sheet is read again when they open My tasks (at most every 2 minutes, or now with ?fresh=1), waiting up to 8 seconds
   const w = sheetWork.get(req.u.id);
   if (hasSources(req.u) && (req.query.fresh === '1' || !w || now() - w.at > 120_000)) await Promise.race([refreshSheetWork(req.u, req.query.fresh === '1').catch(() => null), new Promise((r) => setTimeout(r, 8000))]);
-  return { ...worktime.state(req.u), sheetError: sheetWork.get(req.u.id)?.error || '', hasSheets: hasSources(req.u), sheetWeek: sheetWork.get(req.u.id)?.week || null };
+  const assigned = db.tasks.filter((t) => t.uid === req.u.id && t.assigned && (!t.doneAt || new Date(t.doneAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === today())).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || a.dueAt - b.dueAt).map(taskOut);
+  return { ...worktime.state(req.u), assigned, sheetError: sheetWork.get(req.u.id)?.error || '', hasSheets: hasSources(req.u), sheetWeek: sheetWork.get(req.u.id)?.week || null };
 }));
 router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
@@ -2425,6 +2452,7 @@ async function inductionBuild(key) {
     trackers: [d.tab, ...(d.more || []), ...(d.tables || [])].filter(Boolean).map((t) => tables[key]?.[t]).filter(Boolean).map((t) => ({ tab: t.tab, label: t.label, head: t.head || [], total: t.total || 0 })),
     sheets, projects: (db.depts[key]?.projects || []).map((p) => ({ name: p.name, status: statusKey(p) })).filter((p) => p.status !== 'people').slice(0, 80),
     people: members.map((u) => u.name),
+    hr: db.users.filter((u) => u.active !== false && u.role === 'hr').map((u) => u.name),
   };
 }
 router.get('/api/induction/:key', h(async (req) => {
@@ -2436,7 +2464,8 @@ router.get('/api/induction/:key', h(async (req) => {
   return { ...base, text: induction.plain(m), auto: true };
 }));
 // a video for the department's induction (YouTube, Google Drive or a direct .mp4 link); empty = the built-in narrated tour
-router.post('/api/induction/:key/video', mgr, h((req) => {
+router.post('/api/induction/:key/video', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
   const key = String(req.params.key); if (!DEPT[key]) throw err(404, 'No such department');
   const url = String(req.body.url || '').trim();
   if (url && !/^https:\/\/(www\.)?(youtube\.com|youtu\.be|drive\.google\.com|vimeo\.com|[^\s/]+\/[^\s]+\.mp4(\?|$))/i.test(url)) throw err(400, 'Paste a YouTube, Google Drive or Vimeo link, or a link ending in .mp4');

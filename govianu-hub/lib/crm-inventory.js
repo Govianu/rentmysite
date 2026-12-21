@@ -43,10 +43,12 @@ function parse(rows, tabTitle = '') {
     if (name || !p) {
       const key = stage.key + '|' + (name || g('loc')).toUpperCase();
       p = byKey.get(key);
-      if (!p) { p = { code: name || '(no name)', location: g('loc'), stage: stage.key, stageName: stage.name, units: 0, value: 0, valueText: [], plain: true, rate: '', configs: [], areas: [], visits: 0, meetings: 0, rows: 0 }; byKey.set(key, p); stage.projects.push(p); }
+      if (!p) { p = { code: name || '(no name)', location: g('loc'), stage: stage.key, stageName: stage.name, units: 0, value: 0, valueText: [], plain: true, rate: '', configs: [], areas: [], visits: 0, meetings: 0, rows: 0, list: [] }; byKey.set(key, p); stage.projects.push(p); }
     }
     last = p;
     p.rows++;
+    // every row is a unit (or a group of units) still to sell: shown when the project's "3 left" is tapped
+    if (num(g('units')) > 0 || g('config') || g('area')) p.list.push({ units: num(g('units')), config: g('config'), area: g('area'), value: g('value'), rate: g('rate') });
     p.units += num(g('units'));
     // a plain number is crores for that row; anything else ("12 CR( 3 CR PER UNIT)") is shown as written
     if (g('value')) { if (/^\d+(\.\d+)?$/.test(g('value').replace(/,/g, ''))) p.value += +g('value').replace(/,/g, ''); else { p.plain = false; p.value += crores(g('value')); } }

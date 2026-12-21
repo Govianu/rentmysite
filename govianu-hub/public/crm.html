@@ -548,8 +548,10 @@ aside.side nav.tabs button .nb{display:inline-block;margin-left:.4rem;padding:0 
 .ogalert{border:1px solid #f3c7bd;background:#fdf1ee;border-radius:12px;padding:.8rem 1rem;margin:0 0 1rem}.ogalert b{color:var(--bad)}
 .wtr .n{flex:1 1 200px;font-weight:600}
 .wtr .s{font-size:.84rem;color:var(--muted)}
+.ubtn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}.units.ubtn{display:flex;align-items:baseline;gap:.4rem;width:100%}.units.ubtn u{color:var(--brand)}.prow .u.ubtn{font-weight:700;color:var(--c,var(--brand))}.uopen{grid-column:1/-1;width:100%}.ut{width:100%;border-collapse:collapse;font-size:.84rem;margin:.5rem 0 .2rem}.ut th{text-align:left;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line);padding:.3rem .4rem}.ut td{border-bottom:1px solid #f0f1f3;padding:.35rem .4rem}.ut td:nth-child(4),.ut td:nth-child(5){white-space:nowrap}
+.asgf{display:grid;grid-template-columns:1fr 1fr;gap:.6rem .9rem}.asgf .w{grid-column:1/-1}.asgf label{margin:0 0 .2rem}@media(max-width:700px){.asgf{grid-template-columns:1fr}}.gvl{display:flex;flex-direction:column;gap:.4rem}.gv{display:flex;align-items:center;gap:.7rem;border:1px solid var(--line);border-radius:10px;padding:.45rem .7rem}.gv .gt{flex:1;display:flex;flex-direction:column;min-width:0}.gv.done b{text-decoration:line-through;color:var(--muted)}
 .dot{width:10px;height:10px;border-radius:50%;background:#f0a500;flex:none;margin-top:.35rem}.donelist{list-style:none;margin:0;padding:0}.donelist li{display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0;border-bottom:1px solid var(--line);font-size:.9rem}.donelist li:before{content:'✓';color:#1f7a4a;font-weight:800;margin-right:.5rem}.donelist li span:first-child{flex:1}
-.wtt label{align-items:flex-start}.wtt input[type=checkbox]{margin-top:.15rem}.wtx{display:flex;flex-direction:column;gap:.3rem;min-width:0}.wtx b{font-weight:600}.wtd{display:flex;flex-wrap:wrap;gap:.3rem}.wtd i{font-style:normal;font-size:.8rem;background:#f2f4f7;border-radius:6px;padding:.1rem .45rem;color:var(--muted)}.wtd1{font-size:.85rem;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.wtc{display:flex;flex-wrap:wrap;gap:.3rem}.chip{font-size:.75rem;font-weight:600;border-radius:999px;padding:.1rem .55rem;background:#eef1f4;color:#4a5565;text-decoration:none}.chip.ok{background:#e5f4ec;color:#1f7a4a}.chip.warn{background:#fdf1dc;color:#9a6200}.wtt.done .wtx b{text-decoration:line-through;color:var(--muted)}.wtt.done label{text-decoration:none}.wtg{display:flex;align-items:center;gap:.6rem;margin:.8rem 0 .2rem;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.wtg:after{content:'';flex:1;height:1px;background:var(--line)}
+.wtt label{align-items:flex-start}.wtt input[type=checkbox]{margin-top:.15rem}.wtx{display:flex;flex-direction:column;gap:.3rem;min-width:0}.wtx b{font-weight:600}.wtd{display:flex;flex-wrap:wrap;gap:.3rem}.wtd i{font-style:normal;font-size:.8rem;background:#f2f4f7;border-radius:6px;padding:.1rem .45rem;color:var(--muted)}.wtd1{font-size:.85rem;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.wtc{display:flex;flex-wrap:wrap;gap:.3rem}.chip{font-size:.75rem;font-weight:600;border-radius:999px;padding:.1rem .55rem;background:#eef1f4;color:#4a5565;text-decoration:none}.chip.ok{background:#e5f4ec;color:#1f7a4a}.chip.warn{background:#fdf1dc;color:#9a6200}.chip.bad{background:#fde8e8;color:#b42318}.chip.by{background:#e7eef9;color:#2f5ea8}.wtr.asg{border-left:4px solid #3b6fb6}.wtt.done .wtx b{text-decoration:line-through;color:var(--muted)}.wtt.done label{text-decoration:none}.wtg{display:flex;align-items:center;gap:.6rem;margin:.8rem 0 .2rem;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.wtg:after{content:'';flex:1;height:1px;background:var(--line)}
 .ogsum{display:flex;gap:.6rem;flex-wrap:wrap;margin:0 0 1rem}
 .ogsum>div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:.6rem .9rem;min-width:130px}.ogsum b{display:block;font-size:1.5rem}
 .ogt td{vertical-align:top}
@@ -2011,6 +2013,15 @@ function wtTask(t){
     (parts.length > 1 ? '<span class="wtd">' + parts.slice(0, 4).map(function(p){ return "<i>" + esc(p) + "</i>"; }).join("") + (parts.length > 4 ? "<i>+" + (parts.length - 4) + " more</i>" : "") + "</span>" : det ? '<span class="wtd1">' + esc(det) + "</span>" : "") +
     (chips.length ? '<span class="wtc">' + chips.join("") + "</span>" : "") + "</span></label></div>";
 }
+// tasks given by HR / management: on top of My tasks, with who gave it and by when
+function asgList(st){
+  var a = st.assigned || []; if (!a.length) return "";
+  return '<div class="wtg"><span>Assigned by management · ' + a.filter(function(t){ return !t.doneAt; }).length + ' open</span></div><div class="wtl">' + a.map(function(t){
+    var due = dayOfMs(t.dueAt), late = !t.doneAt && t.overdue;
+    return '<div class="wtr wtt asg' + (t.doneAt ? " done" : "") + '"><label><input type="checkbox" data-asg="' + esc(t.id) + '"' + (t.doneAt ? " checked" : "") + '><span class="wtx"><b>' + esc(t.title) + "</b>" + (t.detail ? '<span class="wtd1">' + esc(t.detail) + "</span>" : "") +
+      '<span class="wtc"><span class="chip by">From ' + esc(t.by || "management") + '</span><span class="chip ' + (t.doneAt ? "ok" : late ? "bad" : "warn") + '">' + (t.doneAt ? "Done " + time(t.doneAt) : (late ? "Overdue · " : "Due ") + (due === S.me.today ? "today" : shortDate(due))) + "</span></span></span></label></div>";
+  }).join("") + "</div>";
+}
 function wtList(st){
   var todo = st.tasks.filter(function(t){ return !t.done; }), done = st.tasks.filter(function(t){ return t.done; });
   return (todo.length ? '<div class="wtg"><span>Still to do · ' + todo.length + '</span></div><div class="wtl">' + todo.map(wtTask).join("") + "</div>" : '<p class="meta" style="margin:.4rem 0">Nothing left for today 🎉</p>') +
@@ -2028,10 +2039,11 @@ function wtCard(st){
   var push = wtPushState();
   box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + st.done + " of " + st.total + " done</span></h2>" +
     srcLine + '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
-    wtList(st) + actLine + errLine +
+    asgList(st) + wtList(st) + actLine + errLine +
     '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 2-hourly check.</p>') +
     '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
     (push === "off" ? '<div class="banner red" style="margin:.7rem 0 0"><span><b>Turn on alerts on this device</b> – the 2-hourly check comes as a notification even when the dashboard is closed.</span><button class="btn sm" id="wtalert" type="button">Turn on alerts</button></div>' : push === "blocked" ? '<p class="meta" style="margin-top:.7rem">Alerts are blocked for this site in your browser settings – allow notifications for the dashboard so the 2-hourly check reaches you.</p>' : push === "iphone" ? '<p class="meta" style="margin-top:.7rem">On iPhone: tap Share → <b>Add to Home Screen</b>, open the dashboard from there and turn on alerts – then the 2-hourly check reaches you.</p>' : "");
+  box.querySelectorAll("[data-asg]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/tasks/" + c.dataset.asg, {method: "PATCH", body: {done: c.checked}}).then(function(){ toast(c.checked ? "Done – they have been told" : "Marked as not done"); wtCard(); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   box.querySelectorAll("[data-wtick]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/worktime/tick", {method: "POST", body: {task: /^s:/.test(c.dataset.wtick) ? c.dataset.wtick : +c.dataset.wtick, done: c.checked}}).then(function(r){ S.wt = r; wtCard(r); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   document.getElementById("wtupd").onclick = function(){ wtAsk(S.wt || st, true); };
   var wf = document.getElementById("wtfresh"); if (wf) wf.onclick = function(){ wf.disabled = true; wf.textContent = "Reading your sheet…"; wtCard("fresh"); };
@@ -2396,85 +2408,127 @@ function embedUrl(u){
   return {kind: "video", src: u};
 }
 // the built-in narrated tour: slides made from the induction summary, read out by the browser's voice
-function tourSlides(d){
-  var P = d.parts, short = function(x){ return String(x).split(/ – | \(|\. /)[0].replace(/\.$/, ""); };
-  var sl = [{kick: d.name + " induction", h: "Welcome to " + d.name, p: P.purpose}];
-  sl.push({kick: "Every day", h: "Your day on the dashboard", list: P.day.map(short), ol: true});
-  if (P.tasks.length) sl.push({kick: "What you do", h: "Your daily tasks", list: P.tasks.slice(0, 7)});
-  if (P.where.length) sl.push({kick: "Where the work is kept", h: "The sheets you will use", list: P.where.slice(0, 6).map(function(w){ return w.name + (w.people > 1 ? " – used by " + w.people + " people" : w.kind === "Department sheet" ? " – department sheet" : ""); })});
-  var pr = Object.keys(P.projects || {});
-  if (pr.length) sl.push({kick: "Projects", h: "Projects you will hear about", list: pr.map(function(k){ return stg(k)[0] + ": " + P.projects[k].n + " – " + P.projects[k].names.slice(0, 3).map(shortName).join(", "); })});
-  sl.push({kick: "You are ready", h: "Who to ask", p: (P.team.length ? "Your team has " + P.team.length + " people – ask any of them. " : "") + "HR helps with anything about the dashboard, attendance or leave. Welcome aboard!"});
-  return sl;
+// ── Department → Induction: a narrated walk-through of the dashboard for the department (public/tour/<dept>.mp3) ──
+// The slides follow the recorded voice: each part takes its share of the recording by the length of its words.
+function tourCss(){
+  if (document.getElementById("tourcss")) return;
+  var st = document.createElement("style"); st.id = "tourcss";
+  st.textContent =
+    ".tv{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#0b2f2b;color:#fff;box-shadow:0 18px 50px -20px rgba(8,40,36,.55);user-select:none}" +
+    ".tv .sl{position:absolute;inset:0;opacity:0;transition:opacity .6s ease;pointer-events:none;z-index:0}.tv .sl.on{opacity:1;z-index:1}" +
+    ".tv .txt{position:absolute;inset:0;padding:6% 7% 15%;display:flex;flex-direction:column;justify-content:center;background:radial-gradient(120% 90% at 85% 10%,#1b8a7c 0,#0f5e55 45%,#0b2f2b 100%)}" +
+    ".tv .kick{font-size:clamp(.62rem,1.05vw,.8rem);letter-spacing:.16em;text-transform:uppercase;opacity:.75;margin-bottom:.6em}" +
+    ".tv h2{color:#fff;font-family:Fraunces,Georgia,serif;font-size:clamp(1.25rem,3.2vw,2.5rem);margin:0 0 .5em;line-height:1.15}" +
+    ".tv p{font-size:clamp(.8rem,1.6vw,1.2rem);line-height:1.55;margin:0;max-width:46em;opacity:.95}" +
+    ".tv [data-f]{opacity:0;transform:translateY(10px);transition:opacity .5s ease,transform .5s ease}.tv [data-f].in{opacity:1;transform:none}" +
+    ".tv .work{display:grid;grid-template-columns:1fr 1fr;gap:.5em 1.4em;margin-top:.3em;font-size:clamp(.66rem,1.25vw,.95rem)}" +
+    ".tv .work div{display:flex;gap:.6em;align-items:flex-start;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:.5em .7em}.tv .work i{font-style:normal;flex:none;width:1.6em;height:1.6em;border-radius:50%;background:#fff;color:#0f6e64;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:.85em}" +
+    ".tv .scr{position:absolute;inset:0;background:#eef1f4;overflow:hidden}.tv .zm{position:absolute;inset:0;transform-origin:var(--ox,30%) var(--oy,30%);transition:transform 7s ease-out}.tv .sl.on .zm{transform:scale(1.1)}.tv .scr img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top left}" +
+    ".tv .hl{position:absolute;border:3px solid #ffb020;border-radius:12px;box-shadow:0 0 0 9999px rgba(6,30,27,.5),0 0 24px rgba(255,176,32,.7);opacity:0;transition:opacity .45s ease,left .6s ease,top .6s ease,width .6s ease,height .6s ease}.tv .hl.in{opacity:1}" +
+    ".tv .cap{position:absolute;left:4%;top:5%;background:#fff;color:#12312d;border-radius:12px;padding:.55em .9em;font-weight:700;font-size:clamp(.72rem,1.4vw,1.05rem);box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:60%}.tv .cap small{display:block;font-weight:500;color:#5a6b68;font-size:.8em;margin-top:.15em}" +
+    ".tv .gs{background:#fff;color:#1f2a28;border-radius:12px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.3);font-size:clamp(.55rem,1.05vw,.82rem);margin-top:.4em}" +
+    ".tv .gs .bar{background:#0f9d58;color:#fff;padding:.45em .9em;font-weight:700;display:flex;gap:.6em;align-items:center}.tv .gs table{width:100%;border-collapse:collapse}.tv .gs th{background:#f1f3f4;color:#3c4043;font-weight:700;text-align:left}.tv .gs th,.tv .gs td{border:1px solid #e0e3e6;padding:.4em .6em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:14em}" +
+    ".tv .gs .tabs{display:flex;gap:.3em;background:#f1f3f4;padding:.35em .6em}.tv .gs .tabs span{padding:.25em .8em;border-radius:6px 6px 0 0;color:#5f6368}.tv .gs .tabs span.on{background:#fff;color:#0f9d58;font-weight:700;box-shadow:inset 0 -2px #0f9d58}" +
+    ".tv .ok{background:#e6f4ea;color:#137333;border-radius:999px;padding:.05em .6em;font-weight:700}.tv .pend{background:#fef7e0;color:#b06000;border-radius:999px;padding:.05em .6em;font-weight:700}" +
+    ".tv .ppl{display:flex;flex-wrap:wrap;gap:.8em;margin-top:.6em}.tv .ppl div{display:flex;align-items:center;gap:.6em;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);border-radius:999px;padding:.35em 1em .35em .35em;font-size:clamp(.7rem,1.3vw,1rem)}.tv .ppl b{width:2.2em;height:2.2em;border-radius:50%;background:#fff;color:#0f6e64;display:flex;align-items:center;justify-content:center;font-size:.85em}.tv .ppl small{opacity:.7;margin-left:.2em}" +
+    ".tv .chipz{display:flex;flex-wrap:wrap;gap:.6em;margin-top:.5em}.tv .chipz span{background:#fff;color:#0f6e64;border-radius:10px;padding:.5em .9em;font-weight:700;font-size:clamp(.7rem,1.3vw,1rem)}" +
+    ".tv .sub{position:absolute;left:50%;bottom:4.2em;transform:translateX(-50%);max-width:86%;background:rgba(0,0,0,.62);color:#fff;border-radius:8px;padding:.35em .8em;font-size:clamp(.66rem,1.25vw,.95rem);line-height:1.4;text-align:center;z-index:3;transition:opacity .3s}.tv .sub:empty{opacity:0}" +
+    ".tv .ctl{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;align-items:center;gap:.5rem;padding:.5rem .9rem .6rem;background:linear-gradient(transparent,rgba(0,0,0,.55))}.tv .ctl button{background:rgba(255,255,255,.16);border:0;color:#fff;border-radius:999px;padding:.38rem .8rem;font:inherit;font-size:.82rem;cursor:pointer}.tv .ctl button:hover{background:rgba(255,255,255,.28)}" +
+    ".tv .seek{flex:1;display:flex;gap:3px;cursor:pointer;padding:.5rem 0}.tv .seek span{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden}.tv .seek span i{display:block;height:100%;width:0;background:#ffb020}.tv .tm{font-size:.78rem;opacity:.85;min-width:5.5em;text-align:right}" +
+    ".tv .big{position:absolute;inset:0;z-index:5;border:0;cursor:pointer;color:#fff;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8rem;background:radial-gradient(120% 90% at 85% 10%,#1b8a7c 0,#0f5e55 45%,#0b2f2b 100%)}.tv .big .pl{width:84px;height:84px;border-radius:50%;background:#fff;color:#0f6e64;display:flex;align-items:center;justify-content:center;font-size:2rem;padding-left:6px;box-shadow:0 0 0 12px rgba(255,255,255,.15)}.tv .big b{font-size:clamp(1rem,2.4vw,1.6rem);font-family:Fraunces,Georgia,serif}.tv .big span{opacity:.8;font-size:.9rem}";
+  document.head.appendChild(st);
 }
+// the screens shown in the walk-through, and where to point on each (left, top, width, height in % of the screen)
+var TOUR_SCR = {
+  tasks: {img: "tasks.jpg", cap: "Department → My tasks", steps: [{f: 0, box: [0.5, 29.8, 15.6, 6.6], txt: "1. Department, in the left menu"}, {f: 0.3, box: [25.3, 17, 7.6, 5.8], txt: "2. The My tasks tab"}, {f: 0.55, box: [19.9, 63.6, 76.5, 36], txt: "3. Still to do – then Done today"}]},
+  assigned: {img: "tasks.jpg", cap: "Assigned by management", steps: [{f: 0, box: [19.9, 37.6, 76.5, 25.6], txt: "Tasks from HR or management – who gave it, and the due date"}, {f: 0.62, box: [21, 41.4, 3.2, 4.8], txt: "Tick it when it is done – they are told"}]},
+  add: {img: "sheets.jpg", cap: "Add your work sheet", steps: [{f: 0, box: [18.6, 20.4, 79.2, 37.6], txt: "My sheets – at the bottom of My tasks"}, {f: 0.35, box: [19.6, 32.8, 68, 5.4], txt: "Share your sheet with this Google account, as a Viewer"}, {f: 0.62, box: [19.6, 41.4, 72, 9.8], txt: "Paste the sheet’s link and press Add"}]},
+};
 function tourPlayer(el, d){
-  var slides = tourSlides(d), i = 0, playing = false, timer = null, sound = "speechSynthesis" in window;
-  var say = function(s){ return s.h + ". " + (s.p || "") + (s.list ? " " + s.list.join(". ") : ""); };
-  var mins = Math.max(1, Math.round(slides.reduce(function(n, s){ return n + say(s).split(" ").length; }, 0) / 150));
-  el.innerHTML = '<div class="tour">' + slides.map(function(s, k){ var tag = s.ol ? "ol" : "ul"; return '<div class="sl" data-sl="' + k + '"><div class="kick">' + esc(s.kick) + "</div><h2>" + esc(s.h) + "</h2>" + (s.p ? "<p>" + esc(s.p) + "</p>" : "") + (s.list ? "<" + tag + ">" + s.list.map(function(x, j){ return '<li style="transition-delay:' + (0.25 + j * 0.35) + 's">' + esc(x) + "</li>"; }).join("") + "</" + tag + ">" : "") + "</div>"; }).join("") +
-    '<div class="bar">' + slides.map(function(){ return "<span><i></i></span>"; }).join("") + '</div><div class="ctl"><button type="button" data-t="prev" aria-label="Back">◀</button><button type="button" data-t="play">Play</button><button type="button" data-t="next" aria-label="Next">▶</button><span class="sp"></span>' + (sound ? '<button type="button" data-t="snd">Sound on</button>' : "") + '</div><button type="button" class="big" data-t="start"><span>▶</span>Watch the ' + esc(d.name) + " tour · about " + mins + " min</button></div>";
-  var root = el.querySelector(".tour"), bars = root.querySelectorAll(".bar i"), pb = root.querySelector('[data-t="play"]');
-  var show = function(k){ i = Math.max(0, Math.min(slides.length - 1, k)); root.querySelectorAll(".sl").forEach(function(x, j){ x.classList.toggle("on", j === i); }); bars.forEach(function(b, j){ b.style.transition = "none"; b.style.width = j < i ? "100%" : "0"; }); };
-  var stop = function(){ playing = false; clearTimeout(timer); if (sound && window.speechSynthesis) speechSynthesis.cancel(); pb.textContent = "Play"; var b = bars[i]; if (b) { var w = getComputedStyle(b).width; b.style.transition = "none"; b.style.width = w; } };
-  var run = function(){
-    if (!playing) return;
-    var s = slides[i], text = say(s), ms = Math.max(6000, text.split(" ").length * 420);
-    var b = bars[i]; b.style.transition = "none"; b.style.width = "0"; void b.offsetWidth; b.style.transition = "width " + ms + "ms linear"; b.style.width = "100%";
-    var next = function(){ if (!playing) return; if (i < slides.length - 1) { show(i + 1); run(); } else { stop(); bars.forEach(function(x){ x.style.width = "100%"; }); } };
-    if (sound && window.speechSynthesis) {
-      speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(text), vs = speechSynthesis.getVoices();
-      u.voice = vs.find(function(v){ return /en-IN/i.test(v.lang); }) || vs.find(function(v){ return /^en/i.test(v.lang); }) || null; u.rate = 1;
-      var done = false; u.onend = function(){ if (!done) { done = true; clearTimeout(timer); timer = setTimeout(next, 700); } };
-      timer = setTimeout(function(){ if (!done) { done = true; next(); } }, ms + 8000); speechSynthesis.speak(u);
-    } else timer = setTimeout(next, ms);
+  tourCss();
+  var P = d.parts, parts = P.tour || [], base = window.TOUR_BASE || location.pathname.replace(/\/$/, "") + "/tour/";
+  if (!parts.length) { el.innerHTML = '<div class="card"><p class="meta">The walk-through for this department is not ready yet.</p></div>'; return; }
+  var ini = function(n){ return String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(function(w){ return w[0].toUpperCase(); }).join(""); };
+  var today = new Date().toLocaleDateString("en-GB", {day: "2-digit", month: "short"});
+  var ex = P.workList[0] || "Today’s first task", ex2 = P.workList[1] || "Follow up pending work";
+  var slide = function(kind){
+    var sc = TOUR_SCR[kind];
+    if (sc) return '<div class="scr" style="--ox:' + (sc.steps[sc.steps.length - 1].box[0] + 10) + "%;--oy:" + (sc.steps[sc.steps.length - 1].box[1] + 5) + '%"><div class="zm"><img alt="" src="' + base + sc.img + '" loading="lazy"><div class="hl"></div></div><div class="cap">' + esc(sc.cap) + "<small></small></div></div>";
+    if (kind === "role") return '<div class="txt"><div class="kick">' + esc(d.name) + ' · your role</div><h2>Welcome to ' + esc(d.name) + '</h2><p data-f="0.15">' + esc(P.purpose) + "</p></div>";
+    if (kind === "work") return '<div class="txt"><div class="kick">Your work, every day</div><h2>What you do</h2><div class="work">' + P.workList.slice(0, 10).map(function(w, i, a){ return '<div data-f="' + (i / a.length * 0.8).toFixed(2) + '"><i>' + (i + 1) + "</i><span>" + esc(w) + "</span></div>"; }).join("") + "</div></div>";
+    if (kind === "sheet") {
+      var xt = P.extraTab || {name: "Activity", cols: ["Date", "Work"]};
+      return '<div class="txt"><div class="kick">Your own work sheet · the format</div><h2>Keep your work in one sheet</h2>' +
+        '<div class="gs" data-f="0"><div class="bar">▦ My work sheet</div><div data-gs="a"><table><tr><th>DATE</th><th>TASK ID</th><th>TASK</th><th>DETAILS</th><th>TASK ALLOTTED BY</th><th>STATUS</th></tr>' +
+        "<tr><td>" + today + "</td><td>T-001</td><td>" + esc(ex) + "</td><td>…</td><td>Manager</td><td><span class=\"pend\">Pending</span></td></tr><tr><td>" + today + "</td><td>T-002</td><td>" + esc(ex2) + '</td><td>…</td><td>HR</td><td><span class="ok">Done</span></td></tr></table></div>' +
+        '<div data-gs="b" style="display:none"><table><tr>' + xt.cols.map(function(c){ return "<th>" + esc(c.toUpperCase()) + "</th>"; }).join("") + "</tr><tr>" + xt.cols.map(function(c, i){ return "<td>" + (i === 0 ? today : "…") + "</td>"; }).join("") + "</tr></table></div>" +
+        '<div class="tabs"><span class="on" data-gt="a">Task Alloted</span><span data-gt="b">' + esc(xt.name) + "</span></div></div></div>";
+    }
+    if (kind === "dept") return '<div class="txt"><div class="kick">The department sheet</div><h2>What you update</h2>' + (P.deptSheets.length ? '<div class="chipz">' + P.deptSheets.map(function(n, i){ return '<span data-f="' + (i * 0.1).toFixed(2) + '">' + esc(n) + "</span>"; }).join("") + "</div>" : '<p data-f="0.1">Your own work sheet is your record – keep it up to date every day.</p>') + "</div>";
+    if (kind === "contact") return '<div class="txt"><div class="kick">You are not alone</div><h2>Who to ask</h2><div class="ppl">' + (P.contacts.length ? P.contacts.map(function(n, i){ return '<div data-f="' + (i * 0.06).toFixed(2) + '"><b>' + esc(ini(n)) + "</b>" + esc(n) + (P.hr.indexOf(n) > -1 ? "<small>HR</small>" : "") + "</div>"; }).join("") : "<div><b>HR</b>Ask HR</div>") + "</div></div>";
+    return '<div class="txt"><h2>' + esc(kind) + "</h2></div>";
   };
-  var play = function(){ playing = true; pb.textContent = "Pause"; run(); };
-  root.querySelector('[data-t="start"]').onclick = function(e){ e.currentTarget.remove(); show(0); play(); };
-  pb.onclick = function(){ if (playing) stop(); else play(); };
-  root.querySelector('[data-t="prev"]').onclick = function(){ var p = playing; stop(); show(i - 1); if (p) play(); };
-  root.querySelector('[data-t="next"]').onclick = function(){ var p = playing; stop(); show(i + 1); if (p) play(); };
-  var sb = root.querySelector('[data-t="snd"]'); if (sb) sb.onclick = function(){ sound = !sound; sb.textContent = sound ? "Sound on" : "Sound off"; if (!sound) speechSynthesis.cancel(); else if (playing) { stop(); play(); } };
-  show(0);
-  var watch = setInterval(function(){ if (!document.body.contains(root)) { clearInterval(watch); stop(); } }, 1000); // stop talking when they leave the page
+  var words = parts.map(function(p){ return p[1].length; }), total = words.reduce(function(a, b){ return a + b; }, 0);
+  var dur = total / 14.5, marks = [];
+  var calc = function(){ var acc = 0; marks = words.map(function(w){ var s = acc; acc += w / total * dur; return s; }); marks.push(dur); };
+  calc();
+  // subtitles: each part's sentences, timed by their length within the part
+  var subs = parts.map(function(p){ var ss = p[1].match(/[^.!?]+[.!?]+/g) || [p[1]], n = ss.reduce(function(a, s){ return a + s.length; }, 0), acc = 0; return ss.map(function(s){ var f = acc / n; acc += s.length; return {f: f, t: s.trim()}; }); });
+  var fmt = function(s){ s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); };
+  el.innerHTML = '<div class="tv">' + parts.map(function(p, i){ return '<div class="sl" data-sl="' + i + '">' + slide(p[0]) + "</div>"; }).join("") +
+    '<div class="sub"></div><div class="ctl"><button type="button" data-t="play" aria-label="Play">▶</button><button type="button" data-t="prev" aria-label="Back">⏮</button><button type="button" data-t="next" aria-label="Next">⏭</button><div class="seek">' + parts.map(function(){ return "<span><i></i></span>"; }).join("") + '</div><span class="tm"></span><button type="button" data-t="cc">Subtitles on</button><button type="button" data-t="snd">Sound on</button></div>' +
+    '<button type="button" class="big" data-t="start"><span class="pl">▶</span><b>' + esc(d.name) + ' – how your work runs on the dashboard</b><span>A guided walk-through · about ' + Math.max(1, Math.round(dur / 60)) + " min · with voice</span></button></div>";
+  var root = el.querySelector(".tv"), sls = root.querySelectorAll(".sl"), bars = root.querySelectorAll(".seek i"), sub = root.querySelector(".sub"), tm = root.querySelector(".tm"), pb = root.querySelector('[data-t="play"]');
+  var audio = new Audio(base + d.key + ".mp3"), useAudio = true, playing = false, vt = 0, last = 0, cur = -1, cc = true, raf = 0;
+  audio.preload = "auto";
+  audio.onloadedmetadata = function(){ if (isFinite(audio.duration) && audio.duration > 5) { dur = audio.duration; calc(); } };
+  audio.onerror = function(){ useAudio = false; };
+  audio.onended = function(){ stop(); vt = dur; draw(dur); };
+  var now = function(){ return useAudio ? audio.currentTime : vt; };
+  var draw = function(t){
+    var i = 0; while (i < parts.length - 1 && t >= marks[i + 1]) i++;
+    var f = Math.min(1, Math.max(0, (t - marks[i]) / Math.max(0.1, marks[i + 1] - marks[i])));
+    if (i !== cur) { sls.forEach(function(x, j){ x.classList.toggle("on", j === i); if (j !== i) x.querySelectorAll(".in").forEach(function(y){ y.classList.remove("in"); }); }); cur = i; }
+    var s = sls[i];
+    s.querySelectorAll("[data-f]").forEach(function(y){ y.classList.toggle("in", f >= +y.dataset.f); });
+    var sc = TOUR_SCR[parts[i][0]];
+    if (sc) { var st = sc.steps.filter(function(x){ return f >= x.f; }).pop(), hl = s.querySelector(".hl"); if (st) { hl.style.left = st.box[0] + "%"; hl.style.top = st.box[1] + "%"; hl.style.width = st.box[2] + "%"; hl.style.height = st.box[3] + "%"; hl.classList.add("in"); s.querySelector(".cap small").textContent = st.txt; } }
+    if (parts[i][0] === "sheet") { var b = f > 0.66; s.querySelector('[data-gs="a"]').style.display = b ? "none" : ""; s.querySelector('[data-gs="b"]').style.display = b ? "" : "none"; s.querySelectorAll("[data-gt]").forEach(function(x){ x.classList.toggle("on", (x.dataset.gt === "b") === b); }); }
+    bars.forEach(function(x, j){ x.style.width = j < i ? "100%" : j > i ? "0" : (f * 100).toFixed(1) + "%"; });
+    var line = subs[i].filter(function(x){ return f >= x.f; }).pop();
+    sub.textContent = cc && playing && line ? line.t : "";
+    tm.textContent = fmt(t) + " / " + fmt(dur);
+  };
+  var loop = function(ts){
+    if (!document.body.contains(root)) { stop(); return; } // they left the page
+    if (!useAudio && playing) { vt += (ts - (last || ts)) / 1000; if (vt >= dur) { vt = dur; stop(); } }
+    last = ts; draw(now());
+    if (playing) raf = requestAnimationFrame(loop);
+  };
+  var play = function(){ playing = true; pb.textContent = "⏸"; last = 0; if (useAudio) audio.play().catch(function(){ useAudio = false; }); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); };
+  var stop = function(){ playing = false; pb.textContent = "▶"; try { audio.pause(); } catch (e) {} cancelAnimationFrame(raf); sub.textContent = ""; };
+  var seek = function(t){ t = Math.max(0, Math.min(dur - 0.05, t)); if (useAudio) { try { audio.currentTime = t; } catch (e) {} } vt = t; draw(t); };
+  root.querySelector('[data-t="start"]').onclick = function(e){ e.currentTarget.remove(); seek(0); play(); };
+  pb.onclick = function(){ if (playing) stop(); else { if (now() >= dur - 0.2) seek(0); play(); } };
+  root.querySelector('[data-t="prev"]').onclick = function(){ seek(marks[Math.max(0, cur - (now() - marks[cur] < 2 ? 1 : 0))]); };
+  root.querySelector('[data-t="next"]').onclick = function(){ seek(marks[Math.min(parts.length - 1, cur + 1)]); };
+  root.querySelector(".seek").onclick = function(e){ var r = this.getBoundingClientRect(), k = Math.min(parts.length - 1, Math.floor((e.clientX - r.left) / r.width * parts.length)); seek(marks[k]); };
+  var cb = root.querySelector('[data-t="cc"]'); cb.onclick = function(){ cc = !cc; cb.textContent = cc ? "Subtitles on" : "Subtitles off"; draw(now()); };
+  var sb = root.querySelector('[data-t="snd"]'); sb.onclick = function(){ audio.muted = !audio.muted; sb.textContent = audio.muted ? "Sound off" : "Sound on"; };
+  draw(0);
 }
 function inductionView(box, key){
   indCss(); invCss();
-  box.innerHTML = '<section class="card"><p class="meta">Putting the induction together…</p></section>';
+  box.innerHTML = '<section class="card"><p class="meta">Loading the walk-through…</p></section>';
   cachedApi("/induction/" + encodeURIComponent(key)).then(function(d){
-    var again = function(){ if (S.apiCache) delete S.apiCache["/induction/" + encodeURIComponent(key)]; inductionView(box, key); }, P = d.parts;
-    var tools = d.canEdit ? '<details class="card" style="margin-bottom:1rem"><summary style="cursor:pointer"><b>Manage this induction</b> <span class="meta">– ' + (d.auto ? "automatic, made from the department’s tasks, sheets and projects" : (d.ai ? "guide written by the AI assistant" : "guide edited") + (d.by ? " by " + esc(d.by) : "") + (d.at ? " · " + when(d.at) : "")) + "</span></summary>" +
-      '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin:.8rem 0 .4rem"><button class="btn sm" id="indai" type="button" style="flex:0 0 auto">Write the guide with AI</button><button class="btn ghost sm" id="inded" type="button" style="flex:0 0 auto">Edit the guide</button>' + (d.auto ? "" : '<button class="btn ghost sm" id="indreset" type="button" style="flex:0 0 auto">Back to automatic</button>') + "</div>" +
-      '<label for="indvid">Your own video for this department (YouTube, Google Drive, Vimeo or .mp4) – leave empty for the built-in narrated tour</label><div class="row" style="gap:.5rem"><input id="indvid" type="url" placeholder="https://youtu.be/…" value="' + esc(d.video || "") + '" style="flex:1"><button class="btn ghost sm" id="indvsave" type="button" style="flex:0 0 auto">Save video</button></div></details>' : "";
-    var nTeam = P.team.length, nProj = Object.keys(P.projects).reduce(function(n, k){ return n + P.projects[k].n; }, 0);
-    var top = '<div class="indtop"><div id="indvideo"></div><div class="glance"><div class="purpose"><div class="meta" style="text-transform:uppercase;letter-spacing:.08em;font-size:.75rem;margin-bottom:.3rem">What ' + esc(d.name) + " does</div>" + esc(P.purpose) + '</div><div class="kpi"><b>' + nTeam + '</b><span>people in the team</span></div><div class="kpi"><b>' + P.tasks.length + '</b><span>daily tasks</span></div><div class="kpi"><b>' + P.where.length + '</b><span>sheets to know</span></div><div class="kpi"><b>' + nProj + "</b><span>projects</span></div></div></div>";
-    var body;
-    if (!d.auto) {
-      // the saved guide (AI or edited): one card per section
-      body = '<div class="indgrid">' + String(d.text).split(/\n(?=##\s)/).map(function(sec){ return mdLite(sec.replace(/^#\s[^\n]*\n?/, "").replace(/^##\s/, "### ")); }).filter(function(x){ return x.replace(/<[^>]+>/g, "").trim().length > 2; }).map(function(x){ return '<section class="card mdcard">' + x + "</section>"; }).join("") + "</div>";
-    } else {
-      body = '<div class="indgrid">' +
-        '<section class="card"><h3 style="margin:0 0 .4rem">Your day</h3><ol class="steps">' + P.day.map(function(x){ return "<li><span>" + esc(x) + "</span></li>"; }).join("") + "</ol></section>" +
-        (P.tasks.length ? '<section class="card"><h3 style="margin:0 0 .6rem">Your daily tasks</h3><ul class="tasklist">' + P.tasks.map(function(x){ return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></section>" : "") +
-        (P.where.length ? '<section class="card"><h3 style="margin:0 0 .6rem">Where the work is kept</h3><div class="wk">' + P.where.map(function(w){ return "<div><b>" + esc(w.name) + '</b><span class="meta">' + esc(w.kind) + (w.people > 1 ? " · used by " + w.people + " people" : "") + '</span><div class="cols">' + w.columns.map(function(c){ return "<span>" + esc(c) + "</span>"; }).join("") + "</div></div>"; }).join("") + "</div></section>" : "") +
-        (Object.keys(P.projects).length ? '<section class="card"><h3 style="margin:0 0 .6rem">Projects you will hear about</h3>' + Object.keys(P.projects).map(function(k){ var c = stg(k); return '<div style="margin:0 0 .7rem"><span class="pill" style="background:' + c[2] + ";color:" + c[1] + '">' + esc(c[0]) + " · " + P.projects[k].n + '</span><div class="meta" style="margin:.3rem 0 0">' + esc(P.projects[k].names.map(shortName).join(", ")) + (P.projects[k].n > P.projects[k].names.length ? "…" : "") + "</div></div>"; }).join("") + "</section>" : "") +
-        '<section class="card"><h3 style="margin:0 0 .4rem">Who to ask</h3><p style="margin:0">' + (nTeam ? "Your team has <b>" + nTeam + "</b> people – ask any of them about the work. " : "") + "HR helps with anything about the dashboard, attendance or leave.</p></section></div>";
-    }
-    box.innerHTML = tools + top + body;
+    var again = function(){ if (S.apiCache) delete S.apiCache["/induction/" + encodeURIComponent(key)]; inductionView(box, key); };
+    var tools = d.canEdit || (S.me.me.role === "hr") ? '<details class="card" style="margin-top:1rem"><summary style="cursor:pointer"><b>Use your own video instead</b> <span class="meta">– for HR and admin</span></summary>' +
+      '<label for="indvid" style="margin-top:.7rem">A YouTube, Google Drive, Vimeo or .mp4 link for ' + esc(d.name) + ' – leave empty for the walk-through above</label><div class="row" style="gap:.5rem"><input id="indvid" type="url" placeholder="https://youtu.be/…" value="' + esc(d.video || "") + '" style="flex:1"><button class="btn ghost sm" id="indvsave" type="button" style="flex:0 0 auto">Save video</button></div></details>' : "";
+    box.innerHTML = '<div id="indvideo"></div>' + tools;
     var vb = document.getElementById("indvideo");
     if (d.video) { var e = embedUrl(d.video); vb.innerHTML = e.kind === "frame" ? '<iframe class="vframe" src="' + esc(e.src) + '" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="' + esc(d.name) + ' induction video"></iframe>' : '<video class="vframe" controls preload="metadata" src="' + esc(e.src) + '"></video>'; }
     else tourPlayer(vb, d);
-    var ai = document.getElementById("indai"); if (ai) ai.onclick = function(){
-      if (!d.auto && !confirm("Write a new version with AI? The current one is replaced.")) return;
-      ai.disabled = true; ai.textContent = "Writing… (up to a minute)";
-      api("/induction/" + encodeURIComponent(key) + "/ai", {method: "POST"}).then(function(){ toast("Guide written"); again(); }).catch(function(e){ ai.disabled = false; ai.textContent = "Write the guide with AI"; fail(e); });
-    };
-    var ed = document.getElementById("inded"); if (ed) ed.onclick = function(){
-      var g = box.querySelector(".indgrid"); g.outerHTML = '<section class="card"><p class="meta" style="margin:0 0 .4rem">## for a section, - for a point, 1. for a step, **bold**.</p><textarea id="indta" rows="24" style="width:100%;font:13px/1.5 ui-monospace,Consolas,monospace">' + esc(d.text) + '</textarea><div class="row" style="gap:.5rem;margin-top:.5rem"><button class="btn sm" id="indsave" type="button" style="flex:0 0 auto">Save</button><button class="btn ghost sm" id="indcancel" type="button" style="flex:0 0 auto">Cancel</button></div></section>';
-      document.getElementById("indcancel").onclick = again;
-      document.getElementById("indsave").onclick = function(){ api("/induction/" + encodeURIComponent(key), {method: "POST", body: {text: document.getElementById("indta").value}}).then(function(){ toast("Saved"); again(); }).catch(fail); };
-    };
-    var rs = document.getElementById("indreset"); if (rs) rs.onclick = function(){ if (!confirm("Go back to the automatic version? The saved guide is removed.")) return; api("/induction/" + encodeURIComponent(key), {method: "POST", body: {text: ""}}).then(function(){ toast("Back to automatic"); again(); }).catch(fail); };
-    var vs = document.getElementById("indvsave"); if (vs) vs.onclick = function(){ api("/induction/" + encodeURIComponent(key) + "/video", {method: "POST", body: {url: document.getElementById("indvid").value}}).then(function(r){ toast(r.video ? "Video saved" : "Back to the built-in tour"); again(); }).catch(fail); };
+    var vs = document.getElementById("indvsave"); if (vs) vs.onclick = function(){ api("/induction/" + encodeURIComponent(key) + "/video", {method: "POST", body: {url: document.getElementById("indvid").value}}).then(function(r){ toast(r.video ? "Video saved" : "Back to the walk-through"); again(); }).catch(fail); };
   }).catch(function(e){ box.innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
 // tasks and DPRs of this department: the person's own, or the whole team's for HR / admin
@@ -2511,6 +2565,33 @@ function openDpr(x){
   dlg.onclick = function(e){ if (e.target === dlg) dlg.close(); };
   dlg.showModal(); dlg.scrollTop = 0;
 }
+function assignCard(){
+  var me = S.me.me; if (me.role !== "hr" && me.role !== "admin") return "";
+  return '<section class="card" id="asgcard" style="margin-bottom:1rem"><div class="sechead"><h2>Assign a task</h2><span class="meta">It shows on their My tasks as “Assigned by management”, with an alert and an email</span></div><p class="meta">Loading…</p></section>';
+}
+function assignWire(){
+  var card = document.getElementById("asgcard"); if (!card) return;
+  api("/assign").then(function(r){
+    var A = S.asg || (S.asg = {dept: "", uid: ""});
+    var ppl = function(){ return r.people.filter(function(p){ return !A.dept || p.depts.indexOf(A.dept) > -1; }).sort(function(a, b){ return a.name.localeCompare(b.name); }); };
+    var given = r.given.map(function(t){ return '<div class="gv' + (t.doneAt ? " done" : "") + '"><span class="chip ' + (t.doneAt ? "ok" : t.overdue ? "bad" : "warn") + '">' + (t.doneAt ? "Done" : t.overdue ? "Overdue" : "Open") + '</span><span class="gt"><b>' + esc(t.title) + '</b><span class="meta">' + esc(t.userName) + " · due " + esc(shortDate(dayOfMs(t.dueAt))) + (t.doneAt ? " · done " + when(t.doneAt) : "") + '</span></span><button class="btn ghost sm" type="button" data-gdel="' + esc(t.id) + '" aria-label="Remove">✕</button></div>'; }).join("");
+    card.innerHTML = '<div class="sechead"><h2>Assign a task</h2><span class="meta">Shows on their My tasks as “Assigned by management”, with an alert and an email</span></div>' +
+      '<form id="asgf" class="asgf"><div><label for="asd">Department</label><select id="asd"><option value="">All departments</option>' + r.depts.map(function(x){ return opt(x.key, x.name, A.dept); }).join("") + '</select></div>' +
+      '<div><label for="asu">Person</label><select id="asu" required><option value="">Choose…</option>' + ppl().map(function(p){ return opt(p.id, p.name + (p.email ? " · " + p.email : ""), A.uid); }).join("") + '</select></div>' +
+      '<div class="w"><label for="ast">Task</label><input id="ast" required maxlength="300" placeholder="e.g. Collect joining documents from the new hires"></div>' +
+      '<div class="w"><label for="asx">Details (optional)</label><textarea id="asx" rows="2" maxlength="1000"></textarea></div>' +
+      '<div><label for="asdue">Due</label><input id="asdue" type="date" value="' + S.me.today + '" min="' + S.me.today + '"></div><div style="align-self:end"><button class="btn" type="submit">Assign</button></div></form>' +
+      (given ? '<h3 style="margin:1rem 0 .4rem;font-size:.95rem">Tasks you gave</h3><div class="gvl">' + given + "</div>" : "");
+    document.getElementById("asd").onchange = function(){ A.dept = this.value; A.uid = ""; var u = document.getElementById("asu"); u.innerHTML = '<option value="">Choose…</option>' + ppl().map(function(p){ return opt(p.id, p.name + (p.email ? " · " + p.email : ""), ""); }).join(""); };
+    document.getElementById("asu").onchange = function(){ A.uid = this.value; };
+    document.getElementById("asgf").onsubmit = function(e){
+      e.preventDefault(); var btn = this.querySelector("button[type=submit]"); btn.disabled = true;
+      api("/assign", {method: "POST", body: {uid: document.getElementById("asu").value, title: document.getElementById("ast").value, detail: document.getElementById("asx").value, due: document.getElementById("asdue").value}})
+        .then(function(t){ toast("Assigned to " + t.userName); assignWire(); }).catch(function(er){ btn.disabled = false; fail(er); });
+    };
+    card.querySelectorAll("[data-gdel]").forEach(function(b){ b.onclick = function(){ if (confirm("Remove this task?")) api("/tasks/" + b.dataset.gdel, {method: "DELETE"}).then(assignWire).catch(fail); }; });
+  }).catch(function(e){ card.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
+}
 function deptOverview(box, d, key){
   var m = S.me, emp = !m.manager;
   box.innerHTML = '<p class="meta">Loading…</p>';
@@ -2531,7 +2612,7 @@ function deptOverview(box, d, key){
           return "<tr><td><b>" + esc(x.name) + "</b></td><td>" + (dp.some(function(y){ return y.date === m.today; }) ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td><td>" + mine(open).length + "</td><td>" + mine(doneW).length + "</td><td>" + (last ? shortDate(last.date) : "—") + "</td></tr>";
         }).join("") + "</tbody></table></div>";
     box.innerHTML = '<div class="kstrip">' + stats.map(function(x){ return "<div><b>" + x[1] + '</b><span>' + esc(x[0]) + "</span></div>"; }).join("") + "</div>" +
-      '<div class="board"><div>' + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>") +
+      '<div class="board"><div>' + assignCard() + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>") +
         '<section class="card"><div class="sechead"><h2>' + (emp ? "Your latest reports" : "Latest reports") + '</h2><button class="linkbtn" data-goview="' + (emp ? "dprs" : "tasks") + '">See all</button></div>' + (w.dprs.slice(0, 6).map(dprRow).join("") || '<p class="empty">No reports yet.</p>') + "</section>" +
         '<section class="card" style="margin-top:1rem"><div class="sechead"><h2>' + (emp ? "Your open tasks" : "Open tasks") + '</h2><button class="linkbtn" data-goview="tasks">See all</button></div>' + (sheetOn && left.length ? '<div class="wtl">' + left.slice(0, 6).map(function(t){ return wtTask(t).replace(/<input[^>]*>/, '<span class="dot"></span>'); }).join("") + "</div>" + (left.length > 6 ? '<p class="meta">+' + (left.length - 6) + " more on My tasks</p>" : "") : "") +
           (open.slice(0, 6).map(taskRow).join("") || (sheetOn && left.length ? "" : '<p class="empty">Nothing open.</p>')) +
@@ -2540,6 +2621,7 @@ function deptOverview(box, d, key){
     box.querySelectorAll("[data-goview]").forEach(function(b){ b.onclick = function(){ S.deptView = b.dataset.goview; dept(); }; });
     box.querySelectorAll("[data-dpr]").forEach(function(b){ b.onclick = function(){ openDpr(w.dprs.filter(function(x){ return x.id === b.dataset.dpr; })[0]); }; });
     wireTasks(function(){ deptOverview(box, d, key); });
+    assignWire();
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
 }
 // filter bar state for the Department lists
@@ -2898,9 +2980,10 @@ function invView(box, fresh){
         var c = stg(p.stage);
         var val = p.plain ? (p.value ? crText(p.value) : "—") : esc(p.valueText.join(" / "));
         return '<article class="pcard" style="--c:' + c[1] + ";--bg:" + c[2] + '"><div class="top"><div><div class="code">' + esc(p.code) + '</div><div class="loc">' + esc(p.location || "") + '</div></div><span class="stp">' + esc(p.stageName || c[0]) + "</span></div>" +
-          '<div class="units">' + (p.units ? "<b>" + p.units + '</b><span class="meta">' + (p.units === 1 ? "unit" : "units") + " left to sell</span>" : '<b style="font-size:1.2rem">Sold out</b>') + "</div>" +
+          '<button type="button" class="units ubtn" data-ucard aria-expanded="false">' + (p.units ? "<b>" + p.units + '</b><span class="meta">' + (p.units === 1 ? "unit" : "units") + ' left to sell · <u>see which</u></span>' : '<b style="font-size:1.2rem">Sold out</b>') + '</button><div class="uopen" hidden>' + unitsTable(p) + "</div>" +
           "<dl>" + (p.configs.length ? "<dt>Type</dt><dd>" + esc(p.configs.join(", ")) + "</dd>" : "") + (p.areas.length ? "<dt>Area</dt><dd>" + esc(p.areas.join(", ")) + "</dd>" : "") + "<dt>Value</dt><dd>" + val + "</dd>" + (p.rate ? "<dt>Rate</dt><dd>₹" + esc(p.rate.replace(/^₹/, "")) + " / sq ft</dd>" : "") + "</dl>" + vmBar(p) + "</article>";
       }).join("") || '<p class="empty">No project matches.</p>';
+      document.querySelectorAll("#invgrid [data-ucard]").forEach(function(b){ b.onclick = function(){ var o = b.nextElementSibling, on = o.hidden; o.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
     };
     var stChip = function(k, label, n){ return '<button class="chip" type="button" data-ist="' + k + '" aria-pressed="' + (f.st === k) + '">' + esc(label) + "<i>" + n + "</i></button>"; };
     box.innerHTML = head +
@@ -2931,15 +3014,22 @@ function flowView(box){
         inv.stages.map(function(s){
           var c = stg(s.key), list = s.projects.slice().sort(function(a, b){ return b.units - a.units; }), more = S.flMore === s.key;
           return '<div style="--c:' + c[1] + ";--bg:" + c[2] + '"><div class="fl-node" style="width:100%"><b>' + s.units + " units</b><span>" + esc(s.name) + " · " + plural(s.projects.length, "project") + "</span></div>" +
-            '<div class="fl-open" style="margin-top:.6rem;padding:.4rem .8rem">' + (more ? list : list.slice(0, 5)).map(function(p){ return '<div class="prow"><span><b>' + esc(p.code) + '</b> <span class="meta">' + esc(p.location || "") + '</span></span><span class="u">' + (p.units ? p.units + " left" : "sold out") + "</span>" + vmBar(p) + "</div>"; }).join("") +
+            '<div class="fl-open" style="margin-top:.6rem;padding:.4rem .8rem">' + (more ? list : list.slice(0, 5)).map(function(p){ return '<div class="prow"><span><b>' + esc(p.code) + '</b> <span class="meta">' + esc(p.location || "") + '</span></span><button type="button" class="u ubtn" data-urow aria-expanded="false">' + (p.units ? p.units + " left ▾" : "sold out") + "</button>" + vmBar(p) + '<div class="uopen" hidden>' + unitsTable(p) + "</div></div>"; }).join("") +
             (list.length > 5 ? '<button class="linkbtn" type="button" data-flmore="' + s.key + '" style="margin:.4rem 0">' + (more ? "Show fewer" : "Show all " + list.length) + "</button>" : "") + "</div></div>";
         }).join("") + "</div></div>" +
         '<div class="fl-sec">Visits to meetings</div><div class="funnel"><div style="background:#0f6e64;width:100%"><span>Site visits</span><span>' + t.visits + '</span></div><div style="background:#3b8f84;width:' + Math.max(28, pct(t.visits, t.meetings)) + '%"><span>Meetings</span><span>' + t.meetings + " · " + pct(t.visits, t.meetings) + "%</span></div></div>";
     }
     box.innerHTML = h;
     box.querySelectorAll("[data-flst]").forEach(function(b){ b.onclick = function(){ S.flOpen = S.flOpen === b.dataset.flst ? "" : b.dataset.flst; flowView(box); }; });
+    box.querySelectorAll("[data-urow]").forEach(function(b){ b.onclick = function(){ var o = b.parentNode.querySelector(".uopen"), on = o.hidden; o.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
     box.querySelectorAll("[data-flmore]").forEach(function(b){ b.onclick = function(){ S.flMore = S.flMore === b.dataset.flmore ? "" : b.dataset.flmore; flowView(box); }; });
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
+}
+// the units still to sell in one project, from the inventory sheet's rows
+function unitsTable(p){
+  var l = (p.list || []).filter(function(u){ return u.units > 0; });
+  if (!l.length) return '<p class="meta" style="margin:.4rem 0 0">' + (p.units ? "The sheet does not list the units one by one." : "Nothing left – sold out.") + "</p>";
+  return '<table class="ut"><thead><tr><th>Units</th><th>Type</th><th>Area</th><th>Value</th><th>Rate</th></tr></thead><tbody>' + l.map(function(u){ return "<tr><td><b>" + u.units + "</b></td><td>" + esc(u.config || "—") + "</td><td>" + esc(u.area || "—") + "</td><td>" + esc(/^\d+(\.\d+)?$/.test(u.value) ? "₹" + u.value + " Cr" : u.value || "—") + "</td><td>" + esc(u.rate ? "₹" + String(u.rate).replace(/^₹/, "") : "—") + "</td></tr>"; }).join("") + "</tbody></table>";
 }
 function allProjects(){
   var view = S.apView || "summary";
