@@ -2140,7 +2140,8 @@ router.post('/api/worktime/report/send', admin, h(async () => worktime.sendRepor
 router.get('/api/push/key', h(() => ({ key: worktime.pushKey() })));
 router.post('/api/push/subscribe', h((req) => worktime.subscribe(req.u, req.body || {})));
 router.get('/api/push/next', h((req) => worktime.nextMsg(req.u)));
-router.post('/api/push/test', h(async (req) => ({ sent: await worktime.pushTo(req.u.id, { title: 'Govianu alerts are on', body: 'You will get the 2-hourly “what are you doing?” here.', tag: 'wt-test' }) })));
+// alerts just turned on while the 2-hour update is already due: that question comes instead of the test message
+router.post('/api/push/test', h(async (req) => ({ sent: await worktime.pushTo(req.u.id, worktime.state(req.u).checkDue ? { title: 'Your 2-hour update', body: 'Alerts are on. What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now' } : { title: 'Govianu alerts are on', body: 'You will get the 2-hourly “what are you doing?” here.', tag: 'wt-test' }) })));
 
 const crmBase = () => (process.env.CRM_URL || 'https://hub.govianu.com/crm').replace(/\/$/, '');
 router.get('/api/wa-sim', h((req) => { adminOnly(req); return { ...wasim.info(crmBase()), summary: wasim.summary(String(req.query.date || today()).slice(0, 10), Math.min(31, Math.max(1, Number(req.query.days) || 1))) }; }));

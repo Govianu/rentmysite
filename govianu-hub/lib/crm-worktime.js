@@ -220,6 +220,7 @@ async function pushTo(uid, msg) {
   }
   return ok;
 }
+const REPEAT_MIN = 15, REPEATS = 4;
 const hrPeople = () => D.db.users.filter((u) => u.active !== false && u.role === 'hr');
 
 // every minute: ask people for their update, tell HR who has not logged in / is not answering
@@ -228,7 +229,12 @@ function pushTick(at = D.now()) {
   let changed = false;
   for (const u of staff()) {
     const s = state(u, at);
-    if (s.checkDue && once(`${d}|wtask|${u.id}|${s.dueAt}`)) { changed = true; pushTo(u.id, { title: 'Your 2-hour update', body: 'What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now' }); }
+    // the 2-hour question: when it falls due, then again every 15 min (4 in all) until they answer – a missed push
+    // (phone asleep, browser closed, alerts turned on only after it was due) gets another chance
+    if (s.checkDue) {
+      const k = Math.min(REPEATS - 1, Math.floor(s.lateBy / REPEAT_MIN));
+      if (once(`${d}|wtask|${u.id}|${s.dueAt}${k ? '|' + k : ''}`)) { changed = true; pushTo(u.id, { title: k ? `Reminder: your 2-hour update (${s.lateBy} min late)` : 'Your 2-hour update', body: 'What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now' }); }
+    }
     if (s.noAnswer && once(`${d}|wtnoans|${u.id}|${s.dueAt}`)) {
       changed = true;
       for (const h of hrPeople()) if (h.id !== u.id) pushTo(h.id, { title: `${u.name} is not answering`, body: `No update for ${s.lateBy} min after their 2-hour check. Please check on them.`, tag: 'wt-hr-' + u.id, url: './#activity' });
