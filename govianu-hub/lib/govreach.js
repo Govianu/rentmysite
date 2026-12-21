@@ -311,7 +311,7 @@ async function sendTick() {
     if ((s.day.by[snd.key] || 0) >= set.perDay) { full.push(snd.number); continue; }
     if (now() - (s.lastBy[snd.key] || 0) < gap) { waiting++; continue; }
     const tpl = await opener(snd.key);
-    if (!tpl) { noTpl.push(snd.number + ' (template ' + ((await templateStatus(HI_NAME, snd.key).catch(() => '')) || 'unknown') + ')'); continue; } // this number's template is not approved / WhatsApp did not answer
+    if (!tpl) { const why = 'template ' + ((await templateStatus(HI_NAME, snd.key).catch(() => '')) || 'unknown'); noTpl.push(snd.number + ' (' + why + ')'); (s.whyBy ||= {})[snd.key] = { at: now(), text: 'cannot use the message template (' + why + ')' }; continue; } // this number's template is not approved / WhatsApp did not answer
     const r = nextQueued(); if (!r) break;
     await sendOne(r, snd, tpl);
     first ||= r;
@@ -339,10 +339,13 @@ async function sendOne(r, snd = { key: 'govianu', number: MAIN_NUMBER() }, tpl =
     else await engine.hubSend(null, r.phone, { template: TEMPLATE_NAME, templateBody: { name, interest: r.interest }, shownText: TEXT.replace('{{name}}', name).replace('{{interest}}', r.interest), by: 'campaign' });
     Object.assign(r, { status: 'sent', sentAt: now(), from: snd.number, via: snd.key, template: tpl });
     s.lastSentAt = now(); s.day.n++; s.lastBy[snd.key] = now(); s.day.by[snd.key] = (s.day.by[snd.key] || 0) + 1;
+    if (s.whyBy) delete s.whyBy[snd.key];
     logActivity(null, 'campaign', lead, `Re-approach WhatsApp sent from ${snd.number} (${r.kind === 'Visit' ? 'visited' : 'enquired'} ${new Date(r.enquiryAt).toLocaleDateString('en-IN')} – ${r.interest})`);
   } catch (e) {
     Object.assign(r, { status: 'failed', error: String(e.message).slice(0, 120), from: snd.number, via: snd.key });
     s.lastSentAt = now(); s.lastBy[snd.key] = now();
+    s.day.fail ||= {}; s.day.fail[snd.key] = (s.day.fail[snd.key] || 0) + 1; // shown next to the number
+    (s.whyBy ||= {})[snd.key] = { at: now(), text: 'last message failed: ' + String(e.message).slice(0, 140) };
     // WhatsApp limiting this number: stop sending from it and say so (the others carry on)
     const perPerson = /131049|131026|131050|131047|131056|healthy ecosystem|each person|not on whatsapp|turned off marketing|this person/i.test(e.message);
     if (!perPerson && /131048|\b368\b|130429|quality|spam|blocked|rate limit/i.test(e.message)) {
@@ -501,7 +504,7 @@ function failReasons() {
 function stats() {
   const s = st();
   return { settings: settings(), counts: counts(), total: Object.keys(s.rows).length, sentToday: s.day.date === today() ? s.day.n : 0, importedAt: s.importedAt || null, lastImport: s.lastImport || null,
-    senders: senders().map((x) => ({ ...x, today: s.day.date === today() ? (s.day.by || {})[x.key] || 0 : 0 })), opener: HI_TEXT, oldTemplate: TEMPLATE_NAME,
+    senders: senders().map((x) => ({ ...x, today: s.day.date === today() ? (s.day.by || {})[x.key] || 0 : 0, failed: s.day.date === today() ? (s.day.fail || {})[x.key] || 0 : 0, why: (s.whyBy || {})[x.key] || null })), opener: HI_TEXT, oldTemplate: TEMPLATE_NAME,
     numbers: numbersList(), unlinkedIds: unlinkedIds(), aiOff: aiOff().length, spamList: spamList(),
     sync: s.sync, sheet: sheetId() ? `https://docs.google.com/spreadsheets/d/${sheetId()}/edit` : '', source: Boolean(sourceId()), serviceEmail: serviceEmail(), template: HI_NAME, sent: sentList(), failReasons: failReasons(), why: s.why && now() - s.why.at < 10 * 60_000 ? s.why.text : '' };
 }
