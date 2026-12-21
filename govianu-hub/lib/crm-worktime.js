@@ -32,6 +32,8 @@ const GENERIC = ['Plan the day and send the POA', 'Finish the most important tas
 const DEF = { checkEvery: 120, noAnswer: 30, reportEvery: 180, office: null, anywhere: [] };
 const cfg = () => ({ ...DEF, tasks: {}, reportTo: '', ...(D.db.settings.worktime || {}) });
 const log = () => (D.db.worklog ||= []);
+// a length of time: minutes under an hour, otherwise hours to the nearest half ("5.5 hrs")
+const dur = (min) => { min = Math.max(0, Math.round(min)); if (min < 60) return `${min} min`; const h = Math.round(min / 30) / 2; return `${h} ${h === 1 ? 'hr' : 'hrs'}`; };
 const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const lines = (t) => String(t || '').split('\n').map((x) => x.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 15);
 const teamOf = (u) => D.deptsOf(u)[0] || (u.role === 'hr' ? 'hrop' : '');
@@ -45,6 +47,8 @@ function state(u, at = D.now()) {
   const d = D.today(), c = cfg();
   const mine = log().filter((x) => x.uid === u.id && x.date === d).sort((a, b) => a.at - b.at);
   const list = tasksFor(u), ticks = new Map(mine.filter((x) => x.kind === 'tick').map((x) => [x.task, x]));
+  // tasks from the person's own linked sheets (lib/crm-sheettasks.js) replace the department's standard list
+  const fromSheet = (D.sheetTasks && D.sheetTasks(u)) || null;
   const att = D.db.attendance.find((x) => x.uid === u.id && x.date === d) || null;
   const out = (D.db.outings || []).find((o) => o.uid === u.id && o.date === d && !o.back) || null;
   const leave = D.onLeave(u.id, d);
@@ -56,8 +60,11 @@ function state(u, at = D.now()) {
   const checkDue = working && at >= dueAt;
   const lateBy = checkDue ? Math.floor((at - dueAt) / 60_000) : 0;
   return {
-    tasks: list.map((title, i) => ({ i, title, done: ticks.has(i), at: ticks.get(i)?.at || null })),
-    done: list.filter((_, i) => ticks.has(i)).length, total: list.length,
+    ...(fromSheet && fromSheet.tasks.length
+      ? (() => { const t = fromSheet.tasks.map((x) => ({ i: x.key, title: x.title, detail: x.detail, status: x.status, tab: x.tab, sheet: x.sheet, date: x.date, src: 'sheet', fromSheet: x.done, done: x.done || ticks.has(x.key), at: ticks.get(x.key)?.at || null }));
+        return { tasks: t, done: t.filter((x) => x.done).length, total: t.length, source: 'sheet', sheetAt: fromSheet.at }; })()
+      : { tasks: list.map((title, i) => ({ i, title, done: ticks.has(i), at: ticks.get(i)?.at || null })), done: list.filter((_, i) => ticks.has(i)).length, total: list.length, source: 'standard', sheetAt: fromSheet ? fromSheet.at : null }),
+    activity: fromSheet ? fromSheet.activity : [],
     checkDue, dueAt: working ? dueAt : null, lateBy, noAnswer: checkDue && lateBy >= c.noAnswer, checkEvery: c.checkEvery,
     lastNow: lastNow && { text: lastNow.text, at: lastNow.at },
     working, loggedIn: Boolean(att?.in), loggedOut: Boolean(att?.out), inAt: att?.in || null, out: out && { reason: out.reason, note: out.note || '', at: out.out }, leave: Boolean(leave),
@@ -72,6 +79,14 @@ function trim() {
   D.db.worklog = l.filter((x) => x.date >= cut);
 }
 function tick(u, body) {
+  if (typeof body.task === 'string' && body.task.startsWith('s:')) {
+    const t = ((D.sheetTasks && D.sheetTasks(u)) || { tasks: [] }).tasks.find((x) => x.key === body.task);
+    if (!t) throw E(400, 'That task is no longer in your sheet – press Refresh');
+    const d = D.today(), l = log(), at = l.findIndex((x) => x.uid === u.id && x.date === d && x.kind === 'tick' && x.task === t.key);
+    if (body.done === false) { if (t.done) throw E(400, 'Your sheet says this is done – change the status in the sheet'); if (at >= 0) { l.splice(at, 1); D.save(); } }
+    else if (at < 0) add(u, { kind: 'tick', task: t.key, title: t.title, src: 'sheet' });
+    return state(u);
+  }
   const list = tasksFor(u), i = Number(body.task);
   if (!Number.isInteger(i) || !list[i]) throw E(400, 'Unknown task');
   const d = D.today(), l = log();
@@ -79,6 +94,13 @@ function tick(u, body) {
   if (body.done === false) { if (at >= 0) { l.splice(at, 1); D.save(); } }
   else if (at < 0) add(u, { kind: 'tick', task: i, title: list[i] });
   return state(u);
+}
+// a sheet row turned done: logged as a tick (once a day), so Ongoing tasks and the end-of-day report show it
+function sheetTick(u, t, at = D.now()) {
+  const d = D.today();
+  if (log().some((x) => x.uid === u.id && x.date === d && x.kind === 'tick' && x.task === t.key)) return false;
+  add(u, { kind: 'tick', task: t.key, title: t.title, src: 'sheet', at });
+  return true;
 }
 function checkIn(u, body) {
   // the 2-hourly update: what they did in the last 2 hours and what they will do next, both typed by hand
@@ -117,7 +139,7 @@ function statusOf(u, s, m) {
   if (s.leave) return ['On leave', ''];
   if (!s.loggedIn) return m >= D.shift(u, D.today()).in && D.workingFor(u.id, D.today()) ? ['Not logged in', 'bad'] : ['Not logged in yet', ''];
   if (s.loggedOut) return ['Logged out', ''];
-  if (s.noAnswer) return [`Not answering – ${s.lateBy} min`, 'bad'];
+  if (s.noAnswer) return [`Not answering – ${dur(s.lateBy)}`, 'bad'];
   if (s.checkDue) return ['Update due now', 'warn'];
   if (s.out) return ['Out – ' + s.out.reason + (s.out.note ? ': ' + s.out.note : ''), 'warn'];
   return ['Working', 'ok'];
@@ -233,11 +255,11 @@ function pushTick(at = D.now()) {
     // (phone asleep, browser closed, alerts turned on only after it was due) gets another chance
     if (s.checkDue) {
       const k = Math.min(REPEATS - 1, Math.floor(s.lateBy / REPEAT_MIN));
-      if (once(`${d}|wtask|${u.id}|${s.dueAt}${k ? '|' + k : ''}`)) { changed = true; pushTo(u.id, { title: k ? `Reminder: your 2-hour update (${s.lateBy} min late)` : 'Your 2-hour update', body: 'What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now' }); }
+      if (once(`${d}|wtask|${u.id}|${s.dueAt}${k ? '|' + k : ''}`)) { changed = true; pushTo(u.id, { title: k ? `Reminder: your 2-hour update (${dur(s.lateBy)} late)` : 'Your 2-hour update', body: 'What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now' }); }
     }
     if (s.noAnswer && once(`${d}|wtnoans|${u.id}|${s.dueAt}`)) {
       changed = true;
-      for (const h of hrPeople()) if (h.id !== u.id) pushTo(h.id, { title: `${u.name} is not answering`, body: `No update for ${s.lateBy} min after their 2-hour check. Please check on them.`, tag: 'wt-hr-' + u.id, url: './#activity' });
+      for (const h of hrPeople()) if (h.id !== u.id) pushTo(h.id, { title: `${u.name} is not answering`, body: `No update for ${dur(s.lateBy)} after their 2-hour check. Please check on them.`, tag: 'wt-hr-' + u.id, url: './#activity' });
     }
   }
   // not logged in by their log-in-by time (one notification per group)
@@ -299,4 +321,4 @@ function startTimer() {
   timer.unref?.();
 }
 
-module.exports = { init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, setSendPush: (fn) => { sendPush = fn; }, hm };
+module.exports = { tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, setSendPush: (fn) => { sendPush = fn; }, hm };

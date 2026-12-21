@@ -966,7 +966,9 @@ function gmailReturn(){
 }
 
 /* ───────── calls (MyOperator) ───────── */
-function mins(sec){ sec = sec || 0; return sec < 60 ? (sec ? sec + " sec" : "0 min") : Math.round(sec / 60) + " min"; }
+// minutes under an hour, otherwise hours to the nearest half ("5.5 hrs")
+function durText(min){ min = Math.max(0, Math.round(min || 0)); if (min < 60) return min + " min"; var h = Math.round(min / 30) / 2; return h + (h === 1 ? " hr" : " hrs"); }
+function mins(sec){ sec = sec || 0; return sec < 60 ? (sec ? sec + " sec" : "0 min") : durText(sec / 60); }
 function plural(n, one, many){ return n + " " + (n === 1 ? one : (many || one + "s")); }
 function telOf(p){ return String(p || "").replace(/[^\d+]/g, ""); }
 function showPhone(p){ return String(p || "").replace(/^91(\d{5})(\d{5})$/, "+91 $1 $2"); }
@@ -1978,17 +1980,23 @@ function today(){
 /* ───────── Daily tasks (10 per department, ticked), the 2-hourly "what are you doing now?", notifications, Team activity ───────── */
 function wtCard(st){
   var box = document.getElementById("wtbox"); if (!box) return;
-  if (!st) { api("/worktime/me").then(function(r){ S.wt = r; wtCard(r); }).catch(function(){ box.innerHTML = '<h2>My tasks today</h2><p class="meta">Could not load your tasks.</p>'; }); return; }
+  if (!st || st === "fresh") { api("/worktime/me" + (st === "fresh" ? "?fresh=1" : "")).then(function(r){ S.wt = r; wtCard(r); }).catch(function(){ box.innerHTML = '<h2>My tasks today</h2><p class="meta">Could not load your tasks.</p>'; }); return; }
+  var fromSheet = st.source === "sheet", tabs = {}; st.tasks.forEach(function(t){ if (t.tab) tabs[t.tab] = 1; });
+  var srcLine = fromSheet ? '<p class="meta" style="margin:-.2rem 0 .6rem">From your sheet' + (Object.keys(tabs).length ? " (" + esc(Object.keys(tabs).join(", ")) + ")" : "") + " – a task is ticked when its status in the sheet says Done. Read " + (st.sheetAt ? time(st.sheetAt) : "just now") + ' · <button class="linkbtn" id="wtfresh" type="button">Refresh</button></p>'
+    : '<p class="meta" style="margin:-.2rem 0 .6rem">' + (st.hasSheets ? "Your sheet has no open tasks for today (it needs a tab with a <b>Task</b> column and a <b>Status</b> column) – these are your department’s standard tasks. " + (st.sheetAt ? "Read " + time(st.sheetAt) + " · " : "") + '<button class="linkbtn" id="wtfresh" type="button">Refresh</button>' : "Your department’s standard tasks. Add your work sheet under <b>My sheets</b> below – then your tasks come from its Task tab and are ticked from its Status column.") + "</p>";
+  var actLine = st.activity && st.activity.length ? '<p class="meta" style="margin:.5rem 0 0">Today in your sheet: ' + st.activity.map(function(a){ return esc(a.tab) + " <b>" + a.n + "</b>"; }).join(" · ") + "</p>" : "";
+  var errLine = st.sheetError ? '<p class="err" style="margin:.4rem 0 0">' + esc(st.sheetError) + "</p>" : "";
   var pct = st.total ? Math.round(st.done * 100 / st.total) : 0;
   var push = wtPushState();
   box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + st.done + " of " + st.total + " done</span></h2>" +
-    '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
-    '<div class="wtl">' + st.tasks.map(function(t){ return '<div class="wtr' + (t.done ? " done" : "") + '"><label><input type="checkbox" data-wtick="' + t.i + '"' + (t.done ? " checked" : "") + "> " + esc(t.title) + "</label>" + (t.done ? '<span class="s">' + time(t.at) + "</span>" : "") + "</div>"; }).join("") + "</div>" +
+    srcLine + '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="wtl">' + st.tasks.map(function(t){ var sub = t.src === "sheet" ? [t.detail, t.status ? "Status: " + t.status : "", t.date ? dmy(t.date) : ""].filter(Boolean).join(" · ") : ""; return '<div class="wtr' + (t.done ? " done" : "") + '"><label><input type="checkbox" data-wtick="' + esc(String(t.i)) + '"' + (t.done ? " checked" : "") + (t.fromSheet ? ' disabled title="Done in your sheet"' : "") + "> " + esc(t.title) + (sub ? '<span class="meta" style="display:block;margin:.1rem 0 0 1.6rem;text-decoration:none">' + esc(sub) + "</span>" : "") + "</label>" + (t.done ? '<span class="s">' + (t.at ? time(t.at) : "in sheet") + "</span>" : "") + "</div>"; }).join("") + "</div>" + actLine + errLine +
     '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 2-hourly check.</p>') +
     '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
     (push === "off" ? '<div class="banner red" style="margin:.7rem 0 0"><span><b>Turn on alerts on this device</b> – the 2-hourly check comes as a notification even when the dashboard is closed.</span><button class="btn sm" id="wtalert" type="button">Turn on alerts</button></div>' : push === "blocked" ? '<p class="meta" style="margin-top:.7rem">Alerts are blocked for this site in your browser settings – allow notifications for the dashboard so the 2-hourly check reaches you.</p>' : push === "iphone" ? '<p class="meta" style="margin-top:.7rem">On iPhone: tap Share → <b>Add to Home Screen</b>, open the dashboard from there and turn on alerts – then the 2-hourly check reaches you.</p>' : "");
-  box.querySelectorAll("[data-wtick]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/worktime/tick", {method: "POST", body: {task: +c.dataset.wtick, done: c.checked}}).then(function(r){ S.wt = r; wtCard(r); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
+  box.querySelectorAll("[data-wtick]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/worktime/tick", {method: "POST", body: {task: /^s:/.test(c.dataset.wtick) ? c.dataset.wtick : +c.dataset.wtick, done: c.checked}}).then(function(r){ S.wt = r; wtCard(r); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   document.getElementById("wtupd").onclick = function(){ wtAsk(S.wt || st, true); };
+  var wf = document.getElementById("wtfresh"); if (wf) wf.onclick = function(){ wf.disabled = true; wf.textContent = "Reading your sheet…"; wtCard("fresh"); };
   var al = document.getElementById("wtalert"); if (al) al.onclick = function(){ wtPush(true, function(){ wtCard(S.wt); }); };
 }
 // notifications: "off" = can be turned on, "on", "blocked", "iphone" = needs Add to Home Screen, "none" = not possible
@@ -2278,6 +2286,7 @@ function deptViews(d, key){
   var emp = !S.me.manager, v = [["overview", "Overview", ""]];
   v.push(["tasks", emp ? "My tasks" : "Tasks", ""]); if (emp) v.push(["dprs", "My DPRs", ""]);
   (d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).forEach(function(t){ v.push([t.tab, t.label, t.total]); });
+  v.push(["induction", "Induction", ""]);
   return v;
 }
 function dept(){
@@ -2304,8 +2313,45 @@ function dept(){
     else if (v === "summary") summaryView(box, key);
     else if (v === "tasks") deptTasks(box, key);
     else if (v === "dprs") deptDprs(box, key);
+    else if (v === "induction") inductionView(box, key);
     else tableView(box, key, v);
   }).catch(fail);
+}
+// Department → Induction: how the department works, for new employees (HR / admin can write it in detail with AI and edit it)
+function mdLite(t){
+  var out = [], list = "";
+  var inline = function(x){ return esc(x).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>"); };
+  var close = function(){ if (list) { out.push("</" + list + ">"); list = ""; } };
+  String(t || "").split("\n").forEach(function(l){
+    var m;
+    if ((m = l.match(/^\s*#{1,2}\s+(.*)/)) && !/^\s*###/.test(l)) { close(); out.push((/^\s*#\s/.test(l) ? "<h2>" : '<h3 style="margin:1.2rem 0 .4rem">') + inline(m[1]) + (/^\s*#\s/.test(l) ? "</h2>" : "</h3>")); }
+    else if ((m = l.match(/^\s*###+\s+(.*)/))) { close(); out.push('<h4 style="margin:.9rem 0 .3rem">' + inline(m[1]) + "</h4>"); }
+    else if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push("<li>" + inline(m[1]) + "</li>"); }
+    else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push("<li>" + inline(m[1]) + "</li>"); }
+    else if (!l.trim()) close();
+    else { close(); out.push('<p style="margin:.4rem 0">' + inline(l) + "</p>"); }
+  });
+  close(); return out.join("");
+}
+function inductionView(box, key){
+  box.innerHTML = '<section class="card"><p class="meta">Putting the induction together from the department’s sheets…</p></section>';
+  api("/induction/" + encodeURIComponent(key)).then(function(d){
+    var again = function(){ inductionView(box, key); };
+    var tools = d.canEdit ? '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin:0 0 1rem;align-items:center"><button class="btn sm" id="indai" type="button" style="flex:0 0 auto">Write it in detail with AI</button><button class="btn ghost sm" id="inded" type="button" style="flex:0 0 auto">Edit</button>' + (d.auto ? "" : '<button class="btn ghost sm" id="indreset" type="button" style="flex:0 0 auto">Back to the automatic version</button>') +
+      '<span class="meta">' + (d.auto ? "Automatic – made from the department’s tasks, sheets and projects. Updates itself until you save your own version." : (d.ai ? "Written by the AI assistant" : "Edited") + (d.by ? " by " + esc(d.by) : "") + (d.at ? " · " + when(d.at) : "")) + "</span></div>" : "";
+    box.innerHTML = '<section class="card">' + tools + '<div id="indtxt" style="max-width:52rem;line-height:1.6">' + mdLite(d.text) + "</div></section>";
+    var ai = document.getElementById("indai"); if (ai) ai.onclick = function(){
+      if (!d.auto && !confirm("Write a new version with AI? The current one is replaced.")) return;
+      ai.disabled = true; ai.textContent = "Writing… (up to a minute)";
+      api("/induction/" + encodeURIComponent(key) + "/ai", {method: "POST"}).then(function(){ toast("Induction written"); again(); }).catch(function(e){ ai.disabled = false; ai.textContent = "Write it in detail with AI"; fail(e); });
+    };
+    var ed = document.getElementById("inded"); if (ed) ed.onclick = function(){
+      document.getElementById("indtxt").innerHTML = '<p class="meta" style="margin:0 0 .4rem"># for a heading, ## for a section, - for a point, 1. for a step, **bold**.</p><textarea id="indta" rows="26" style="width:100%;font:13px/1.5 ui-monospace,Consolas,monospace">' + esc(d.text) + '</textarea><div class="row" style="gap:.5rem;margin-top:.5rem"><button class="btn sm" id="indsave" type="button">Save</button><button class="btn ghost sm" id="indcancel" type="button">Cancel</button></div>';
+      document.getElementById("indcancel").onclick = again;
+      document.getElementById("indsave").onclick = function(){ api("/induction/" + encodeURIComponent(key), {method: "POST", body: {text: document.getElementById("indta").value}}).then(function(){ toast("Saved"); again(); }).catch(fail); };
+    };
+    var rs = document.getElementById("indreset"); if (rs) rs.onclick = function(){ if (!confirm("Go back to the automatic version? The saved one is removed.")) return; api("/induction/" + encodeURIComponent(key), {method: "POST", body: {text: ""}}).then(function(){ toast("Back to the automatic version"); again(); }).catch(fail); };
+  }).catch(function(e){ box.innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
 // tasks and DPRs of this department: the person's own, or the whole team's for HR / admin
 function deptWork(key){
@@ -2373,6 +2419,7 @@ function deptTasks(box, key){
       wireTasks(function(){ deptTasks(box, key); });
     };
     if (m.manager) { box.innerHTML = '<div id="mysheet"></div>'; mySheetInit(key); return; }
+    if (m.me.role !== "admin") { box.innerHTML = '<section class="card" id="wtbox" style="margin-bottom:1rem"><h2>My tasks today</h2><p class="meta">Loading…</p></section><div id="mysheet"></div>'; wtCard(); mySheetInit(key); return; }
     box.innerHTML = (m.me.role !== "admin" ? '<section class="card" id="wtbox" style="margin-bottom:1rem"><h2>My tasks today</h2><p class="meta">Loading…</p></section>' : "") + '<div id="mysheet"></div><div class="fbar"><input id="fq" type="search" placeholder="Search tasks" value="' + esc(f.q) + '">' +
       '<select id="fst" aria-label="Status">' + opt("", "Open and done", f.st) + opt("open", "Open only", f.st) + opt("done", "Done only", f.st) + "</select>" +
       (m.manager ? '<select id="fwho" aria-label="Person">' + opt("", "Everyone", f.who) + peopleOf(w.tasks).map(function(n){ return opt(n, n, f.who); }).join("") + "</select>" : "") + '</div><div id="dlist"></div>';
@@ -2653,14 +2700,88 @@ function driveHtml(d){
 /* ───────── Projects: every project of every department, with filters ───────── */
 var AP_STATUS = [["", "All statuses"], ["upcoming", "Upcoming"], ["live", "Ongoing – all stages"], ["ongoing", "Ongoing"], ["finishing", "Finishing"], ["onboarding", "Onboarding"], ["handover", "Handover"], ["other", "Other"], ["completed", "Completed"]];
 function apGroup(p){ return p.st.k === "upcoming" || p.st.k === "completed" ? p.st.k : "live"; }
+/* ───────── Projects → Inventory (the sales inventory sheet) and Flowchart (projects → stages → what is left to sell) ───────── */
+function crText(v){ return "₹" + (Math.round(v * 100) / 100).toLocaleString("en-IN") + " Cr"; }
+function invCss(){
+  if (document.getElementById("invcss")) return;
+  var st = document.createElement("style"); st.id = "invcss";
+  st.textContent = ".invtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem;margin:0 0 1rem}.invtiles div{background:var(--card,#fff);border:1px solid var(--line,#e5e2da);border-radius:12px;padding:.8rem 1rem}.invtiles b{display:block;font-size:1.6rem;line-height:1.1}.invtiles span{color:var(--muted,#667);font-size:.85rem}" +
+    ".fl{display:flex;flex-direction:column;align-items:center;gap:0;margin:.5rem 0 1rem}.fl-node{background:var(--card,#fff);border:2px solid var(--brand,#0f6e64);border-radius:14px;padding:.7rem 1.1rem;text-align:center;min-width:180px;box-shadow:0 1px 3px rgba(0,0,0,.05)}.fl-node b{display:block;font-size:1.5rem;line-height:1.1;color:var(--brand,#0f6e64)}.fl-node span{font-size:.85rem;color:var(--muted,#667)}" +
+    ".fl-down{width:2px;height:22px;background:var(--brand,#0f6e64);position:relative}.fl-down:after{content:'';position:absolute;left:-5px;bottom:-2px;border:6px solid transparent;border-top-color:var(--brand,#0f6e64)}" +
+    ".fl-row{display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;position:relative;padding-top:22px;width:100%}.fl-row:before{content:'';position:absolute;top:0;left:12%;right:12%;height:2px;background:var(--brand,#0f6e64)}" +
+    ".fl-col{display:flex;flex-direction:column;align-items:center;gap:.5rem;flex:1 1 220px;max-width:340px;position:relative}.fl-col:before{content:'';position:absolute;top:-22px;left:50%;width:2px;height:22px;background:var(--brand,#0f6e64)}" +
+    ".fl-col .fl-node{width:100%}.fl-node.c-completed{border-color:#2f7d4f}.fl-node.c-completed b{color:#2f7d4f}.fl-node.c-ongoing{border-color:#c28a00}.fl-node.c-ongoing b{color:#a87400}.fl-node.c-prelaunch,.fl-node.c-upcoming{border-color:#3b6fb6}.fl-node.c-prelaunch b,.fl-node.c-upcoming b{color:#3b6fb6}.fl-node.c-handover{border-color:#8a5cb8}.fl-node.c-handover b{color:#8a5cb8}" +
+    ".fl-proj{width:100%;background:var(--bg2,#f6f5f1);border-radius:10px;padding:.5rem .7rem;font-size:.88rem;text-align:left}.fl-proj .bar{height:6px;border-radius:3px;background:var(--line,#e5e2da);margin-top:.3rem;overflow:hidden}.fl-proj .bar i{display:block;height:100%;background:var(--brand,#0f6e64)}" +
+    ".fl-sec{font-weight:700;margin:1.4rem 0 .2rem;text-align:center;color:var(--muted,#667);text-transform:uppercase;letter-spacing:.06em;font-size:.8rem}";
+  document.head.appendChild(st);
+}
+function invLinkCard(d){
+  return '<section class="card" style="margin-bottom:1rem"><h2>' + (d.linked ? "Change the inventory sheet" : "Link the inventory sheet") + '</h2><p class="meta">Share the sheet (or the .xlsx in Drive) with <b>' + esc(d.shareWith || "the hub’s Google address") + '</b> as a Viewer, then paste its link. It needs a heading row with <b>Project Name</b>, Location, Total units to be sold, value, rate, configuration, visits and meetings – one block each for Completed, On-going and Pre-launch.</p>' +
+    '<div class="row" style="gap:.5rem;align-items:center"><input id="invlink" type="url" placeholder="https://docs.google.com/spreadsheets/d/…" value="' + esc(d.url || "") + '" style="flex:1"><button class="btn" id="invsave" type="button">' + (d.linked ? "Save" : "Link") + "</button></div></section>";
+}
+function invWire(box, d, again){
+  var sv = document.getElementById("invsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/inventory", {method: "POST", body: {link: document.getElementById("invlink").value}}).then(function(r){ toast(r.linked ? "Linked – " + plural(r.projects, "project") + " found" : "Removed"); again(); }).catch(function(e){ sv.disabled = false; fail(e); }); };
+  var rf = document.getElementById("invrf"); if (rf) rf.onclick = function(){ rf.disabled = true; invView(box, true); };
+  var ch = document.getElementById("invch"); if (ch) ch.onclick = function(){ var c = document.getElementById("invlinkbox"); c.style.display = c.style.display ? "" : "none"; };
+}
+function invView(box, fresh){
+  invCss(); box.innerHTML = '<p class="meta">Loading the inventory…</p>';
+  api("/inventory" + (fresh ? "?fresh=1" : "")).then(function(d){
+    var again = function(){ invView(box, true); };
+    if (!d.linked) { box.innerHTML = d.canLink ? invLinkCard(d) : '<p class="empty card">The inventory sheet is not linked yet – HR or admin can link it here.</p>'; invWire(box, d, again); return; }
+    var head = '<div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .8rem;gap:.6rem;flex-wrap:wrap"><p class="meta" style="margin:0">From <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.title || "the inventory sheet") + "</a>" + (d.at ? " · read " + when(d.at) : "") + '</p><span style="display:flex;gap:.8rem"><button class="linkbtn" id="invrf" type="button">Refresh</button>' + (d.canLink ? '<button class="linkbtn" id="invch" type="button">Change sheet</button>' : "") + "</span></div>" +
+      (d.canLink ? '<div id="invlinkbox" style="display:none">' + invLinkCard(d) + "</div>" : "");
+    if (d.error) { box.innerHTML = head + '<p class="err card">' + esc(d.error) + "</p>"; invWire(box, d, again); return; }
+    var t = d.totals;
+    var conv = function(v, m){ return v ? Math.round(m * 100 / v) + "%" : "—"; };
+    var val = function(p){ return p.plain ? (p.value ? crText(p.value) : "—") : esc(p.valueText.join(" / ")); };
+    box.innerHTML = head +
+      '<div class="invtiles"><div><b>' + t.projects + '</b><span>projects with stock</span></div><div><b>' + t.units + '</b><span>units left to sell</span></div><div><b>' + crText(t.value) + '</b><span>value left (as written)</span></div><div><b>' + t.visits + '</b><span>site visits done</span></div><div><b>' + t.meetings + '</b><span>meetings done · ' + conv(t.visits, t.meetings) + " of visits</span></div></div>" +
+      d.stages.map(function(s){
+        return '<section class="card" style="margin-bottom:1rem"><div class="sechead"><h2>' + esc(s.name) + ' <span class="meta">' + plural(s.projects.length, "project") + " · " + plural(s.units, "unit") + " left · " + crText(s.value) + '</span></h2></div><div class="tw"><table class="ptable"><thead><tr><th>Project</th><th>Location</th><th>Units left</th><th>Configuration</th><th>Area</th><th>Value</th><th>Rate / sq ft</th><th>Visits</th><th>Meetings</th></tr></thead><tbody>' +
+          s.projects.map(function(p){ return "<tr><td><b>" + esc(p.code) + "</b></td><td>" + esc(p.location) + "</td><td>" + (p.units ? "<b>" + p.units + "</b>" : '<span class="pill ok">sold out</span>') + "</td><td>" + esc(p.configs.join(", ")) + '</td><td class="meta">' + esc(p.areas.join(", ")) + "</td><td>" + val(p) + "</td><td>" + esc(p.rate) + "</td><td>" + p.visits + "</td><td>" + p.meetings + (p.visits ? ' <span class="meta">(' + conv(p.visits, p.meetings) + ")</span>" : "") + "</td></tr>"; }).join("") +
+          "</tbody></table></div></section>";
+      }).join("");
+    invWire(box, d, again);
+  }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
+}
+function flowView(box){
+  invCss(); box.innerHTML = '<p class="meta">Loading…</p>';
+  Promise.all([api("/summary").catch(function(){ return {projects: []}; }), api("/inventory").catch(function(){ return {linked: false}; })]).then(function(x){
+    var sum = x[0], inv = x[1], by = {completed: 0, ongoing: 0, upcoming: 0, handover: 0, other: 0};
+    (sum.projects || []).forEach(function(p){ by[p.status in by ? p.status : "other"]++; });
+    var all = (sum.projects || []).length;
+    var stageNode = function(k, label, n, sub){ return '<div class="fl-node c-' + k + '"><b>' + n + "</b><span>" + esc(label) + (sub ? "<br>" + sub : "") + "</span></div>"; };
+    var h = '<p class="meta" style="text-align:center;margin:0 0 .4rem">How many projects we have, where each one stands, and what is left to sell. From the 999 sheet’s SUMMARY tab and the inventory sheet.</p>' +
+      '<div class="fl-sec">All projects (999 sheet)</div><div class="fl"><div class="fl-node"><b>' + all + '</b><span>projects in total</span></div><div class="fl-down"></div>' +
+      '<div class="fl-row">' + [["ongoing", "Ongoing"], ["upcoming", "Upcoming"], ["completed", "Completed"], ["handover", "Handover (govt works)"]].concat(by.other ? [["other", "Other"]] : []).map(function(s){
+        var names = (sum.projects || []).filter(function(p){ return (p.status in by ? p.status : "other") === s[0]; }).map(function(p){ return tidy(p.name); });
+        return '<div class="fl-col">' + stageNode(s[0], s[1], by[s[0]]) + (names.length ? '<div class="fl-proj">' + esc(names.slice(0, 12).join(" · ")) + (names.length > 12 ? " · +" + (names.length - 12) + " more" : "") + "</div>" : "") + "</div>";
+      }).join("") + "</div></div>";
+    if (!inv.linked || inv.error || !inv.totals) {
+      h += '<div class="fl-sec">Left to sell</div><p class="empty card">' + (inv.error ? esc(inv.error) : "Link the inventory sheet on the Inventory tab to see what is left to sell in each project.") + "</p>";
+    } else {
+      var t = inv.totals, maxU = Math.max.apply(null, [1].concat(inv.stages.map(function(s){ return Math.max.apply(null, [1].concat(s.projects.map(function(p){ return p.units; }))); })));
+      h += '<div class="fl-sec">Left to sell (inventory sheet)</div><div class="fl"><div class="fl-node"><b>' + t.units + ' units</b><span>left to sell in ' + plural(t.projects, "project") + " · " + crText(t.value) + "</span></div><div class=\"fl-down\"></div>" +
+        '<div class="fl-row">' + inv.stages.map(function(s){
+          return '<div class="fl-col">' + stageNode(s.key, s.name, s.units + " units", plural(s.projects.length, "project") + " · " + crText(s.value)) +
+            s.projects.map(function(p){ return '<div class="fl-proj"><b>' + esc(p.code) + "</b> · " + esc(p.location) + '<div style="display:flex;justify-content:space-between;gap:.5rem"><span>' + (p.units ? p.units + " left" : "sold out") + (p.configs.length ? " · " + esc(p.configs.join(", ")) : "") + '</span><span class="meta">' + p.visits + " visits → " + p.meetings + " meetings</span></div><div class=\"bar\"><i style=\"width:" + Math.round(p.units * 100 / maxU) + '%"></i></div></div>'; }).join("") + "</div>";
+        }).join("") + "</div></div>" +
+        '<div class="fl-sec">Visits to meetings</div><div class="fl"><div class="fl-node"><b>' + t.visits + '</b><span>site visits done</span></div><div class="fl-down"></div><div class="fl-node"><b>' + t.meetings + "</b><span>meetings done · " + (t.visits ? Math.round(t.meetings * 100 / t.visits) + "% of visits" : "") + "</span></div></div>";
+    }
+    box.innerHTML = h;
+  }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
+}
 function allProjects(){
   var view = S.apView || "summary";
   V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Projects</h1><p class="meta">Every Govianu project from every department’s sheet, with its full history.</p></div></div>' +
-    '<div class="subtabs keep" role="tablist"><button role="tab" data-apv="summary" aria-selected="' + (view === "summary") + '">Summary</button><button role="tab" data-apv="projects" aria-selected="' + (view === "projects") + '">All projects</button></div>' +
+    '<div class="subtabs keep" role="tablist"><button role="tab" data-apv="summary" aria-selected="' + (view === "summary") + '">Summary</button><button role="tab" data-apv="projects" aria-selected="' + (view === "projects") + '">All projects</button><button role="tab" data-apv="inventory" aria-selected="' + (view === "inventory") + '">Inventory</button><button role="tab" data-apv="flow" aria-selected="' + (view === "flow") + '">Flowchart</button></div>' +
     '<div id="apbody"><p class="meta">Loading…</p></div><dialog id="pd" class="pd" aria-label="Project details"></dialog>';
   V().querySelectorAll("[data-apv]").forEach(function(b){ b.onclick = function(){ S.apView = b.dataset.apv; allProjects(); }; });
   var box = document.getElementById("apbody");
   if (view === "summary") { summaryView(box, ""); return; }
+  if (view === "inventory") { invView(box, false); return; }
+  if (view === "flow") { flowView(box); return; }
   api("/projects").then(function(r){
     r.projects.forEach(function(p){ p.st = statusOf(p); p.title = tidy(p.name); });
     S.ap = r; S.dd = {projects: r.projects}; S.apN = 60; apDraw(box);
@@ -2893,7 +3014,7 @@ function todayPill(p){
   if (p.today === "leave") return '<span class="pill warn">On leave</span>';
   if (p.today === "absent") return '<span class="pill bad">Not in</span>';
   var txt = p.today === "in" ? "In since " + time(p.in) : time(p.in) + " – " + time(p.out);
-  return '<span class="pill ' + (late || early ? "bad" : "ok") + '">' + txt + "</span>" + (f.late ? '<div class="meta" style="color:' + (late ? "var(--bad)" : "inherit") + '">' + f.late + " min late" + (f.lateOk ? " · allowed" : f.latePending ? " · asked" : "") + "</div>" : "") + (f.early ? '<div class="meta" style="color:' + (early ? "var(--bad)" : "inherit") + '">' + f.early + " min early" + (f.earlyOk ? " · allowed" : f.earlyPending ? " · asked" : "") + "</div>" : "");
+  return '<span class="pill ' + (late || early ? "bad" : "ok") + '">' + txt + "</span>" + (f.late ? '<div class="meta" style="color:' + (late ? "var(--bad)" : "inherit") + '">' + durText(f.late) + " late" + (f.lateOk ? " · allowed" : f.latePending ? " · asked" : "") + "</div>" : "") + (f.early ? '<div class="meta" style="color:' + (early ? "var(--bad)" : "inherit") + '">' + durText(f.early) + " early" + (f.earlyOk ? " · allowed" : f.earlyPending ? " · asked" : "") + "</div>" : "");
 }
 
 var HR_IC = {clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', login: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5M15 12H3"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6 6 0 0 0-4-5.6"/>', doc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>'};

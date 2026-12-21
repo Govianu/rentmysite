@@ -1971,7 +1971,9 @@ async function eodReport(date = today()) {
   const cut = (x, n) => { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : x; };
   for (const p of everyone) {
     let list = []; try { list = worktime.tasksFor(p.u); } catch { /* no list */ }
-    p.total = list.length;
+    const sd = db.sheetDay?.[date]?.[p.u.id];
+    p.total = sd && sd.total ? sd.total : list.length;
+    p.sheetAct = sd?.activity || [];
     p.ticks = wl.filter((x) => x.uid === p.u.id && x.kind === 'tick').sort((a, b) => a.task - b.task).map((x) => x.title || list[x.task]).filter(Boolean);
     p.ups = wl.filter((x) => x.uid === p.u.id && x.kind === 'now').sort((a, b) => a.at - b.at);
   }
@@ -2016,11 +2018,12 @@ async function eodReport(date = today()) {
     }
     if (others.length) L.push(...(sum === null ? [] : ['', '  Work by person:']), ...others.map((p) => `  • ${p.u.name}: ${workOf(t, p)}`));
     // each person: tasks ticked and what they said every 2 hours
-    const active = t.people.filter((p) => p.ticks.length || p.ups.length);
+    const active = t.people.filter((p) => p.ticks.length || p.ups.length || p.sheetAct.length);
     if (active.length) {
       L.push('', '  Tasks and 2-hourly updates by person:');
       for (const p of active) {
         L.push(`  • ${p.u.name}: ${p.ticks.length}/${p.total || 10} tasks${p.ticks.length ? ' – ' + p.ticks.join(', ') : ''}`);
+        if (p.sheetAct.length) L.push(`      From their sheet today: ${p.sheetAct.map((a) => `${a.tab} ${a.n}`).join(' · ')}`);
         for (const x of p.ups.slice(-6)) L.push(`      ${ist(x.at)}  ${cut(x.text, 110)}`);
       }
     }
@@ -2128,9 +2131,48 @@ router.post('/api/eod/send', mgr, h(async (req) => { const d = String(req.body.d
 // Daily tasks and activity (lib/crm-worktime.js): 10 tasks per department to tick, the 2-hourly "what are you doing
 // now?" (also as a phone / laptop notification), HR's live view, the 3-hourly report, and push notifications
 const worktime = require('./crm-worktime');
-worktime.init({ db, save: () => save(), now, today, uid, userById, deptsOf: (u) => deptsOf(u), DEPT, DEPARTMENTS, onLeave: (id, d) => onLeave(id, d), minOf: (ms) => require('./crm-rules').minOf(ms), officeMail: (to, cc, subject, text) => officeMail(to, cc, subject, text), shift: (u, d) => rules.shift(u, d), workingFor: (id, d) => rules.workingFor(id, d) });
+// ── tasks and activity from each person's linked sheets (lib/crm-sheettasks.js) → My tasks today, Ongoing tasks, end-of-day report
+const sheetTaskLib = require("./crm-sheettasks");
+const sheetWork = new Map(); // uid → { at, tasks, activity, error }
+async function refreshSheetWork(u, fresh = false) {
+  if (!hasSources(u)) { sheetWork.delete(u.id); return null; }
+  const d = today(), read = [];
+  let error = '';
+  try {
+    const { sheets } = await sheetsOf(u, fresh);
+    for (const sh of sheets) { try { read.push(await userSheetReader(sh.sid, fresh)); } catch (e) { error = e.message; } }
+  } catch (e) { error = e.message; }
+  if (!read.length && error) { const old = sheetWork.get(u.id); const v = { ...(old || { tasks: [], activity: [] }), error, at: old?.at || now() }; sheetWork.set(u.id, v); return v; }
+  db.sheetSeen ||= {};
+  const seen = db.sheetSeen[u.id] || {};
+  const x = sheetTaskLib.extract(read, d, seen), df = sheetTaskLib.diff(x.tasks, d, seen, now());
+  db.sheetSeen[u.id] = df.seen;
+  for (const t of df.turned) worktime.sheetTick(u, t);
+  // the day's numbers from their sheet, kept for the end-of-day report (30 days)
+  db.sheetDay ||= {}; (db.sheetDay[d] ||= {})[u.id] = { total: x.tasks.length, done: x.tasks.filter((t) => t.done).length, activity: x.activity };
+  for (const k of Object.keys(db.sheetDay)) if (k < new Date(now() - 30 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) delete db.sheetDay[k];
+  save();
+  const v = { at: now(), tasks: x.tasks, activity: x.activity, error };
+  sheetWork.set(u.id, v);
+  return v;
+}
+// every 10 minutes in office hours: everyone who has linked a sheet (one after the other)
+let sheetWorkBusy = false;
+setInterval(async () => {
+  const m = require('./crm-rules').minOf(now());
+  if (sheetWorkBusy || m < 8 * 60 || m > 21 * 60) return;
+  sheetWorkBusy = true;
+  try { for (const u of db.users.filter((x) => x.active !== false && x.role !== 'admin' && hasSources(x))) await refreshSheetWork(u).catch((e) => console.error('[sheet tasks]', u.name, e.message)); }
+  finally { sheetWorkBusy = false; }
+}, 10 * 60_000).unref?.();
+worktime.init({ sheetTasks: (u) => sheetWork.get(u.id) || null, db, save: () => save(), now, today, uid, userById, deptsOf: (u) => deptsOf(u), DEPT, DEPARTMENTS, onLeave: (id, d) => onLeave(id, d), minOf: (ms) => require('./crm-rules').minOf(ms), officeMail: (to, cc, subject, text) => officeMail(to, cc, subject, text), shift: (u, d) => rules.shift(u, d), workingFor: (id, d) => rules.workingFor(id, d) });
 const hrOrAdmin = (req, res, next) => (req.u.role === 'admin' || req.u.role === 'hr' ? next() : res.status(403).json({ error: 'HR or admin only' }));
-router.get('/api/worktime/me', h((req) => worktime.state(req.u)));
+router.get('/api/worktime/me', h(async (req) => {
+  // their sheet is read again when they open My tasks (at most every 2 minutes, or now with ?fresh=1), waiting up to 8 seconds
+  const w = sheetWork.get(req.u.id);
+  if (hasSources(req.u) && (req.query.fresh === '1' || !w || now() - w.at > 120_000)) await Promise.race([refreshSheetWork(req.u, req.query.fresh === '1').catch(() => null), new Promise((r) => setTimeout(r, 8000))]);
+  return { ...worktime.state(req.u), sheetError: sheetWork.get(req.u.id)?.error || '', hasSheets: hasSources(req.u) };
+}));
 router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
 router.get('/api/worktime/ongoing', hrOrAdmin, h(() => worktime.ongoing()));
@@ -2221,17 +2263,34 @@ let userSheetFetch = async (id) => {
   const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
   if (!f || !fs.existsSync(f)) throw err(400, 'Google is not connected on the server yet – ask HR to add the Google key.');
   const { GoogleAuth } = require('google-auth-library');
-  const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'] }).getClient();
+  const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly', 'https://www.googleapis.com/auth/drive.readonly'] }).getClient();
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${id}`;
   let meta;
   try { meta = (await c.request({ url: base + '?fields=properties.title,sheets.properties(title,hidden)' })).data; } catch (e) {
     const code = e.response?.status;
+    // an Excel file kept in Drive (.xlsx, link ends in rtpof=true): the Sheets API cannot open it – download it from Drive
+    if (/not supported for this document|must not be an Office file|FAILED_PRECONDITION/i.test(e.message + ' ' + JSON.stringify(e.response?.data || ''))) return officeFetch(c, id);
     throw err(400, code === 403 || code === 404 ? `The dashboard can’t open this sheet yet. In Google Sheets press Share and add ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then try again.` : 'Could not read the sheet: ' + e.message);
   }
   const titles = (meta.sheets || []).map((x) => x.properties).filter((p) => !p.hidden && !SECRET_TAB.test(p.title)).map((p) => p.title).slice(0, 30);
   const r = titles.length ? await c.request({ url: `${base}/values:batchGet?${titles.map((t) => 'ranges=' + encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:CZ3000`)).join('&')}` }) : { data: {} };
   return { title: meta.properties?.title || '', tabs: titles.map((t, i) => ({ title: t, values: r.data.valueRanges?.[i]?.values || [] })) };
 };
+async function officeFetch(c, id) {
+  let name = '', r;
+  try {
+    name = (await c.request({ url: `https://www.googleapis.com/drive/v3/files/${id}?fields=name&supportsAllDrives=true` })).data.name || '';
+    r = await c.request({ url: `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`, responseType: 'arraybuffer' });
+  } catch (e) {
+    const t = e.message + ' ' + JSON.stringify(e.response?.data || '');
+    throw err(400, /has not been used|is disabled|accessNotConfigured|SERVICE_DISABLED/i.test(t) ? 'This is an Excel (.xlsx) file in Drive. To read it, the Google Drive API must be switched on for the hub’s Google project (one time, by the admin) – or open the file and use File → Save as Google Sheets, then add the new sheet.'
+      : /403|404|permission|not found/i.test(t) ? `This is an Excel (.xlsx) file in Drive. Share it with ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer, then try again.` : 'Could not download the Excel file: ' + e.message);
+  }
+  const buf = Buffer.from(r.data);
+  if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw err(400, 'This Drive file is not an .xlsx sheet – add a Google Sheet instead');
+  const tabs = require('./xlsx').readXlsxSheets(buf).filter((t) => !SECRET_TAB.test(t.name)).slice(0, 30).map((t) => ({ title: t.name, values: (t.rows || []).slice(0, 3000) }));
+  return { title: name.replace(/\.xlsx?$/i, ''), tabs };
+}
 const userSheetReader = async (id, fresh) => {
   const hit = userSheetCache.get(id);
   if (!fresh && hit && Date.now() - hit.at < 120_000) return hit.data;
@@ -2276,7 +2335,7 @@ let folderLister = async (folderId) => {
   if (meta.mimeType !== 'application/vnd.google-apps.folder') throw err(400, 'That link is not a folder');
   const sheets = [];
   const walk = async (id, path, depth) => {
-    const q = encodeURIComponent(`'${id}' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/vnd.google-apps.folder')`);
+    const q = encodeURIComponent(`'${id}' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or mimeType = 'application/vnd.google-apps.folder')`);
     const r = await c.request({ url: `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=name&pageSize=200&fields=files(id,name,mimeType)${opts}` });
     for (const x of r.data.files || []) {
       if (sheets.length >= MAX_SHEETS) return;
@@ -2323,6 +2382,81 @@ router.get('/api/my-sheet', h(async (req) => {
   try { return { ...out, ...(await userSheetReader(out.sheet.sid, fresh)) }; } catch (e) { return { ...out, error: e.message }; }
 }));
 // add a sheet or a folder
+// ── Department → Induction (lib/crm-induction.js): how the department works, for new employees ──
+const induction = require('./crm-induction');
+async function inductionMaterial(key) {
+  const d = DEPT[key]; if (!d) throw err(404, 'No such department');
+  const members = db.users.filter((u) => u.active !== false && u.role !== 'admin' && deptsOf(u).includes(key));
+  const sheets = [];
+  const work = (async () => {
+    for (const u of members.filter(hasSources).slice(0, 8)) {
+      try {
+        const { sheets: list } = await sheetsOf(u);
+        for (const sh of list.slice(0, 3)) {
+          try {
+            const data = await userSheetReader(sh.sid);
+            sheets.push({ person: u.name, title: data.title || sh.title, tabs: data.tabs.map((t) => ({ title: t.title, head: t.head, total: t.total, last: (t.dates || []).filter(Boolean).sort().pop() || '' })) });
+          } catch { /* a sheet that cannot be opened is left out */ }
+        }
+      } catch { /* left out */ }
+    }
+  })();
+  await Promise.race([work, new Promise((r) => setTimeout(r, 20_000))]);
+  return {
+    key, name: d.name, tasks: worktime.tasksOfDept(key),
+    trackers: [d.tab, ...(d.more || []), ...(d.tables || [])].filter(Boolean).map((t) => tables[key]?.[t]).filter(Boolean).map((t) => ({ tab: t.tab, label: t.label, head: t.head || [], total: t.total || 0 })),
+    sheets, projects: (db.depts[key]?.projects || []).map((p) => ({ name: p.name, status: statusKey(p) })).filter((p) => p.status !== 'people').slice(0, 80),
+    people: members.map((u) => u.name),
+  };
+}
+router.get('/api/induction/:key', h(async (req) => {
+  const key = String(req.params.key), saved = db.settings.induction?.[key];
+  if (!DEPT[key]) throw err(404, 'No such department');
+  if (saved?.text) return { key, name: DEPT[key].name, text: saved.text, at: saved.at, by: saved.by, ai: Boolean(saved.ai), canEdit: Boolean(req.mgr) };
+  return { key, name: DEPT[key].name, text: induction.plain(await inductionMaterial(key)), auto: true, canEdit: Boolean(req.mgr) };
+}));
+router.post('/api/induction/:key/ai', mgr, h(async (req) => {
+  const key = String(req.params.key); if (!DEPT[key]) throw err(404, 'No such department');
+  const text = await induction.writeWithAi(await inductionMaterial(key));
+  (db.settings.induction ||= {})[key] = { text, at: now(), by: req.u.name, ai: true }; save();
+  return { text, at: now(), by: req.u.name, ai: true };
+}));
+router.post('/api/induction/:key', mgr, h((req) => {
+  const key = String(req.params.key); if (!DEPT[key]) throw err(404, 'No such department');
+  const text = String(req.body.text || '').slice(0, 60000);
+  db.settings.induction ||= {};
+  if (!text.trim()) delete db.settings.induction[key]; else db.settings.induction[key] = { text, at: now(), by: req.u.name, ai: false };
+  save(); return { ok: true };
+}));
+// ── Projects → Inventory and Flowchart: the sales inventory sheet (lib/crm-inventory.js); HR / admin link it once ──
+const inventory = require('./crm-inventory');
+let invCache = null; // { at, sid, data }
+async function inventoryData(fresh) {
+  const inv = db.settings.inventory;
+  if (!inv?.sid) return null;
+  if (!fresh && invCache && invCache.sid === inv.sid && Date.now() - invCache.at < 10 * 60_000) return invCache.data;
+  const raw = await userSheetFetch(inv.sid);
+  const data = { ...inventory.parseTabs(raw.tabs), title: raw.title || inv.title || '', at: now() };
+  if (raw.title && raw.title !== inv.title) { inv.title = raw.title; save(); }
+  invCache = { at: Date.now(), sid: inv.sid, data };
+  return data;
+}
+router.get('/api/inventory', h(async (req) => {
+  const inv = db.settings.inventory, out = { linked: Boolean(inv?.sid), url: inv?.url || '', canLink: Boolean(req.mgr), shareWith: require('./crm-sheet').serviceEmail() };
+  if (!out.linked) return out;
+  try { return { ...out, ...(await inventoryData(req.query.fresh === '1')) }; } catch (e) { return { ...out, error: e.message }; }
+}));
+router.post('/api/inventory', mgr, h(async (req) => {
+  const link = String(req.body.link || '').trim();
+  if (!link) { delete db.settings.inventory; invCache = null; save(); return { linked: false }; }
+  const sid = require('./crm-sheet').sheetIdFrom(link) || (link.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([A-Za-z0-9_-]{20,})/) || [])[1];
+  if (!sid) throw err(400, 'Paste the link of the inventory sheet (docs.google.com/spreadsheets/d/… or a Drive file link)');
+  const raw = await userSheetFetch(sid); // tells them to share it if the dashboard cannot open it
+  const data = inventory.parseTabs(raw.tabs);
+  if (!data.totals.projects) throw err(400, 'No projects found in that sheet – it needs a heading row with “Project Name”.');
+  db.settings.inventory = { sid, url: link, title: raw.title || '', by: req.u.name, at: now() }; invCache = null; save();
+  return { linked: true, projects: data.totals.projects };
+}));
 router.post('/api/my-sheet', h(async (req) => {
   const list = sourcesOf(req.u);
   if (list.length >= MAX_SOURCES) throw err(400, `You can add up to ${MAX_SOURCES} sheets and folders – remove one first`);
