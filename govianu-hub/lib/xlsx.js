@@ -57,21 +57,47 @@ function readXlsx(buf) {
   return rows;
 }
 
-// every sheet, in the workbook's order: [{ name, rows }] (numbers stay as their text, e.g. a date serial "46062")
+// which cell styles are dates: styles.xml → cellXfs (in order) → numFmtId, built-in date formats or a custom one with d / m / y
+function dateStyles(xml) {
+  if (!xml) return new Set();
+  const custom = {};
+  for (const m of xml.matchAll(/<numFmt\b[^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"/g)) custom[m[1]] = ent(m[2]);
+  const isDateFmt = (id) => {
+    const n = +id;
+    if ((n >= 14 && n <= 17) || n === 22 || (n >= 27 && n <= 36) || (n >= 50 && n <= 58)) return true;
+    const code = custom[id]; if (!code) return false;
+    const bare = code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, '');
+    return /[dy]/i.test(bare) || /m{3,}/i.test(bare);
+  };
+  const xfs = (xml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/) || [])[1] || '';
+  const out = new Set();
+  [...xfs.matchAll(/<xf\b([^>]*)/g)].forEach((m, i) => { const id = (m[1].match(/numFmtId="(\d+)"/) || [])[1]; if (id && isDateFmt(id)) out.add(i); });
+  return out;
+}
+const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// an Excel day number → "20 Dec 2026" (as Google Sheets would show a date)
+function serialDate(v) {
+  const n = +v; if (!(n > 1 && n < 80000)) return v;
+  const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 864e5);
+  return `${d.getUTCDate()} ${MONS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+// every sheet, in the workbook's order: [{ name, rows }] (cells styled as dates come as "20 Dec 2026")
 function readXlsxSheets(buf) {
   const z = unzip(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
   const shared = z['xl/sharedStrings.xml'] ? [...z['xl/sharedStrings.xml']().matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => texts(m[1])) : [];
+  const dates = dateStyles(z['xl/styles.xml']?.());
   const wb = z['xl/workbook.xml']?.() || '', rels = z['xl/_rels/workbook.xml.rels']?.() || '';
   const out = [];
   for (const m of wb.matchAll(/<sheet\b([^>]*)\/?>/g)) {
     const name = ent((m[1].match(/name="([^"]*)"/) || [])[1] || ''), rid = (m[1].match(/r:id="([^"]+)"/) || [])[1];
     const target = rid && ((rels.match(new RegExp(`<Relationship\\b[^>]*Id="${rid}"[^>]*Target="([^"]+)"`)) || rels.match(new RegExp(`<Relationship\\b[^>]*Target="([^"]+)"[^>]*Id="${rid}"`)) || [])[1]);
     const path = target && (target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, ''));
-    if (path && z[path]) out.push({ name, rows: sheetRows(z[path](), shared) });
+    if (path && z[path]) out.push({ name, rows: sheetRows(z[path](), shared, dates) });
   }
   return out;
 }
-function sheetRows(xml, shared) {
+function sheetRows(xml, shared, dates = new Set()) {
   const rows = [];
   for (const rm of xml.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
     const rn = +((rm[1].match(/\br="(\d+)"/) || [])[1] || rows.length + 1);
@@ -81,7 +107,8 @@ function sheetRows(xml, shared) {
       const ref = (attrs.match(/\br="([A-Z]+\d+)"/) || [])[1];
       const t = (attrs.match(/\bt="(\w+)"/) || [])[1];
       const v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
-      row[ref ? colNum(ref) : row.length] = t === 's' ? shared[+v] ?? '' : t === 'inlineStr' ? texts(inner) : v !== undefined ? ent(v) : '';
+      const st = +((attrs.match(/\bs="(\d+)"/) || [])[1] || -1);
+      row[ref ? colNum(ref) : row.length] = t === 's' ? shared[+v] ?? '' : t === 'inlineStr' || t === 'str' && !v ? texts(inner) : v !== undefined ? (!t && dates.has(st) && /^\d+(\.\d+)?$/.test(v) ? serialDate(v) : ent(v)) : '';
     }
     rows[rn - 1] = Array.from(row, (x) => (x === undefined ? '' : String(x)));
   }

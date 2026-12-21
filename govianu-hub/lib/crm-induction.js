@@ -33,12 +33,19 @@ const PII = /@|\+?\d[\d\s-]{8,}\d/; // emails and phone numbers are never shown
 // parts: the induction summarised – every kind of sheet once (not once per person), tasks without the routine repeated
 const letters = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
 const ROUTINE = /\bpoa\b|\bdpr\b/i;
+const PRIVATE = /bank|account\s*(no|number)|a\/c|ifsc|salary|aadh?aa?r|\bpan\b|passport|password|credential|\buan\b|\besic?\b|\bpf\b|\bdob\b|birth/i;
 function parts(m) {
-  const cols = (head) => head.filter((h) => h && !PII.test(h) && !/^(sl\.?\s*no|s\.?\s*no|sr\.?\s*no|column \d+)$/i.test(h.trim())).slice(0, 8);
+  // a heading that is really data (a number, a date, a month, a long sentence) means the tab has no heading row: no columns shown
+  const dataLike = (h) => /^[\d\s.,:/-]+$/.test(h) || /^\d{1,2}\s+[a-z]{3}\s+\d{4}$/i.test(h) || /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/i.test(h.trim()) || h.length > 32;
+  const cols = (head) => {
+    const h = head.map((x) => String(x || '').trim()).filter(Boolean);
+    if (h.some(dataLike)) return [];
+    return h.filter((x) => !PII.test(x) && !/^(sl\.?\s*no|s\.?\s*no|sr\.?\s*no|column \d+)$/i.test(x)).slice(0, 8);
+  };
   const where = new Map();
   for (const t of m.trackers) where.set('d:' + letters(t.label || t.tab), { name: t.label || t.tab, kind: 'Department sheet', columns: cols(t.head), rows: t.total, people: 0 });
   for (const s of m.sheets) for (const t of s.tabs) {
-    if (!t.total) continue;
+    if (!t.total || PRIVATE.test(t.title) || (t.head || []).some((h) => PRIVATE.test(h))) continue; // bank, salary, ID or password tabs never shown
     const k = 't:' + letters(t.title); if (!k.slice(2)) continue;
     const w = where.get(k) || { name: t.title, kind: 'Own sheet', columns: cols(t.head), rows: 0, people: 0, who: new Set() };
     w.rows += t.total; if (!w.who.has(s.person)) { w.who.add(s.person); w.people++; }
@@ -50,7 +57,7 @@ function parts(m) {
     purpose: PURPOSE[m.key] || `How the ${m.name} team works and what you will do each day.`,
     day: DAY,
     tasks: m.tasks.filter((t) => !ROUTINE.test(t)),
-    where: [...where.values()].map(({ who, ...w }) => w).sort((a, b) => (a.kind === b.kind ? b.rows - a.rows : a.kind === 'Department sheet' ? -1 : 1)).slice(0, 12),
+    where: [...where.values()].map(({ who, ...w }) => w).sort((a, b) => (a.kind === b.kind ? b.rows - a.rows : a.kind === 'Department sheet' ? -1 : 1)).slice(0, 8),
     projects: Object.fromEntries(Object.entries(byStatus).map(([k, v]) => [k, { n: v.length, names: v.slice(0, 8) }])),
     team: m.people,
   };
@@ -70,7 +77,7 @@ function facts(m) {
   return JSON.stringify({
     department: m.name, purpose: PURPOSE[m.key] || '', dailyRoutineOnDashboard: DAY, dailyTasks: m.tasks,
     departmentSheetTabs: m.trackers.map((t) => ({ tab: t.label || t.tab, columns: t.head.filter((h) => h && !PII.test(h)).slice(0, 16), rows: t.total })),
-    teamSheets: m.sheets.map((s) => ({ person: s.person, sheet: s.title, tabs: s.tabs.slice(0, 12).map((t) => ({ tab: t.title, columns: t.head.filter((h) => h && !PII.test(h)).slice(0, 12), rows: t.total, lastEntry: t.last || '' })) })),
+    teamSheets: m.sheets.map((s) => ({ person: s.person, sheet: s.title, tabs: s.tabs.filter((t) => !PRIVATE.test(t.title) && !(t.head || []).some((h) => PRIVATE.test(h))).slice(0, 12).map((t) => ({ tab: t.title, columns: t.head.filter((h) => h && !PII.test(h)).slice(0, 12), rows: t.total, lastEntry: t.last || '' })) })),
     projects: m.projects.slice(0, 60), team: m.people,
   });
 }

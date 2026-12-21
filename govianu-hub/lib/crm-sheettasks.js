@@ -62,7 +62,8 @@ function columns(head) {
 // one person's sheets (userSheetReader output: [{ title, tabs: [{ title, head, rows }] }]) → today's tasks and activity
 // seen: { [key]: { first, doneAt } } from earlier reads (rows that turned done today count as done today)
 function extract(sheets, today, seen = {}) {
-  const tasks = [], activity = [];
+  const tasks = [], activity = [], week = { done: 0, items: [] };
+  const weekAgo = new Date(Date.parse(today) - 6 * 864e5).toISOString().slice(0, 10);
   for (const sh of sheets || []) {
     for (const tab of sh.tabs || []) {
       const head = tab.head || [], rows = tab.rows || [], c = columns(head);
@@ -74,6 +75,8 @@ function extract(sheets, today, seen = {}) {
           if (date && date > today) continue; // planned for later
           const status = c.status > -1 ? clean(r[c.status]) : '';
           const done = isDone(status);
+          // finished in the last 7 days (by the row's date), for "Done this week"
+          if (done && date && date >= weekAgo && date <= today) { week.done++; if (week.items.length < 8) week.items.push({ title: title.slice(0, 120), date }); }
           const idv = c.id > -1 ? clean(r[c.id]) : '';
           const key = 's:' + norm(name).slice(0, 20) + ':' + (idv ? norm(idv) : norm(title).slice(0, 40) + ':' + date);
           const was = seen[key];
@@ -93,7 +96,7 @@ function extract(sheets, today, seen = {}) {
   // newest first; open ones first, then finished; at most 20
   tasks.sort((a, b) => (a.done - b.done) || (b.date || '').localeCompare(a.date || ''));
   const seenKeys = new Set();
-  return { tasks: tasks.filter((t) => !seenKeys.has(t.key) && seenKeys.add(t.key)).slice(0, 20), activity };
+  return { tasks: tasks.filter((t) => !seenKeys.has(t.key) && seenKeys.add(t.key)).slice(0, 20), activity, week };
 }
 
 // what changed since the last read: rows that turned done (for the tick log), and the new "seen" record

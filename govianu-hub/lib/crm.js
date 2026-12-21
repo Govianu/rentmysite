@@ -2152,7 +2152,7 @@ async function refreshSheetWork(u, fresh = false) {
   db.sheetDay ||= {}; (db.sheetDay[d] ||= {})[u.id] = { total: x.tasks.length, done: x.tasks.filter((t) => t.done).length, activity: x.activity };
   for (const k of Object.keys(db.sheetDay)) if (k < new Date(now() - 30 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) delete db.sheetDay[k];
   save();
-  const v = { at: now(), tasks: x.tasks, activity: x.activity, error };
+  const v = { at: now(), tasks: x.tasks, activity: x.activity, week: x.week, error };
   sheetWork.set(u.id, v);
   return v;
 }
@@ -2171,7 +2171,7 @@ router.get('/api/worktime/me', h(async (req) => {
   // their sheet is read again when they open My tasks (at most every 2 minutes, or now with ?fresh=1), waiting up to 8 seconds
   const w = sheetWork.get(req.u.id);
   if (hasSources(req.u) && (req.query.fresh === '1' || !w || now() - w.at > 120_000)) await Promise.race([refreshSheetWork(req.u, req.query.fresh === '1').catch(() => null), new Promise((r) => setTimeout(r, 8000))]);
-  return { ...worktime.state(req.u), sheetError: sheetWork.get(req.u.id)?.error || '', hasSheets: hasSources(req.u) };
+  return { ...worktime.state(req.u), sheetError: sheetWork.get(req.u.id)?.error || '', hasSheets: hasSources(req.u), sheetWeek: sheetWork.get(req.u.id)?.week || null };
 }));
 router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
@@ -2252,6 +2252,15 @@ function parseMine(raw) {
   const rows = t.rows.map((r) => r.map(fix)).filter((r) => {
     const filled = r.filter(Boolean).length, same = r.filter((c, i) => c && norm(c) === norm(head[i])).length;
     return !(same >= 2 && same >= filled / 2);
+  });
+  // a date column kept as plain numbers (46375) is shown as a date (20 Dec 2026)
+  const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const serial = (v) => { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(+v) * 864e5); return `${d.getUTCDate()} ${MO[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+  const isSerial = (v) => /^\d{5}(\.\d+)?$/.test(v) && +v > 36000 && +v < 60000;
+  head.forEach((h, i) => { if (isSerial(h)) head[i] = serial(h); });
+  head.forEach((h, i) => {
+    const vals = rows.map((r) => r[i]).filter(Boolean);
+    if (vals.length && (/date|\bday\b|month/i.test(h) ? vals.filter(isSerial).length >= vals.length / 2 : vals.every(isSerial))) rows.forEach((r) => { if (isSerial(r[i])) r[i] = serial(r[i]); });
   });
   const isDate = (v) => anyDate(v) || (/[a-z]{3}/i.test(v) && /\d{4}/.test(v) && !isNaN(Date.parse(v)) ? new Date(Date.parse(v) + 43200000).toISOString().slice(0, 10) : null);
   let dateCol = head.findIndex((h) => /date/i.test(h));
@@ -2384,22 +2393,31 @@ router.get('/api/my-sheet', h(async (req) => {
 // add a sheet or a folder
 // ── Department → Induction (lib/crm-induction.js): how the department works, for new employees ──
 const induction = require('./crm-induction');
-async function inductionMaterial(key) {
+const indCache = new Map(); // key → { at, m } – the team's sheets are read at most every 10 minutes
+async function inductionMaterial(key, fresh) {
+  const hit = indCache.get(key);
+  if (!fresh && hit) {
+    if (now() - hit.at > 600_000 && !hit.busy) { hit.busy = true; inductionBuild(key).then((m) => indCache.set(key, { at: now(), m }), () => { hit.busy = false; }); }
+    return hit.m;
+  }
+  const m = await inductionBuild(key); indCache.set(key, { at: now(), m }); return m;
+}
+async function inductionBuild(key) {
   const d = DEPT[key]; if (!d) throw err(404, 'No such department');
   const members = db.users.filter((u) => u.active !== false && u.role !== 'admin' && deptsOf(u).includes(key));
   const sheets = [];
   const work = (async () => {
-    for (const u of members.filter(hasSources).slice(0, 8)) {
+    await Promise.all(members.filter(hasSources).slice(0, 8).map(async (u) => {
       try {
         const { sheets: list } = await sheetsOf(u);
-        for (const sh of list.slice(0, 3)) {
+        await Promise.all(list.slice(0, 3).map(async (sh) => {
           try {
             const data = await userSheetReader(sh.sid);
             sheets.push({ person: u.name, title: data.title || sh.title, tabs: data.tabs.map((t) => ({ title: t.title, head: t.head, total: t.total, last: (t.dates || []).filter(Boolean).sort().pop() || '' })) });
           } catch { /* a sheet that cannot be opened is left out */ }
-        }
+        }));
       } catch { /* left out */ }
-    }
+    }));
   })();
   await Promise.race([work, new Promise((r) => setTimeout(r, 20_000))]);
   return {
@@ -2412,7 +2430,7 @@ async function inductionMaterial(key) {
 router.get('/api/induction/:key', h(async (req) => {
   const key = String(req.params.key), saved = db.settings.induction?.[key];
   if (!DEPT[key]) throw err(404, 'No such department');
-  const m = await inductionMaterial(key), video = db.settings.inductionVideo?.[key] || '';
+  const m = await inductionMaterial(key, req.query.fresh === '1'), video = db.settings.inductionVideo?.[key] || '';
   const base = { key, name: DEPT[key].name, parts: induction.parts(m), video, canEdit: Boolean(req.mgr) };
   if (saved?.text) return { ...base, text: saved.text, at: saved.at, by: saved.by, ai: Boolean(saved.ai) };
   return { ...base, text: induction.plain(m), auto: true };
@@ -2428,7 +2446,7 @@ router.post('/api/induction/:key/video', mgr, h((req) => {
 }));
 router.post('/api/induction/:key/ai', mgr, h(async (req) => {
   const key = String(req.params.key); if (!DEPT[key]) throw err(404, 'No such department');
-  const text = await induction.writeWithAi(await inductionMaterial(key));
+  const text = await induction.writeWithAi(await inductionMaterial(key, true));
   (db.settings.induction ||= {})[key] = { text, at: now(), by: req.u.name, ai: true }; save();
   return { text, at: now(), by: req.u.name, ai: true };
 }));
@@ -2445,13 +2463,22 @@ let invCache = null; // { at, sid, data }
 async function inventoryData(fresh) {
   const inv = db.settings.inventory;
   if (!inv?.sid) return null;
-  if (!fresh && invCache && invCache.sid === inv.sid && Date.now() - invCache.at < 10 * 60_000) return invCache.data;
+  if (!fresh && invCache && invCache.sid === inv.sid) {
+    // older than 10 minutes: shown at once, and read again in the background for next time
+    if (Date.now() - invCache.at > 10 * 60_000 && !invCache.busy) { invCache.busy = true; inventoryData(true).catch(() => { if (invCache) invCache.busy = false; }); }
+    return invCache.data;
+  }
   const raw = await userSheetFetch(inv.sid);
   const data = { ...inventory.parseTabs(raw.tabs), title: raw.title || inv.title || '', at: now() };
   if (raw.title && raw.title !== inv.title) { inv.title = raw.title; save(); }
   invCache = { at: Date.now(), sid: inv.sid, data };
   return data;
 }
+// a minute after a restart the inventory and every department's induction are read once, so the tabs open at once
+if (process.env.NODE_ENV !== 'test') setTimeout(async () => {
+  await inventoryData().catch(() => null);
+  for (const k of Object.keys(DEPT)) await inductionMaterial(k).catch(() => null);
+}, 60_000).unref?.();
 router.get('/api/inventory', h(async (req) => {
   const inv = db.settings.inventory, out = { linked: Boolean(inv?.sid), url: inv?.url || '', canLink: Boolean(req.mgr), shareWith: require('./crm-sheet').serviceEmail() };
   if (!out.linked) return out;

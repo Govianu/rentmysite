@@ -548,6 +548,8 @@ aside.side nav.tabs button .nb{display:inline-block;margin-left:.4rem;padding:0 
 .ogalert{border:1px solid #f3c7bd;background:#fdf1ee;border-radius:12px;padding:.8rem 1rem;margin:0 0 1rem}.ogalert b{color:var(--bad)}
 .wtr .n{flex:1 1 200px;font-weight:600}
 .wtr .s{font-size:.84rem;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%;background:#f0a500;flex:none;margin-top:.35rem}.donelist{list-style:none;margin:0;padding:0}.donelist li{display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0;border-bottom:1px solid var(--line);font-size:.9rem}.donelist li:before{content:'✓';color:#1f7a4a;font-weight:800;margin-right:.5rem}.donelist li span:first-child{flex:1}
+.wtt label{align-items:flex-start}.wtt input[type=checkbox]{margin-top:.15rem}.wtx{display:flex;flex-direction:column;gap:.3rem;min-width:0}.wtx b{font-weight:600}.wtd{display:flex;flex-wrap:wrap;gap:.3rem}.wtd i{font-style:normal;font-size:.8rem;background:#f2f4f7;border-radius:6px;padding:.1rem .45rem;color:var(--muted)}.wtd1{font-size:.85rem;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.wtc{display:flex;flex-wrap:wrap;gap:.3rem}.chip{font-size:.75rem;font-weight:600;border-radius:999px;padding:.1rem .55rem;background:#eef1f4;color:#4a5565;text-decoration:none}.chip.ok{background:#e5f4ec;color:#1f7a4a}.chip.warn{background:#fdf1dc;color:#9a6200}.wtt.done .wtx b{text-decoration:line-through;color:var(--muted)}.wtt.done label{text-decoration:none}.wtg{display:flex;align-items:center;gap:.6rem;margin:.8rem 0 .2rem;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.wtg:after{content:'';flex:1;height:1px;background:var(--line)}
 .ogsum{display:flex;gap:.6rem;flex-wrap:wrap;margin:0 0 1rem}
 .ogsum>div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:.6rem .9rem;min-width:130px}.ogsum b{display:block;font-size:1.5rem}
 .ogt td{vertical-align:top}
@@ -840,8 +842,25 @@ function tabsFor(){
 function istMin(){ var p = new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour12: false, hour: "2-digit", minute: "2-digit"}).split(":"); return (+p[0] % 24) * 60 + +p[1]; }
 function firstName(n){ return String(n || "").replace(/\s*\(.*\)$/, "").trim().split(/\s+/)[0]; }
 function hello(){ var h = new Date().toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata", hour12: false, hour: "2-digit"}); h = +h.slice(0, 2); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; }
+// the last answer of a slow read is kept: shown at once next time, and read again quietly for the time after
+function cachedApi(path, fresh){
+  var C = S.apiCache || (S.apiCache = {}), hit = C[path];
+  var load = function(){ var p = api(path + (fresh ? (path.indexOf("?") > -1 ? "&" : "?") + "fresh=1" : "")).then(function(r){ C[path] = {at: Date.now(), r: r}; return r; }); return p; };
+  if (hit && !fresh) { if (Date.now() - hit.at > 60000 && !hit.busy) { hit.busy = true; load().catch(function(){ hit.busy = false; }); } return Promise.resolve(hit.r); }
+  return load();
+}
+// read the slow tabs once in the background after sign-in, so they open at once
+function warmCache(){
+  if (S.warmed || !S.me) return; S.warmed = true;
+  setTimeout(function(){
+    cachedApi("/inventory").catch(function(){});
+    cachedApi("/summary").catch(function(){});
+    if (S.me.dept && S.me.dept !== "all") cachedApi("/induction/" + encodeURIComponent(S.me.dept)).catch(function(){});
+  }, 2500);
+}
 function render(){
   if (!S.me) return login();
+  warmCache();
   var m = S.me;
   if (!tabsFor().some(function(t){ return t[0] === S.tab; }) && ["calls", "reach", "leads"].indexOf(S.tab) >= 0) S.tab = m.manager ? "hr" : "today";
   var tl = tabsFor();
@@ -1978,6 +1997,25 @@ function today(){
 }
 
 /* ───────── Daily tasks (10 per department, ticked), the 2-hourly "what are you doing now?", notifications, Team activity ───────── */
+// one task as a small card: the task, a short detail (tap to read all), and chips for the status and the day
+function wtTask(t){
+  var chips = [];
+  if (t.src === "sheet") {
+    var stx = String(t.status || "").trim(), cls = t.done ? "ok" : /pending|not|hold|wait/i.test(stx) ? "warn" : "";
+    chips.push('<span class="chip ' + (t.done ? "ok" : cls) + '">' + esc(t.done ? "Done" : stx ? (stx.length > 24 ? stx.slice(0, 23) + "…" : stx) : "To do") + "</span>");
+    if (t.date) chips.push('<span class="chip">' + esc(t.date === S.me.today ? "Today" : shortDate(t.date)) + "</span>");
+  }
+  if (t.done && t.at) chips.push('<span class="chip ok">Ticked ' + time(t.at) + "</span>");
+  var det = String(t.detail || "").trim(), parts = det ? det.split(/\s*[,;•\n]\s*/).filter(Boolean) : [];
+  return '<div class="wtr wtt' + (t.done ? " done" : "") + '"><label><input type="checkbox" data-wtick="' + esc(String(t.i)) + '"' + (t.done ? " checked" : "") + (t.fromSheet ? ' disabled title="Done in your sheet"' : "") + '><span class="wtx"><b>' + esc(t.title) + "</b>" +
+    (parts.length > 1 ? '<span class="wtd">' + parts.slice(0, 4).map(function(p){ return "<i>" + esc(p) + "</i>"; }).join("") + (parts.length > 4 ? "<i>+" + (parts.length - 4) + " more</i>" : "") + "</span>" : det ? '<span class="wtd1">' + esc(det) + "</span>" : "") +
+    (chips.length ? '<span class="wtc">' + chips.join("") + "</span>" : "") + "</span></label></div>";
+}
+function wtList(st){
+  var todo = st.tasks.filter(function(t){ return !t.done; }), done = st.tasks.filter(function(t){ return t.done; });
+  return (todo.length ? '<div class="wtg"><span>Still to do · ' + todo.length + '</span></div><div class="wtl">' + todo.map(wtTask).join("") + "</div>" : '<p class="meta" style="margin:.4rem 0">Nothing left for today 🎉</p>') +
+    (done.length ? '<div class="wtg"><span>Done today · ' + done.length + '</span></div><div class="wtl">' + done.map(wtTask).join("") + "</div>" : "");
+}
 function wtCard(st){
   var box = document.getElementById("wtbox"); if (!box) return;
   if (!st || st === "fresh") { api("/worktime/me" + (st === "fresh" ? "?fresh=1" : "")).then(function(r){ S.wt = r; wtCard(r); }).catch(function(){ box.innerHTML = '<h2>My tasks today</h2><p class="meta">Could not load your tasks.</p>'; }); return; }
@@ -1990,7 +2028,7 @@ function wtCard(st){
   var push = wtPushState();
   box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + st.done + " of " + st.total + " done</span></h2>" +
     srcLine + '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
-    '<div class="wtl">' + st.tasks.map(function(t){ var sub = t.src === "sheet" ? [t.detail, t.status ? "Status: " + t.status : "", t.date ? dmy(t.date) : ""].filter(Boolean).join(" · ") : ""; return '<div class="wtr' + (t.done ? " done" : "") + '"><label><input type="checkbox" data-wtick="' + esc(String(t.i)) + '"' + (t.done ? " checked" : "") + (t.fromSheet ? ' disabled title="Done in your sheet"' : "") + "> " + esc(t.title) + (sub ? '<span class="meta" style="display:block;margin:.1rem 0 0 1.6rem;text-decoration:none">' + esc(sub) + "</span>" : "") + "</label>" + (t.done ? '<span class="s">' + (t.at ? time(t.at) : "in sheet") + "</span>" : "") + "</div>"; }).join("") + "</div>" + actLine + errLine +
+    wtList(st) + actLine + errLine +
     '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 2-hourly check.</p>') +
     '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
     (push === "off" ? '<div class="banner red" style="margin:.7rem 0 0"><span><b>Turn on alerts on this device</b> – the 2-hourly check comes as a notification even when the dashboard is closed.</span><button class="btn sm" id="wtalert" type="button">Turn on alerts</button></div>' : push === "blocked" ? '<p class="meta" style="margin-top:.7rem">Alerts are blocked for this site in your browser settings – allow notifications for the dashboard so the 2-hourly check reaches you.</p>' : push === "iphone" ? '<p class="meta" style="margin-top:.7rem">On iPhone: tap Share → <b>Add to Home Screen</b>, open the dashboard from there and turn on alerts – then the 2-hourly check reaches you.</p>' : "");
@@ -2344,7 +2382,7 @@ function indCss(){
     ".tour .big{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0d3b36,#0f6e64);border:0;cursor:pointer;color:#fff;font:inherit;font-size:1.05rem;font-weight:700;flex-direction:column;gap:.7rem;z-index:2}.tour .big span{width:74px;height:74px;border-radius:50%;background:#fff;color:#0f6e64;display:flex;align-items:center;justify-content:center;font-size:1.8rem;padding-left:6px}" +
     ".vframe{aspect-ratio:16/9;width:100%;border:0;border-radius:18px;background:#000;display:block}" +
     ".glance{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;align-content:start}.glance .kpi{padding:.8rem 1rem}.glance .kpi b{font-size:1.5rem}.glance .purpose{grid-column:1/-1;background:var(--card,#fff);border:1px solid var(--line,#e5e2da);border-radius:14px;padding:.9rem 1.1rem;line-height:1.55}" +
-    ".indgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem;align-items:start}.steps{list-style:none;margin:0;padding:0;counter-reset:s}.steps li{counter-increment:s;display:grid;grid-template-columns:2rem 1fr;gap:.6rem;padding:.45rem 0;align-items:start}.steps li:before{content:counter(s);width:1.7rem;height:1.7rem;border-radius:50%;background:var(--brand,#0f6e64);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem}" +
+    ".indgrid{columns:3 300px;column-gap:1rem}.indgrid>section{break-inside:avoid;display:inline-block;width:100%;margin:0 0 1rem}.steps{list-style:none;margin:0;padding:0;counter-reset:s}.steps li{counter-increment:s;display:grid;grid-template-columns:2rem 1fr;gap:.6rem;padding:.45rem 0;align-items:start}.steps li:before{content:counter(s);width:1.7rem;height:1.7rem;border-radius:50%;background:var(--brand,#0f6e64);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem}" +
     ".tasklist{display:grid;gap:.4rem;margin:0;padding:0;list-style:none}.tasklist li{background:var(--bg2,#f6f5f1);border-radius:10px;padding:.5rem .75rem;font-size:.92rem}.tasklist li:before{content:'✓';color:var(--brand,#0f6e64);font-weight:800;margin-right:.5rem}" +
     ".wk{display:grid;gap:.6rem}.wk>div{border:1px solid var(--line,#e5e2da);border-radius:12px;padding:.6rem .8rem}.wk b{display:block}.wk .cols{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.35rem}.wk .cols span{background:var(--bg2,#f6f5f1);border-radius:6px;padding:.12rem .45rem;font-size:.78rem;color:var(--muted,#556)}" +
     ".mdcard h3{margin:0 0 .5rem}";
@@ -2402,8 +2440,8 @@ function tourPlayer(el, d){
 function inductionView(box, key){
   indCss(); invCss();
   box.innerHTML = '<section class="card"><p class="meta">Putting the induction together…</p></section>';
-  api("/induction/" + encodeURIComponent(key)).then(function(d){
-    var again = function(){ inductionView(box, key); }, P = d.parts;
+  cachedApi("/induction/" + encodeURIComponent(key)).then(function(d){
+    var again = function(){ if (S.apiCache) delete S.apiCache["/induction/" + encodeURIComponent(key)]; inductionView(box, key); }, P = d.parts;
     var tools = d.canEdit ? '<details class="card" style="margin-bottom:1rem"><summary style="cursor:pointer"><b>Manage this induction</b> <span class="meta">– ' + (d.auto ? "automatic, made from the department’s tasks, sheets and projects" : (d.ai ? "guide written by the AI assistant" : "guide edited") + (d.by ? " by " + esc(d.by) : "") + (d.at ? " · " + when(d.at) : "")) + "</span></summary>" +
       '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin:.8rem 0 .4rem"><button class="btn sm" id="indai" type="button" style="flex:0 0 auto">Write the guide with AI</button><button class="btn ghost sm" id="inded" type="button" style="flex:0 0 auto">Edit the guide</button>' + (d.auto ? "" : '<button class="btn ghost sm" id="indreset" type="button" style="flex:0 0 auto">Back to automatic</button>') + "</div>" +
       '<label for="indvid">Your own video for this department (YouTube, Google Drive, Vimeo or .mp4) – leave empty for the built-in narrated tour</label><div class="row" style="gap:.5rem"><input id="indvid" type="url" placeholder="https://youtu.be/…" value="' + esc(d.video || "") + '" style="flex:1"><button class="btn ghost sm" id="indvsave" type="button" style="flex:0 0 auto">Save video</button></div></details>' : "";
@@ -2447,9 +2485,22 @@ function deptWork(key){
   });
 }
 function opt(v, label, cur){ return '<option value="' + esc(v) + '"' + (String(v) === String(cur || "") ? " selected" : "") + ">" + esc(label) + "</option>"; }
+function dprLine(t){
+  var skip = /^(good\s*(morning|evening|afternoon|day)|dear|hi|hello|respected|greetings|thank|regards|warm regards|best regards|sir|madam|ma'?am|team)\b[\s,!.]*/i;
+  var lines = String(t || "").split(/\n+/).map(function(l){ return l.replace(/^[#*\s>-]+|[*_]+/g, "").replace(/^\d+[.)]\s*/, "").trim(); }).filter(function(l){
+    if (!l || l.length < 4) return false;
+    if (/^(daily|day)?\s*(work)?\s*(progress)?\s*report\b|\bdaily work progress report\b|^dpr\b|^date\s*[:\-]|^name\s*[:\-]|^(department|dept|designation|employee)\s*[:\-]|^(tasks?|work)\s*(done|completed)?\s*(today)?\s*[:\-]?$/i.test(l)) return false;
+    if (/^[\d\s\/.\-:]+$/.test(l)) return false;
+    if (/:\s*$/.test(l)) return false;
+    if (/^(thanks|thank\s*you|regards|warm|best|yours|sincerely|with\s+regards)\b/i.test(l)) return false; // the sign-off // "Today I completed:" introduces the list
+    var rest = l.replace(skip, "").replace(skip, "").replace(skip, "").trim(); return rest.length > 3 && !/^[,.!]*$/.test(rest);
+  }).map(function(l){ return l.replace(skip, "").replace(skip, "").replace(skip, "").replace(/^[-–:,\s]+/, ""); });
+  var out = lines.slice(0, 3).join(" · ");
+  return out.length > 150 ? out.slice(0, 147) + "…" : out;
+}
 function firstLine(t){ t = String(t || "").trim().split(/\n/)[0]; return t.length > 140 ? t.slice(0, 137) + "…" : t; }
 function dprRow(x){
-  return '<button class="li" data-dpr="' + x.id + '"><span class="ld">' + shortDate(x.date) + '</span><span class="lt">' + (S.me.manager ? "<b>" + esc(x.userName) + "</b> " : "") + esc(firstLine(x.summary) || "—") + '</span><span class="lm">' + ((x.items || []).length ? plural(x.items.length, "project update") : "") + "</span></button>";
+  return '<button class="li" data-dpr="' + x.id + '"><span class="ld">' + shortDate(x.date) + '</span><span class="lt">' + (S.me.manager ? "<b>" + esc(x.userName) + "</b> " : "") + esc(dprLine(x.summary) || firstLine(x.summary) || "—") + '</span><span class="lm">' + ((x.items || []).length ? plural(x.items.length, "project update") : "") + "</span></button>";
 }
 function openDpr(x){
   var dlg = document.getElementById("pd"), pname = function(id){ var p = (S.dd.projects || []).filter(function(q){ return q.id === id; })[0]; return p ? tidy(p.name) : ""; };
@@ -2463,11 +2514,15 @@ function openDpr(x){
 function deptOverview(box, d, key){
   var m = S.me, emp = !m.manager;
   box.innerHTML = '<p class="meta">Loading…</p>';
-  deptWork(key).then(function(w){
+  Promise.all([deptWork(key), emp ? (S.wt ? Promise.resolve(S.wt) : api("/worktime/me").then(function(r){ S.wt = r; return r; }).catch(function(){ return null; })) : Promise.resolve(null)]).then(function(both){
+    var w = both[0], wt = both[1];
     var week = Date.now() - 7 * 864e5, month = m.today.slice(0, 7);
     var open = w.tasks.filter(function(t){ return !t.doneAt; }), doneW = w.tasks.filter(function(t){ return t.doneAt && t.doneAt >= week; });
     var dprM = w.dprs.filter(function(x){ return x.date.slice(0, 7) === month; });
-    var stats = [["Open tasks", open.length], ["Done in the last 7 days", doneW.length], ["Reports this month", dprM.length]]
+    var sheetOn = emp && wt && wt.source === "sheet";
+    var left = sheetOn ? wt.tasks.filter(function(t){ return !t.done; }) : [];
+    var weekDone = sheetOn ? Math.max(wt.sheetWeek ? wt.sheetWeek.done : 0, wt.done) : doneW.length;
+    var stats = [["Tasks left today", sheetOn ? left.length + open.length : open.length], ["Done today", sheetOn ? wt.done : w.tasks.filter(function(t){ return t.doneAt && dayOfMs(t.doneAt) === m.today; }).length], ["Done in the last 7 days", weekDone], ["Reports this month", dprM.length]]
       .concat((d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).slice(0, 2).map(function(t){ return [t.label, t.total]; }));
     var team = emp ? '<p class="meta" style="margin:0">' + (d.members.map(function(x){ return esc(x.name); }).join(" · ") || "—") + "</p>"
       : '<div class="tw"><table><thead><tr><th>Person</th><th>Report today</th><th>Open tasks</th><th>Done (7 days)</th><th>Last report</th></tr></thead><tbody>' + d.members.map(function(x){
@@ -2478,7 +2533,9 @@ function deptOverview(box, d, key){
     box.innerHTML = '<div class="kstrip">' + stats.map(function(x){ return "<div><b>" + x[1] + '</b><span>' + esc(x[0]) + "</span></div>"; }).join("") + "</div>" +
       '<div class="board"><div>' + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>") +
         '<section class="card"><div class="sechead"><h2>' + (emp ? "Your latest reports" : "Latest reports") + '</h2><button class="linkbtn" data-goview="' + (emp ? "dprs" : "tasks") + '">See all</button></div>' + (w.dprs.slice(0, 6).map(dprRow).join("") || '<p class="empty">No reports yet.</p>') + "</section>" +
-        '<section class="card" style="margin-top:1rem"><div class="sechead"><h2>' + (emp ? "Your open tasks" : "Open tasks") + '</h2><button class="linkbtn" data-goview="tasks">See all</button></div>' + (open.slice(0, 6).map(taskRow).join("") || '<p class="empty">Nothing open.</p>') + "</section>" +
+        '<section class="card" style="margin-top:1rem"><div class="sechead"><h2>' + (emp ? "Your open tasks" : "Open tasks") + '</h2><button class="linkbtn" data-goview="tasks">See all</button></div>' + (sheetOn && left.length ? '<div class="wtl">' + left.slice(0, 6).map(function(t){ return wtTask(t).replace(/<input[^>]*>/, '<span class="dot"></span>'); }).join("") + "</div>" + (left.length > 6 ? '<p class="meta">+' + (left.length - 6) + " more on My tasks</p>" : "") : "") +
+          (open.slice(0, 6).map(taskRow).join("") || (sheetOn && left.length ? "" : '<p class="empty">Nothing open.</p>')) +
+          (sheetOn && wt.sheetWeek && wt.sheetWeek.items.length ? '<h3 style="margin:1rem 0 .4rem;font-size:.95rem">Done this week</h3><ul class="donelist">' + wt.sheetWeek.items.map(function(x){ return "<li><span>" + esc(x.title) + '</span><span class="meta">' + esc(shortDate(x.date)) + "</span></li>"; }).join("") + "</ul>" : "") + "</section>" +
       "</div><aside>" + (emp ? '<section class="card" style="margin-bottom:1rem"><h2>Team</h2>' + team + "</section>" : "") + driveHtml(d) + "</aside></div>";
     box.querySelectorAll("[data-goview]").forEach(function(b){ b.onclick = function(){ S.deptView = b.dataset.goview; dept(); }; });
     box.querySelectorAll("[data-dpr]").forEach(function(b){ b.onclick = function(){ openDpr(w.dprs.filter(function(x){ return x.id === b.dataset.dpr; })[0]); }; });
@@ -2816,7 +2873,7 @@ function invLinkCard(d){
     '<div class="row" style="gap:.5rem;align-items:center"><input id="invlink" type="url" placeholder="https://docs.google.com/spreadsheets/d/…" value="' + esc(d.url || "") + '" style="flex:1"><button class="btn" id="invsave" type="button" style="flex:0 0 auto">' + (d.linked ? "Save" : "Link") + "</button></div></section>";
 }
 function invWire(box, d, again){
-  var sv = document.getElementById("invsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/inventory", {method: "POST", body: {link: document.getElementById("invlink").value}}).then(function(r){ toast(r.linked ? "Linked – " + plural(r.projects, "project") + " found" : "Removed"); again(); }).catch(function(e){ sv.disabled = false; fail(e); }); };
+  var sv = document.getElementById("invsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/inventory", {method: "POST", body: {link: document.getElementById("invlink").value}}).then(function(r){ toast(r.linked ? "Linked – " + plural(r.projects, "project") + " found" : "Removed"); if (S.apiCache) delete S.apiCache["/inventory"]; again(); }).catch(function(e){ sv.disabled = false; fail(e); }); };
   var rf = document.getElementById("invrf"); if (rf) rf.onclick = function(){ rf.disabled = true; invView(box, true); };
   var ch = document.getElementById("invch"); if (ch) ch.onclick = function(){ var c = document.getElementById("invlinkbox"); c.style.display = c.style.display ? "" : "none"; };
 }
@@ -2824,7 +2881,7 @@ function pct(a, b){ return a ? Math.round(b * 100 / a) : 0; }
 function vmBar(p){ return '<div class="vm">' + p.visits + " visits → " + p.meetings + " meetings" + (p.visits ? " · " + pct(p.visits, p.meetings) + "%" : "") + '<div class="bar"><i style="width:' + Math.min(100, pct(p.visits, p.meetings)) + '%"></i></div></div>'; }
 function invView(box, fresh){
   invCss(); box.innerHTML = '<p class="meta">Loading the inventory…</p>';
-  api("/inventory" + (fresh ? "?fresh=1" : "")).then(function(d){
+  cachedApi("/inventory", fresh).then(function(d){
     var again = function(){ invView(box, true); };
     if (!d.linked) { box.innerHTML = d.canLink ? invLinkCard(d) : '<p class="empty card">The inventory sheet is not linked yet – HR or admin can link it here.</p>'; invWire(box, d, again); return; }
     var head = '<div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .9rem;gap:.6rem;flex-wrap:wrap"><p class="meta" style="margin:0">From <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.title || "the inventory sheet") + "</a>" + (d.at ? " · read " + when(d.at) : "") + '</p><span style="display:flex;gap:.8rem"><button class="linkbtn" id="invrf" type="button">Refresh</button>' + (d.canLink ? '<button class="linkbtn" id="invch" type="button">Change sheet</button>' : "") + "</span></div>" +
@@ -2857,7 +2914,7 @@ function invView(box, fresh){
 }
 function flowView(box){
   invCss(); box.innerHTML = '<p class="meta">Loading…</p>';
-  Promise.all([api("/summary").catch(function(){ return {projects: []}; }), api("/inventory").catch(function(){ return {linked: false}; })]).then(function(x){
+  Promise.all([cachedApi("/summary").catch(function(){ return {projects: []}; }), cachedApi("/inventory").catch(function(){ return {linked: false}; })]).then(function(x){
     var sum = x[0], inv = x[1], keys = ["ongoing", "upcoming", "completed", "handover", "other"], by = {};
     keys.forEach(function(k){ by[k] = []; });
     (sum.projects || []).forEach(function(p){ by[keys.indexOf(p.status) > -1 ? p.status : "other"].push(shortName(p.name)); });

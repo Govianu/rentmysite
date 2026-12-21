@@ -18,7 +18,7 @@ function crores(v) {
   return u.startsWith('l') ? n / 100 : n;
 }
 
-function parse(rows) {
+function parse(rows, tabTitle = '') {
   rows = (rows || []).map((r) => (r || []).map(clean));
   const stages = [], byKey = new Map();
   let stage = null, col = null, last = null;
@@ -26,12 +26,13 @@ function parse(rows) {
   for (const r of rows) {
     const filled = r.filter(Boolean);
     if (!filled.length) continue;
-    const st = filled.length <= 2 && STAGE.find(([re]) => re.test(filled[0]));
+    const st = new Set(filled).size <= 2 && !/project\s*name/i.test(filled.join(' ')) && STAGE.find(([re]) => re.test(filled[0]));
     if (st) { stage = { key: st[1], name: st[2], title: filled[0], projects: [] }; stages.push(stage); col = null; last = null; continue; }
     if (r.some((c) => /project\s*name/i.test(c))) {
       col = { name: find(r, /project\s*name/i), loc: find(r, /location|place|area\s*name/i), units: find(r, /units?/i, /area|value/i), area: find(r, /area|sq\.?\s*ft|sft/i, /name/i),
         value: find(r, /value|price|cost/i, /per/i), rate: find(r, /rate|per\s*sq/i), config: find(r, /config|bhk|type/i), visits: find(r, /visit/i), meetings: find(r, /meeting/i) };
-      if (!stage) { stage = { key: 'other', name: 'Projects', title: '', projects: [] }; stages.push(stage); }
+      // no title row above: the tab's name says the stage ("Completed Project", "On-Going", "Pre-Launch")
+      if (!stage) { const t = STAGE.find(([re]) => re.test(tabTitle)); stage = t ? { key: t[1], name: t[2], title: tabTitle, projects: [] } : { key: 'other', name: tabTitle || 'Projects', title: '', projects: [] }; stages.push(stage); }
       last = null; continue;
     }
     if (!col || !stage) continue;
@@ -73,7 +74,7 @@ function parse(rows) {
 
 // every tab of the file: the tab with the most project rows wins (or all tabs that have a Project Name heading)
 function parseTabs(tabs) {
-  const got = (tabs || []).map((t) => ({ tab: t.title || t.name || '', ...parse(t.values || t.rows) })).filter((x) => x.totals.projects);
+  const got = (tabs || []).map((t) => ({ tab: t.title || t.name || '', ...parse(t.values || t.rows, t.title || t.name || '') })).filter((x) => x.totals.projects);
   if (!got.length) return { stages: [], totals: { projects: 0, units: 0, value: 0, visits: 0, meetings: 0 }, tabs: [] };
   if (got.length === 1) return { ...got[0], tabs: [got[0].tab] };
   const stages = got.flatMap((g) => g.stages), all = stages.flatMap((s) => s.projects);
