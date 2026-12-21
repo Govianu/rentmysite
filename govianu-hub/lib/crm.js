@@ -920,8 +920,8 @@ router.get('/api/attendance', h((req) => {
 // log out), a column per day with its weekday, Week Off / Public Holiday / leave codes, and the month's totals.
 // Ordered by date of joining. Also as an .xlsx in the same layout, and HR can fill Employee ID, designation, DOJ and
 // week-off days from that Excel file.
-const LEAVE_TYPES = ['casual', 'sick', 'earned', 'ml', 'optional', 'comp-off', 'unpaid'];
-const LEAVE_CODE = { casual: 'CL', sick: 'SL', earned: 'EL', ml: 'ML', optional: 'Optional Leave', 'comp-off': 'Comp Off', unpaid: 'LOP', leave: 'Leave' };
+const LEAVE_TYPES = ['casual', 'sick', 'earned', 'ml', 'optional', 'comp-off', 'unpaid', 'exam', 'other'];
+const LEAVE_CODE = { casual: 'CL', sick: 'SL', earned: 'EL', ml: 'ML', optional: 'Optional Leave', 'comp-off': 'Comp Off', unpaid: 'LOP', exam: 'Exam Leave', other: 'Other Leave', leave: 'Leave' };
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 function attendanceRegister(month) {
   if (!/^\d{4}-\d{2}$/.test(month)) throw err(400, 'Choose the month');
@@ -1169,6 +1169,87 @@ router.post('/api/assign', h(async (req) => {
   worktime.pushTo(u.id, { title: `New task from ${req.u.name}`, body: `${title}${detail ? ' – ' + cut(detail, 80) : ''} (due ${due})`, tag: 'task-' + t.id, url: './' }).catch(() => null);
   if (u.email) deliver(u.email, `New task from ${req.u.name}: ${cut(title, 60)}`, `${req.u.name} has given you a task on the Govianu dashboard.\n\nTask: ${title}${detail ? '\nDetails: ' + detail : ''}\nDue: ${due}\n\nOpen Department → My tasks to see it, and tick it when it is done: https://hub.govianu.com/crm`).catch(() => null);
   return taskOut(t);
+}));
+// ── HR → Interviews: interview calls, the admin's rating (1–5 and a decision), onboarding of the people selected ──
+const IV = require('./crm-interviews');
+const ivList = () => (db.interviews ||= []);
+const ivFind = (id) => { const x = ivList().find((y) => y.id === id); if (!x) throw err(404, 'Candidate not found'); return x; };
+const ivFields = (b, x = {}) => {
+  const c = IV.clean, out = {};
+  if ('name' in b) { out.name = c(b.name, 120); if (!out.name) throw err(400, 'Write the candidate’s name'); }
+  if ('phone' in b) out.phone = IV.digits(b.phone) || c(b.phone, 20);
+  for (const k of ['email', 'role', 'dept', 'time', 'mode', 'interviewer', 'source']) if (k in b) out[k] = c(b[k], 120);
+  if ('notes' in b) out.notes = c(b.notes, 1000);
+  if ('hrNotes' in b) out.hrNotes = c(b.hrNotes, 1000);
+  if ('date' in b) out.date = IV.day(b.date) || '';
+  if ('status' in b) { if (!IV.STATUS[b.status]) throw err(400, 'Unknown status'); out.status = b.status; }
+  if ('hrRating' in b) out.hrRating = Math.min(5, Math.max(0, Math.round(Number(b.hrRating) || 0)));
+  if ('doj' in b) out.doj = IV.day(b.doj) || '';
+  if (b.onboarding && typeof b.onboarding === 'object') out.onboarding = { ...(x.onboarding || {}), ...Object.fromEntries(IV.STEPS.filter(([k]) => k in b.onboarding).map(([k]) => [k, b.onboarding[k] ? now() : 0])) };
+  return out;
+};
+const admins = () => db.users.filter((u) => u.active !== false && u.role === 'admin');
+router.get('/api/interviews', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const rows = ivList().slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at).map(IV.view);
+  return { rows, statuses: IV.STATUS, decisions: IV.DECISION, steps: IV.STEPS, admin: req.u.role === 'admin', sheet: db.settings.interviewSheet || '' };
+}));
+router.post('/api/interviews', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const x = { id: uid(), status: 'scheduled', hrRating: 0, at: now(), by: req.u.name, ...ivFields({ name: '', ...req.body }) };
+  ivList().push(x); save();
+  return IV.view(x);
+}));
+router.patch('/api/interviews/:id', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const x = ivFind(req.params.id);
+  Object.assign(x, ivFields(req.body, x), { editedAt: now(), editedBy: req.u.name }); save();
+  return IV.view(x);
+}));
+router.delete('/api/interviews/:id', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  ivFind(req.params.id); db.interviews = ivList().filter((y) => y.id !== req.params.id); save();
+  return { ok: true };
+}));
+// HR → admin: please rate this candidate (a notification and an email to each admin)
+router.post('/api/interviews/:id/send', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const x = ivFind(req.params.id);
+  Object.assign(x, { sentAt: now(), sentBy: req.u.name, sentById: req.u.id, decision: '', rating: 0 }); save();
+  const line = `${x.name}${x.role ? ' – ' + x.role : ''}${x.hrRating ? ` (HR rating ${x.hrRating}/5)` : ''}`;
+  for (const a of admins()) {
+    worktime.pushTo(a.id, { title: 'Candidate to rate', body: `${req.u.name} sent ${line}. Open Interviews to rate.`, tag: 'iv-' + x.id, url: './' }).catch(() => null);
+    if (a.email) deliver(a.email, `Candidate to rate: ${cut(x.name, 60)}`, `${req.u.name} has sent a candidate for your rating on the Govianu dashboard.\n\n${line}\n${x.date ? 'Interview: ' + x.date + (x.time ? ' ' + x.time : '') + '\n' : ''}${x.hrNotes ? 'HR notes: ' + x.hrNotes + '\n' : ''}\nOpen Interviews → Waiting for admin to rate them.`).catch(() => null);
+  }
+  return IV.view(x);
+}));
+// admin: rating 1–5 and the decision; the person who sent it is told
+router.post('/api/interviews/:id/rate', h((req) => {
+  if (req.u.role !== 'admin') throw err(403, 'Only an admin rates candidates');
+  const x = ivFind(req.params.id), rating = Math.round(Number(req.body.rating) || 0), decision = String(req.body.decision || '');
+  if (rating < 1 || rating > 5) throw err(400, 'Choose a rating from 1 to 5');
+  if (!IV.DECISION[decision]) throw err(400, 'Choose Select, Hold or Not selected');
+  Object.assign(x, { rating, decision, adminNotes: IV.clean(req.body.notes, 1000), ratedBy: req.u.name, ratedAt: now() });
+  if (decision === 'select') x.onboarding ||= {};
+  save();
+  if (x.sentById) worktime.pushTo(x.sentById, { title: `${x.name}: ${IV.DECISION[decision]}`, body: `${req.u.name} rated ${rating}/5${x.adminNotes ? ' – ' + cut(x.adminNotes, 80) : ''}`, tag: 'iv-' + x.id, url: './' }).catch(() => null);
+  return IV.view(x);
+}));
+// import from a Google Sheet (or an .xlsx in Drive): every tab with a candidate heading row; the same person on the same day is skipped
+router.post('/api/interviews/import', h(async (req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const link = String(req.body.url || db.settings.interviewSheet || '').trim(), m = link.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
+  if (!m) throw err(400, 'Paste the Google Sheet link');
+  const raw = await userSheetFetch(m[1]);
+  const seen = new Set(ivList().map(IV.keyOf)); let added = 0, skipped = 0, tabs = 0;
+  for (const t of raw.tabs || []) {
+    if (SECRET_TAB.test(t.title)) continue;
+    const list = IV.parse(t.values, t.title); if (list.length) tabs++;
+    for (const c of list) { const k = IV.keyOf(c); if (seen.has(k)) { skipped++; continue; } seen.add(k); ivList().push({ id: uid(), ...c, at: now(), by: req.u.name + ' (import)' }); added++; }
+  }
+  if (!tabs) throw err(400, 'No tab with a candidate heading row (Name, Phone, Date, Role…) was found in that sheet');
+  db.settings.interviewSheet = link; save();
+  return { added, skipped, tabs };
 }));
 router.patch('/api/tasks/:id', h((req) => {
   const t = db.tasks.find((x) => x.id === req.params.id);
@@ -2194,7 +2275,7 @@ setInterval(async () => {
   try { for (const u of db.users.filter((x) => x.active !== false && x.role !== 'admin' && hasSources(x))) await refreshSheetWork(u).catch((e) => console.error('[sheet tasks]', u.name, e.message)); }
   finally { sheetWorkBusy = false; }
 }, 10 * 60_000).unref?.();
-worktime.init({ whatsapp: (u, text) => u.phone ? require('./engine').alertEmployee(govOf().asEmp(u), text) : null, sheetTasks: (u) => sheetWork.get(u.id) || null, db, save: () => save(), now, today, uid, userById, deptsOf: (u) => deptsOf(u), DEPT, DEPARTMENTS, onLeave: (id, d) => onLeave(id, d), minOf: (ms) => require('./crm-rules').minOf(ms), officeMail: (to, cc, subject, text) => officeMail(to, cc, subject, text), shift: (u, d) => rules.shift(u, d), workingFor: (id, d) => rules.workingFor(id, d) });
+worktime.init({ sheetTasks: (u) => sheetWork.get(u.id) || null, db, save: () => save(), now, today, uid, userById, deptsOf: (u) => deptsOf(u), DEPT, DEPARTMENTS, onLeave: (id, d) => onLeave(id, d), minOf: (ms) => require('./crm-rules').minOf(ms), officeMail: (to, cc, subject, text) => officeMail(to, cc, subject, text), shift: (u, d) => rules.shift(u, d), workingFor: (id, d) => rules.workingFor(id, d) });
 const hrOrAdmin = (req, res, next) => (req.u.role === 'admin' || req.u.role === 'hr' ? next() : res.status(403).json({ error: 'HR or admin only' }));
 router.get('/api/worktime/me', h(async (req) => {
   // their sheet is read again when they open My tasks (at most every 2 minutes, or now with ?fresh=1), waiting up to 8 seconds
@@ -2690,6 +2771,7 @@ router.post('/api/leaves', h((req) => {
   const { from, to = from, type = 'casual', reason = '' } = req.body;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || to < from) throw err(400, 'Choose the leave dates');
   if (!LEAVE_TYPES.includes(type)) throw err(400, 'Unknown leave type');
+  if (type === 'other' && !String(reason).trim()) throw err(400, 'Write the reason for this leave');
   if (type === 'comp-off' && days(from, to).length > compoffBalance(req.u.id)) throw err(400, `Not enough comp-off: you have ${compoffBalance(req.u.id)} day(s)`);
   const t = (v) => String(v || '').trim().slice(0, 300);
   const l = { id: uid(), uid: req.u.id, from, to, type, reason: String(reason), handover: t(req.body.handover), pending: t(req.body.pending), reachable: t(req.body.reachable), status: 'pending', at: now() };
@@ -2707,7 +2789,7 @@ router.post('/api/compoffs', h((req) => {
 }));
 const emailTries = new Map();
 // The request email in the office's format: employee details, this month's attendance, the request, the handover
-const LEAVE_NAME = (t) => ({ casual: 'Casual Leave', sick: 'Sick Leave', earned: 'Earned Leave', ml: 'Menstrual Leave', optional: 'Optional Leave', 'comp-off': 'Comp-off Leave', unpaid: 'Unpaid Leave (LOP)' }[t] || 'Leave');
+const LEAVE_NAME = (t) => ({ casual: 'Casual Leave', sick: 'Sick Leave', earned: 'Earned Leave', ml: 'Menstrual Leave', optional: 'Optional Leave', 'comp-off': 'Comp-off Leave', unpaid: 'Unpaid Leave (LOP)', exam: 'Exam Leave', other: 'Other Leave' }[t] || 'Leave');
 const longDay = (d) => new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
 function monthFigures(u) {
   const t = today(), month = t.slice(0, 7), row = attendanceRegister(month).rows.find((r) => r.id === u.id) || {};
@@ -2718,7 +2800,7 @@ function monthFigures(u) {
 }
 // menstrual / sick leave: the opening line says why, and a reason is filled in when none was typed
 const OPENING_WHY = { ml: 'as I am experiencing menstrual discomfort and am unable to attend work', sick: 'as I am unwell and unable to attend work' };
-const DEFAULT_REASON = { ml: 'Menstrual discomfort / Health reasons', sick: 'Health reasons' };
+const DEFAULT_REASON = { ml: 'Menstrual discomfort / Health reasons', sick: 'Health reasons', exam: 'Examination' };
 function formalRequest(kind, x, u, depts) {
   const na = (v) => (v || v === 0 ? (v === 0 ? 'NA' : String(v)) : 'NA'), f = monthFigures(u), desig = u.designation || 'NA';
   const span = (a, b) => (a === b ? longDay(a) : `${longDay(a)} to ${longDay(b)}`);

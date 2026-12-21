@@ -856,6 +856,7 @@ function accountsMenu(){
 }
 function refreshMe(then){ api("/me").then(function(m){ S.me = m; then(); }).catch(fail); }
 var NAV_IC = {
+  interviews: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M17 11l2 2 4-4"/>',
   today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   dept: '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/>',
   leads: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
@@ -884,6 +885,8 @@ function tabsFor(){
   if (!S.me.manager) t.splice(2, 0, ["leads", "All leads"]);
   if (!S.me.manager && S.me.reachPots) t.splice(1, 0, ["mycalls", S.me.calls.sales ? "My calls" : "Potentials"]);
   if (!S.me.manager && S.me.me.role === "hr") t.splice(1, 0, ["activity", "Team activity"]);
+  // Interviews: after Approvals for HR / admin
+  if (S.me.manager || S.me.me.role === "hr") { var ai = -1; t.forEach(function(x, i){ if (x[0] === "approvals" || x[0] === "activity") ai = i; }); t.splice(ai >= 0 ? ai + 1 : 1, 0, ["interviews", "Interviews"]); }
   // My drive lives under Projects in the menu
   var di = -1, pi = -1; t.forEach(function(x, i){ if (x[0] === "mydrive") di = i; });
   if (di >= 0) { var md = t.splice(di, 1)[0]; t.forEach(function(x, i){ if (x[0] === "projects") pi = i; }); t.splice(pi >= 0 ? pi + 1 : t.length, 0, md); }
@@ -930,7 +933,7 @@ function render(){
   document.getElementById("pw").onclick = profile;
   document.getElementById("acc").onclick = accountsMenu;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, ongoing: ongoingTab, activity: ongoingTab, help: helpPage, register: register, reports: reports, people: people}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, ongoing: ongoingTab, activity: ongoingTab, help: helpPage, register: register, reports: reports, people: people, interviews: interviewsTab}[S.tab] || today)();
 }
 // the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
 function needsDayIn(m){ var a = m.attendance; return m.me.role !== "admin" && m.workingDay && !m.onLeave && !(a && a.in); }
@@ -1216,8 +1219,8 @@ function waSimCard(el, date, team){
       (d.accounts.length ? '<p class="lead" style="margin:.4rem 0">' + tot.sent + " messages sent to " + tot.clients + " clients · " + tot.replied + " replied</p>" +
         '<div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Messages sent</th><th>Clients messaged</th><th>Clients who replied</th><th>By SIM</th></tr></thead><tbody>' +
         rows.map(function(p){ return "<tr><td><b>" + esc(p.name) + "</b></td><td>" + p.sent + "</td><td>" + p.clients + "</td><td>" + p.replied + '</td><td class="meta">' + sims(p) + "</td></tr>"; }).join("") + "</tbody></table></div>"
-        : '<p class="meta"><b>No SIM linked yet.</b> Open “Set up” below.</p>') +
-      '<details style="margin-top:.8rem"' + (d.accounts.length ? "" : " open") + '><summary><b>Set up</b> – link a SIM and say whose it is</summary>' +
+        : '<p class="meta"><b>No SIM linked yet.</b> Open Settings below to link one.</p>') +
+      '<details class="rpfold" style="margin-top:.8rem"><summary><b>Settings</b> <span class="meta">· link a SIM and say whose it is</span></summary>' +
         '<ol class="meta" style="margin:.5rem 0 .6rem 1.1rem;padding:0"><li>In Zernio: <b>Webhooks</b> → add this address, events <b>message.sent</b> and <b>message.received</b>.</li><li>Link each SIM in Zernio (WhatsApp → existing number → “I chat from the WhatsApp Business app”, scan the QR on that phone).</li><li>Send one message from that phone – the number appears below; choose whose SIM it is.</li></ol>' +
         '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap"><input id="wahook" readonly value="' + esc(d.hook) + '" style="flex:1;min-width:260px;font-family:monospace;font-size:.8rem"><button class="btn ghost sm" id="wacopy" type="button">Copy</button><button class="btn ghost sm" id="wanew" type="button" title="The old address stops working">New address</button></div>' +
         '<p class="meta" style="margin:.3rem 0 .6rem">' + (d.testAt ? "Zernio test received " + when(d.testAt) + "." : "Keep this address private – it lets messages in.") + "</p>" +
@@ -1738,13 +1741,13 @@ function reachPots(el){
     rpCss();
     var calledCount = rows.length - notCalled - blank - rev;
     var hl = d.health || [], hbad = hl.filter(function(x){ return !x.phone || x.failing; });
-    var health = hl.length ? '<details class="rpfold"' + (hbad.length ? " open" : "") + '><summary>WhatsApp alerts to ' + esc(hl.map(function(x){ return x.name; }).join(", ")) + (hbad.length ? ' <span class="pill bad">' + plural(hbad.length, "person", "people") + " not getting them</span>" : ' <span class="pill ok">getting through</span>') + "</summary>" +
+    var health = hl.length ? '<details class="rpfold"><summary>WhatsApp alerts to ' + esc(hl.map(function(x){ return x.name; }).join(", ")) + (hbad.length ? ' <span class="pill bad">' + plural(hbad.length, "person", "people") + " not getting them</span>" : ' <span class="pill ok">getting through</span>') + "</summary>" +
       '<div class="tw" style="margin-top:.5rem"><table class="ptable"><thead><tr><th>Person</th><th>Last alert</th><th>Last one that arrived</th><th></th></tr></thead><tbody>' +
       hl.map(function(x){ return "<tr><td>" + esc(x.name) + "</td><td>" + (x.last ? when(x.last.at) + ' <span class="pill ' + (x.last.status === "failed" ? "bad" : /delivered|read/.test(x.last.status) ? "ok" : "") + '">' + esc(x.last.status === "resent" ? "sent again" : x.last.status || "sent") + "</span>" + (x.last.error ? '<div class="meta">' + esc(x.last.error) + "</div>" : "") : '<span class="meta">none yet</span>') + "</td><td>" + (x.lastOk ? when(x.lastOk) : '<span class="meta">—</span>') + '</td><td class="meta">' + (!x.phone ? '<span class="pill bad">no WhatsApp number on their profile</span>' : x.failing ? plural(x.failing, "alert") + " failed since – they go again by themselves every 10 minutes once WhatsApp works" : "") + (x.working ? "" : " · off today") + "</td></tr>"; }).join("") +
       "</tbody></table></div></details>" : "";
     el.innerHTML = '<section class="card"><div class="sechead"><h2>' + H2 + '</h2><span style="display:flex;gap:1rem">' + MARKED_BTN + '<button class="linkbtn" id="rprf">Refresh</button></span></div>' +
       '<p class="meta" style="margin:0 0 .7rem">' + (d.all ? "Earlier enquiries who replied to our WhatsApp and look interested. Choose who should call under “Assigned to” – nobody has them until you do." : "Earlier enquiries who replied to our WhatsApp and look interested – given to you. Tap a person to read the chat, then call them.") + "</p>" +
-      fold + health +
+      ((fold || health) ? '<details class="rpfold" id="rpset"' + (S.rpSet ? " open" : "") + '><summary><b>Settings</b>' + (hbad.length ? ' <span class="pill bad">alerts not reaching ' + plural(hbad.length, "person", "people") + "</span>" : "") + '</summary><div style="margin-top:.6rem;display:grid;gap:.6rem">' + fold + health + "</div></details>" : "") +
       (rows.length ? '<div style="display:flex;gap:.5rem;margin:0 0 .7rem;flex-wrap:wrap"><span class="pill">' + plural(rows.length, "potential") + '</span>' + (blank ? '<span class="pill warn">' + blank + " not assigned yet</span>" : "") + (notCalled ? '<span class="pill bad">' + notCalled + " not called yet</span>" : "") + (calledCount ? '<span class="pill ok">' + calledCount + " called</span>" : "") + (rev ? '<span class="pill">' + rev + " for review</span>" : "") + "</div>" : "") +
       '<div class="tw"><table class="ptable rptab"><thead><tr><th></th><th>Person</th><th>Since</th>' + (d.all ? "<th>Assigned to</th>" : "") + "<th>Status</th><th></th></tr></thead><tbody>" +
       (rows.map(function(r){
@@ -1761,6 +1764,7 @@ function reachPots(el){
     var fd = el.querySelector(".rpfold"); if (fd) fd.ontoggle = function(){ S.rpFold = fd.open; };
     var again = function(){ reachPots(el); };
     wireMarks(el, again);
+    var rset = document.getElementById("rpset"); if (rset) rset.ontoggle = function(){ S.rpSet = rset.open; };
     document.getElementById("rprf").onclick = again;
     var sv = document.getElementById("rpsave"); if (sv) sv.onclick = function(){
       var leads = [].map.call(el.querySelectorAll("[data-rplead]:checked"), function(c){ return c.dataset.rplead; });
@@ -2173,6 +2177,111 @@ function wtAsk(st, own){
   if (!d.open) d.showModal();
   setTimeout(function(){ var t = document.getElementById("wtdid"); if (t) t.focus(); }, 50);
 }
+/* ───────── HR → Interviews: interview calls, the admin's rating, onboarding ───────── */
+function interviewsTab(){
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Interviews</h1><p class="meta">Interview calls, the admin’s rating, and onboarding of the people selected.</p></div>' +
+    '<div class="row" style="gap:.5rem;flex:0 0 auto"><button class="btn ghost" id="ivimp" type="button" style="white-space:nowrap">Import from sheet</button><button class="btn" id="ivadd" type="button">+ Add interview</button></div></div><div id="ivbox"><section class="card"><p class="meta">Loading…</p></section></div><dialog id="ivdlg" class="pd" aria-label="Interview"></dialog>';
+  ivCss();
+  var load = function(){ api("/interviews").then(function(d){ S.iv = d; ivDraw(); }).catch(function(e){ document.getElementById("ivbox").innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; }); };
+  S.ivLoad = load;
+  document.getElementById("ivadd").onclick = function(){ ivForm(null); };
+  document.getElementById("ivimp").onclick = ivImport;
+  load();
+}
+function ivCss(){
+  if (document.getElementById("ivcss")) return;
+  var st = document.createElement("style"); st.id = "ivcss";
+  st.textContent = ".ivl{display:flex;flex-direction:column;gap:.6rem}.ivc{border:1px solid var(--line);border-radius:6px;background:#fff;padding:.8rem 1rem;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:.4rem 1rem;align-items:start}" +
+    "@media(max-width:800px){.ivc{grid-template-columns:1fr}}.ivc h3{margin:0;font-size:1rem}.ivc .meta{margin:.15rem 0 0}.ivacts{display:flex;gap:.4rem;flex-wrap:wrap;justify-content:flex-end;align-items:center}" +
+    ".stars{display:inline-flex;gap:2px}.stars button{border:0;background:none;padding:0 1px;font-size:1.15rem;line-height:1;cursor:pointer;color:#cfd5de}.stars button.on{color:#f5a524}.stars.ro button{cursor:default}" +
+    ".ivrate{grid-column:1/-1;border-top:1px dashed var(--line);padding-top:.6rem;margin-top:.2rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}.ivrate textarea{min-height:38px;flex:1 1 220px}" +
+    ".ivsteps{grid-column:1/-1;display:flex;gap:.4rem 1rem;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--line);padding-top:.6rem}.ivsteps label{display:flex;gap:.35rem;align-items:center;margin:0;font-weight:500;font-size:.88rem}.ivsteps input[type=checkbox]{width:16px;height:16px}.ivsteps input[type=date]{width:auto}";
+  document.head.appendChild(st);
+}
+function ivStars(n, attr, ro){
+  var h = '<span class="stars' + (ro ? " ro" : "") + '"' + (attr ? " " + attr : "") + ">";
+  for (var i = 1; i <= 5; i++) h += '<button type="button" data-star="' + i + '" class="' + (i <= n ? "on" : "") + '" aria-label="' + i + ' of 5"' + (ro ? " tabindex=-1" : "") + ">★</button>";
+  return h + "</span>";
+}
+function ivDraw(){
+  var d = S.iv, rows = d.rows, pane = S.ivPane || (d.admin && rows.some(function(r){ return r.stage === "waiting"; }) ? "waiting" : "calls");
+  var by = {calls: [], waiting: [], onboarding: [], all: rows};
+  rows.forEach(function(r){ if (r.stage === "calls") by.calls.push(r); else if (r.stage === "waiting") by.waiting.push(r); else if (r.stage === "onboarding") by.onboarding.push(r); });
+  var panes = [["calls", "Interview calls"], ["waiting", "Waiting for admin"], ["onboarding", "Onboarding"], ["all", "All candidates"]];
+  var list = by[pane] || [], today = S.me.today;
+  var card = function(r){
+    var when = r.date ? (r.date === today ? "Today" : shortDate(r.date)) + (r.time ? " · " + esc(r.time) : "") : "No date";
+    var st = '<select class="sm" data-ivst="' + esc(r.id) + '" aria-label="Status" style="width:auto">' + Object.keys(d.statuses).map(function(k){ return opt(k, d.statuses[k], r.status); }).join("") + "</select>";
+    var dec = r.decision ? '<span class="pill ' + (r.decision === "select" ? "ok" : r.decision === "hold" ? "warn" : "bad") + '">' + esc(r.decisionText) + " · " + r.rating + "/5</span>" : r.sentAt ? '<span class="pill warn">Waiting for admin</span>' : "";
+    var h = '<div class="ivc" data-iv="' + esc(r.id) + '"><div><h3>' + esc(r.name) + "</h3>" +
+      '<p class="meta">' + [r.role, r.dept, r.mode].filter(Boolean).map(esc).join(" · ") + "</p>" +
+      '<p class="meta">' + (r.phone ? '<a href="tel:+' + esc(r.phone) + '">' + esc(showPhone(r.phone)) + "</a>" : "") + (r.email ? (r.phone ? " · " : "") + esc(r.email) : "") + "</p>" +
+      (r.notes ? '<p class="meta">' + esc(r.notes) + "</p>" : "") + "</div>" +
+      "<div><b>" + when + "</b>" + (r.interviewer ? '<p class="meta">With ' + esc(r.interviewer) + "</p>" : "") +
+      '<p class="meta" style="display:flex;gap:.4rem;align-items:center">HR rating ' + ivStars(r.hrRating, 'data-ivhr="' + esc(r.id) + '"') + "</p>" + (r.hrNotes ? '<p class="meta">HR: ' + esc(r.hrNotes) + "</p>" : "") + "</div>" +
+      '<div class="ivacts">' + dec + st + (!r.sentAt || r.decision ? "" : "") + (!r.decision ? '<button class="btn sm" type="button" data-ivsend="' + esc(r.id) + '">' + (r.sentAt ? "Send again" : "Send to admin for rating") + "</button>" : "") +
+      '<button class="btn ghost sm" type="button" data-ivedit="' + esc(r.id) + '">Edit</button></div>';
+    // admin: rate here
+    if (d.admin && r.sentAt && !r.decision) h += '<div class="ivrate"><b>Your rating</b>' + ivStars(0, 'data-ivar="' + esc(r.id) + '"') + '<textarea placeholder="Notes (optional)" data-ivan="' + esc(r.id) + '"></textarea>' +
+      '<button class="btn sm ok" type="button" data-ivdec="select" data-id="' + esc(r.id) + '">Select</button><button class="btn ghost sm" type="button" data-ivdec="hold" data-id="' + esc(r.id) + '">Hold</button><button class="btn ghost sm" type="button" data-ivdec="reject" data-id="' + esc(r.id) + '">Not selected</button></div>';
+    if (r.decision) h += '<div class="ivrate meta">Rated by ' + esc(r.ratedBy || "admin") + " " + ivStars(r.rating, "", true) + (r.adminNotes ? " – " + esc(r.adminNotes) : "") + (d.admin ? ' <button class="linkbtn" type="button" data-ivredo="' + esc(r.id) + '">Change</button>' : "") + "</div>";
+    if (r.decision === "select") { var ob = r.onboarding || {};
+      h += '<div class="ivsteps"><b>Onboarding</b><label>Joining date <input type="date" data-ivdoj="' + esc(r.id) + '" value="' + esc(r.doj || "") + '"></label>' +
+        d.steps.map(function(s){ return '<label><input type="checkbox" data-ivstep="' + s[0] + '" data-id="' + esc(r.id) + '"' + (ob[s[0]] ? " checked" : "") + "> " + esc(s[1]) + "</label>"; }).join("") + "</div>"; }
+    return h + "</div>";
+  };
+  var empty = {calls: "No interview calls yet. Add one, or import them from your sheet.", waiting: "Nobody is waiting for the admin’s rating.", onboarding: "Nobody to onboard – selected candidates show here.", all: "No candidates yet."}[pane];
+  document.getElementById("ivbox").innerHTML = '<section class="card"><div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + " <span>" + by[p[0]].length + "</span></button>"; }).join("") + "</div>" +
+    '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div></section>";
+  var box = document.getElementById("ivbox"), find = function(id){ return rows.filter(function(r){ return r.id === id; })[0]; };
+  var patch = function(id, body, msg){ return api("/interviews/" + encodeURIComponent(id), {method: "PATCH", body: body}).then(function(x){ var i = rows.indexOf(find(id)); rows[i] = x; if (msg) toast(msg); ivDraw(); }).catch(fail); };
+  box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; });
+  box.querySelectorAll("[data-ivst]").forEach(function(s){ s.onchange = function(){ patch(s.dataset.ivst, {status: s.value}, "Saved"); }; });
+  box.querySelectorAll("[data-ivhr]").forEach(function(sp){ sp.querySelectorAll("[data-star]").forEach(function(b){ b.onclick = function(){ patch(sp.dataset.ivhr, {hrRating: +b.dataset.star}, "HR rating saved"); }; }); });
+  box.querySelectorAll("[data-ivedit]").forEach(function(b){ b.onclick = function(){ ivForm(find(b.dataset.ivedit)); }; });
+  box.querySelectorAll("[data-ivsend]").forEach(function(b){ b.onclick = function(){ b.disabled = true; api("/interviews/" + encodeURIComponent(b.dataset.ivsend) + "/send", {method: "POST"}).then(function(){ toast("Sent – the admin gets a notification and an email"); S.ivLoad(); }).catch(function(e){ b.disabled = false; fail(e); }); }; });
+  box.querySelectorAll("[data-ivar]").forEach(function(sp){ sp.querySelectorAll("[data-star]").forEach(function(b){ b.onclick = function(){ sp.dataset.val = b.dataset.star; sp.querySelectorAll("[data-star]").forEach(function(x){ x.classList.toggle("on", +x.dataset.star <= +b.dataset.star); }); }; }); });
+  box.querySelectorAll("[data-ivdec]").forEach(function(b){ b.onclick = function(){
+    var id = b.dataset.id, sp = box.querySelector('[data-ivar="' + id + '"]'), n = +(sp.dataset.val || 0);
+    if (!n) { toast("Choose a rating from 1 to 5 first"); return; }
+    b.disabled = true; api("/interviews/" + encodeURIComponent(id) + "/rate", {method: "POST", body: {rating: n, decision: b.dataset.ivdec, notes: box.querySelector('[data-ivan="' + id + '"]').value}}).then(function(){ toast("Rated – HR is told"); S.ivLoad(); }).catch(function(e){ b.disabled = false; fail(e); });
+  }; });
+  box.querySelectorAll("[data-ivredo]").forEach(function(b){ b.onclick = function(){ api("/interviews/" + encodeURIComponent(b.dataset.ivredo) + "/send", {method: "POST"}).then(function(){ S.ivPane = "waiting"; S.ivLoad(); }).catch(fail); }; });
+  box.querySelectorAll("[data-ivdoj]").forEach(function(i){ i.onchange = function(){ patch(i.dataset.ivdoj, {doj: i.value}, "Joining date saved"); }; });
+  box.querySelectorAll("[data-ivstep]").forEach(function(c){ c.onchange = function(){ var o = {}; o[c.dataset.ivstep] = c.checked; patch(c.dataset.id, {onboarding: o}, "Saved"); }; });
+}
+function ivForm(r){
+  var d = S.iv, dlg = document.getElementById("ivdlg"), v = function(k){ return esc(r && r[k] || ""); };
+  dlg.innerHTML = '<div class="pd-head"><h2>' + (r ? "Edit interview" : "Add an interview") + '</h2><button class="btn ghost sm" type="button" data-x aria-label="Close">✕</button></div>' +
+    '<form id="ivf" class="asgf"><div><label for="ivn">Candidate name</label><input id="ivn" required value="' + v("name") + '"></div><div><label for="ivph">Phone</label><input id="ivph" inputmode="tel" value="' + esc(r && r.phone ? showPhone(r.phone) : "") + '"></div>' +
+    '<div><label for="ivem">Email</label><input id="ivem" type="email" value="' + v("email") + '"></div><div><label for="ivro">Role applied for</label><input id="ivro" value="' + v("role") + '" placeholder="e.g. Sales executive, Intern"></div>' +
+    '<div><label for="ivdt">Interview date</label><input id="ivdt" type="date" value="' + v("date") + '"></div><div><label for="ivtm">Time</label><input id="ivtm" value="' + v("time") + '" placeholder="e.g. 11:30 am"></div>' +
+    '<div><label for="ivmo">Mode</label><select id="ivmo">' + ["In person", "Phone", "Video call"].map(function(x){ return opt(x, x, r ? r.mode : "In person"); }).join("") + '</select></div><div><label for="ivby">Interviewer</label><input id="ivby" value="' + v("interviewer") + '"></div>' +
+    '<div class="w"><label for="ivno">Notes</label><textarea id="ivno" rows="2">' + v("notes") + '</textarea></div><div class="w"><label for="ivhn">HR feedback (goes to the admin with the rating request)</label><textarea id="ivhn" rows="2">' + v("hrNotes") + "</textarea></div>" +
+    '<p class="err w" id="ive"></p><div class="w row" style="gap:.5rem"><button class="btn" type="submit">' + (r ? "Save" : "Add") + "</button>" + (r ? '<button class="btn bad" type="button" id="ivdel">Delete</button>' : "") + "</div></form>";
+  dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+  var g = function(id){ return document.getElementById(id).value; };
+  document.getElementById("ivf").onsubmit = function(e){
+    e.preventDefault();
+    var body = {name: g("ivn"), phone: g("ivph"), email: g("ivem"), role: g("ivro"), date: g("ivdt"), time: g("ivtm"), mode: g("ivmo"), interviewer: g("ivby"), notes: g("ivno"), hrNotes: g("ivhn")};
+    api(r ? "/interviews/" + encodeURIComponent(r.id) : "/interviews", {method: r ? "PATCH" : "POST", body: body}).then(function(){ dlg.close(); toast(r ? "Saved" : "Added"); S.ivLoad(); }).catch(function(x){ document.getElementById("ive").textContent = x.message; });
+  };
+  var del = document.getElementById("ivdel"); if (del) del.onclick = function(){ if (!confirm("Delete " + r.name + "?")) return; api("/interviews/" + encodeURIComponent(r.id), {method: "DELETE"}).then(function(){ dlg.close(); toast("Deleted"); S.ivLoad(); }).catch(fail); };
+  dlg.showModal();
+}
+function ivImport(){
+  var dlg = document.getElementById("ivdlg"), last = S.iv && S.iv.sheet || "";
+  dlg.innerHTML = '<div class="pd-head"><h2>Import from a sheet</h2><button class="btn ghost sm" type="button" data-x aria-label="Close">✕</button></div>' +
+    '<p class="meta">Paste the Google Sheet link with your interview list. Every tab with a heading row such as <b>Name, Phone, Role, Date, Time, Status, Rating, Remarks</b> is read. The same person on the same day is not added twice, so you can import again after adding rows. Share the sheet with the dashboard’s Google account as a viewer first.</p>' +
+    '<form id="ivif"><label for="ivurl">Sheet link</label><input id="ivurl" required value="' + esc(last) + '" placeholder="https://docs.google.com/spreadsheets/d/…"><p class="err" id="ivie"></p><button class="btn" type="submit">Import</button></form>';
+  dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+  document.getElementById("ivif").onsubmit = function(e){
+    e.preventDefault(); var b = e.target.querySelector("button"); b.disabled = true; b.textContent = "Reading the sheet…";
+    api("/interviews/import", {method: "POST", body: {url: document.getElementById("ivurl").value}}).then(function(r){ dlg.close(); toast(plural(r.added, "candidate") + " added" + (r.skipped ? " · " + r.skipped + " already there" : "")); S.ivLoad(); })
+      .catch(function(x){ b.disabled = false; b.textContent = "Import"; document.getElementById("ivie").textContent = x.message; });
+  };
+  dlg.showModal();
+}
 function ongoingTab(){
   var isAdmin = S.me.me.role === "admin";
   V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">' + (isAdmin ? "Ongoing tasks" : "Team activity") + '</h1><p class="meta">Who is in, what everyone is doing (their 2-hourly updates) and how many of their 10 tasks are done. Updates every minute.</p></div></div><div id="oglive"><p class="meta">Loading…</p></div><div id="ogset"></div>';
@@ -2530,9 +2639,9 @@ function tourPlayer(el, d){
         '<div data-gs="b" style="display:none"><table><tr>' + xt.cols.map(function(c){ return "<th>" + esc(c.toUpperCase()) + "</th>"; }).join("") + "</tr><tr>" + xt.cols.map(function(c, i){ return "<td>" + (i === 0 ? today : "…") + "</td>"; }).join("") + "</tr></table></div>" +
         '<div class="tabs"><span class="on" data-gt="a">Task Alloted</span><span data-gt="b">' + esc(xt.name) + "</span></div></div></div>";
     }
-    if (kind === "network") return '<div class="txt"><div class="kick">Every department · every month</div><h2>Build your professional network</h2>' +
+    if (kind === "network") return '<div class="txt"><div class="kick">Every department · every day</div><h2>Build your professional network</h2>' +
       '<div class="gs" data-f="0"><div class="bar">▦ My work sheet</div><table><tr><th>DATE</th><th>NAME / COMPANY</th><th>BUSINESS</th><th>CONTACT NUMBER</th></tr><tr><td>' + today + '</td><td>Name – Company</td><td>Their business</td><td>98xxxxxxxx</td></tr><tr><td>' + today + '</td><td>…</td><td>…</td><td>…</td></tr></table><div class="tabs"><span>Task Alloted</span><span class="on">Professional Network</span></div></div>' +
-      '<div class="tgt" data-f="0.55"><b>200</b><span>new contacts every month</span></div></div>';
+      '<div class="tgt" data-f="0.55"><b>200</b><span>new contacts every day</span></div></div>';
     if (kind === "dept") return '<div class="txt"><div class="kick">The department sheet</div><h2>What you update</h2>' + (P.deptSheets.length ? '<div class="chipz">' + P.deptSheets.map(function(n, i){ return '<span data-f="' + (i * 0.1).toFixed(2) + '">' + esc(n) + "</span>"; }).join("") + "</div>" : '<p data-f="0.1">Your own work sheet is your record – keep it up to date every day.</p>') + "</div>";
     if (kind === "contact") return '<div class="txt"><div class="kick">You are not alone</div><h2>Who to ask</h2><div class="ppl">' + (P.contacts.length ? P.contacts.map(function(n, i){ return '<div data-f="' + (i * 0.06).toFixed(2) + '"><b>' + esc(ini(n)) + "</b>" + esc(n) + (P.hr.indexOf(n) > -1 ? "<small>HR</small>" : "") + "</div>"; }).join("") : "<div><b>HR</b>Ask HR</div>") + "</div></div>";
     return '<div class="txt"><h2>' + esc(kind) + "</h2></div>";
@@ -3281,7 +3390,7 @@ function leave(){
     var st = function(s){ return '<span class="pill ' + (s === "approved" ? "ok" : s === "rejected" ? "bad" : "warn") + '">' + s + "</span>"; };
     V().innerHTML = '<div class="stats"><div><span class="meta">Comp-off balance</span><b>' + d.balance + ' day' + (d.balance === 1 ? "" : "s") + '</b></div><div><span class="meta">Leave requests</span><b>' + d.leaves.length + '</b></div><div><span class="meta">Pending</span><b>' + d.leaves.concat(d.compoffs).filter(function(x){ return x.status === "pending"; }).length + "</b></div></div>" +
       '<div class="grid g2"><div class="card"><h2>Request leave</h2><form id="lf"><div class="row"><div><label for="lf1">From</label><input id="lf1" type="date" required></div><div><label for="lf2">To</label><input id="lf2" type="date" required></div></div>' +
-        '<label for="lt">Type</label><select id="lt"><option value="casual">Casual (CL)</option><option value="sick">Sick (SL)</option><option value="earned">Earned (EL)</option><option value="ml">Menstrual leave (ML)</option><option value="optional">Optional leave</option><option value="comp-off">Comp-off (uses your balance)</option><option value="unpaid">Unpaid (LOP)</option></select>' +
+        '<label for="lt">Type</label><select id="lt"><option value="casual">Casual (CL)</option><option value="sick">Sick (SL)</option><option value="earned">Earned (EL)</option><option value="ml">Menstrual leave (ML)</option><option value="optional">Optional leave</option><option value="comp-off">Comp-off (uses your balance)</option><option value="unpaid">Unpaid (LOP)</option><option value="exam">Exam leave (interns)</option><option value="other">Other (write the reason)</option></select>' +
         '<label for="lr">Reason</label><textarea id="lr" required></textarea>' +
         '<div class="row"><div><label for="lho">Work handed over to <span class="meta">(optional)</span></label><input id="lho" placeholder="Team member’s name"></div><div><label for="lrc">Reachable on</label><input id="lrc" value="' + esc((S.me.me || {}).phone || "") + '" placeholder="Phone number"></div></div>' +
         '<label for="lpa">Pending activities <span class="meta">(optional)</span></label><input id="lpa" placeholder="e.g. Homepage banner – due Friday">' +

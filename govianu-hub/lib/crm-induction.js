@@ -32,7 +32,7 @@ const TOUR_COMMON = {
   assigned: 'When HR or management gives you a task, it appears at the top of My tasks under Assigned by management, with who gave it and when it is due. When you finish it, tick it, and they are told straight away.',
   sheet: 'Your work sheet needs one tab called Task Alloted, with these columns: Date, Task ID, Task, Details, Task allotted by, and Status. Write one row for each task, and change the Status to Done when you finish it.',
   add: 'Keep this work sheet in Google Sheets. Press Share, add the dashboard’s Google account as a viewer, then paste the sheet’s link under My sheets, on the same page. From then on, your tasks come from your sheet, and they are ticked by themselves when the Status says Done.',
-  network: 'Everyone at Govianu, in every department, also builds our professional network. Keep a tab called Professional Network in your work sheet, with the date, the name and company, their business, and their contact number. Add two hundred new contacts every month.',
+  network: 'Everyone at Govianu, in every department, also builds our professional network. Keep a tab called Professional Network in your work sheet, with the date, the name and company, their business, and their contact number. Add two hundred new contacts every day.',
   contact: 'If you are stuck, ask the people shown on the screen. They are your team, and HR. Welcome to Govianu.',
 };
 const TOUR = {
