@@ -1,6 +1,6 @@
 // Daily tasks and activity tracking.
 // - Every department has 10 tasks for the day; each person ticks them off on My day.
-// - Every 2 hours (from the time they log in for the day) everyone is asked "What are you doing right now?" – as a
+// - Every 2 hours (from the time they log in for the day) everyone is asked what they did in the last 2 hours and what they will do next – as a
 //   phone / laptop notification even when the dashboard is closed (web push), and as a pop-up when it is open.
 // - "Log in for the day" works only at the office (within the set distance of the office location).
 // - HR and admins see everyone live (Team activity / Ongoing tasks): who has not logged in, who is not answering,
@@ -81,9 +81,16 @@ function tick(u, body) {
   return state(u);
 }
 function checkIn(u, body) {
-  const text = String(body.text || '').trim().slice(0, 500);
-  if (text.length < 2) throw E(400, 'Write what you are doing');
-  add(u, { kind: 'now', text });
+  // the 2-hourly update: what they did in the last 2 hours and what they will do next, both typed by hand
+  const did = String(body.did || '').trim().slice(0, 400), next = String(body.next || '').trim().slice(0, 400);
+  let text = String(body.text || '').trim().slice(0, 500);
+  if (body.did != null || body.next != null) {
+    if (did.length < 3) throw E(400, 'Write what you did in the last 2 hours');
+    if (next.length < 3) throw E(400, 'Write what you will do next');
+    text = `Did: ${did} · Next: ${next}`;
+  }
+  if (text.length < 2) throw E(400, 'Write what you did and what you will do next');
+  add(u, { kind: 'now', text, did, next });
   return state(u);
 }
 
@@ -192,7 +199,7 @@ function nextMsg(u) {
   const m = q.shift(); if (q.length) pending.set(u.id, q); else pending.delete(u.id);
   if (m) return m;
   const s = state(u);
-  return s.checkDue ? { title: 'What are you doing right now?', body: 'Tap to tell us – it goes to HR.', tag: 'wt-now', url: './' } : { title: 'Govianu', body: 'Open the dashboard', tag: 'wt', url: './' };
+  return s.checkDue ? { title: 'Your 2-hour update', body: 'What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now', url: './' } : { title: 'Govianu', body: 'Open the dashboard', tag: 'wt', url: './' };
 }
 let sendPush = async (endpoint, headers) => fetch(endpoint, { method: 'POST', headers });
 async function pushTo(uid, msg) {
@@ -221,7 +228,7 @@ function pushTick(at = D.now()) {
   let changed = false;
   for (const u of staff()) {
     const s = state(u, at);
-    if (s.checkDue && once(`${d}|wtask|${u.id}|${s.dueAt}`)) { changed = true; pushTo(u.id, { title: 'What are you doing right now?', body: 'Tap to tell us – it goes to HR.', tag: 'wt-now' }); }
+    if (s.checkDue && once(`${d}|wtask|${u.id}|${s.dueAt}`)) { changed = true; pushTo(u.id, { title: 'Your 2-hour update', body: 'What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now' }); }
     if (s.noAnswer && once(`${d}|wtnoans|${u.id}|${s.dueAt}`)) {
       changed = true;
       for (const h of hrPeople()) if (h.id !== u.id) pushTo(h.id, { title: `${u.name} is not answering`, body: `No update for ${s.lateBy} min after their 2-hour check. Please check on them.`, tag: 'wt-hr-' + u.id, url: './#activity' });

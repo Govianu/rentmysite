@@ -1944,19 +1944,24 @@ function wtAsk(st, own){
   var d = document.getElementById("wtdlg");
   if (!d) { d = document.createElement("dialog"); d.id = "wtdlg"; d.className = "wtd"; document.body.appendChild(d); }
   d.oncancel = function(e){ if (!own) e.preventDefault(); };
-  var open = st.tasks.filter(function(t){ return !t.done; }).slice(0, 4);
-  d.setAttribute("aria-label", "What are you doing right now?");
-  d.innerHTML = "<h2>What are you doing right now?</h2><p class=\"meta\">" + (own ? "Tell HR what you are on." : "Your " + (st.checkEvery / 60) + "-hour update – it goes to HR.") + "</p>" +
-    (open.length ? '<p class="meta" style="margin:.6rem 0 .3rem">Tap one of your tasks, or write it below:</p><div class="acts" style="margin-top:0">' + open.map(function(t){ return '<button class="btn ghost sm" type="button" data-wtq="' + esc(t.title) + '">' + esc(t.title) + "</button>"; }).join("") + "</div>" : "") +
-    '<label for="wtr">Right now I am</label><textarea id="wtr" rows="3" maxlength="500" placeholder="e.g. Calling the Kengeri leads"></textarea><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div>";
-  if (!own) wtNotify("What are you doing right now? Tap to answer.");
-  d.querySelectorAll("[data-wtq]").forEach(function(b){ b.onclick = function(){ document.getElementById("wtr").value = b.dataset.wtq; document.getElementById("wtr").focus(); }; });
+  var hrs = (st.checkEvery || 120) / 60;
+  d.setAttribute("aria-label", "Your " + hrs + "-hour update");
+  // both answers are typed by hand – no ready-made choices
+  d.innerHTML = "<h2>Your " + hrs + "-hour update</h2><p class=\"meta\">Write it in your own words – it goes to HR.</p>" +
+    '<label for="wtdid">What did you do in the last ' + hrs + ' hours?</label><textarea id="wtdid" rows="3" maxlength="400" placeholder="e.g. Called 18 Kengeri leads, 4 interested, fixed 1 site visit"></textarea>' +
+    '<label for="wtnext" style="margin-top:.6rem">What will you do next?</label><textarea id="wtnext" rows="2" maxlength="400" placeholder="e.g. Follow up the 4 interested leads on WhatsApp"></textarea>' +
+    '<p class="meta" id="wterr" style="color:var(--bad);min-height:1em;margin:.3rem 0 0"></p><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div>";
+  if (!own) wtNotify("Your " + hrs + "-hour update: what did you do, and what will you do next?");
   var x = document.getElementById("wtx"); if (x) x.onclick = function(){ d.close(); };
   document.getElementById("wtsend").onclick = function(){
-    var b = this, v = document.getElementById("wtr").value.trim(); if (!v) { toast("Write what you are doing"); return; }
-    b.disabled = true; api("/worktime/now", {method: "POST", body: {text: v}}).then(function(r){ S.wt = r; d.close(); toast("Thanks – sent to HR"); wtCard(r); }).catch(function(e){ b.disabled = false; fail(e); });
+    var b = this, did = document.getElementById("wtdid").value.trim(), next = document.getElementById("wtnext").value.trim(), er = document.getElementById("wterr");
+    if (did.length < 3) { er.textContent = "Write what you did in the last " + hrs + " hours."; document.getElementById("wtdid").focus(); return; }
+    if (next.length < 3) { er.textContent = "Write what you will do next."; document.getElementById("wtnext").focus(); return; }
+    er.textContent = ""; b.disabled = true;
+    api("/worktime/now", {method: "POST", body: {did: did, next: next}}).then(function(r){ S.wt = r; d.close(); toast("Thanks – sent to HR"); wtCard(r); }).catch(function(e){ b.disabled = false; er.textContent = e.message; });
   };
   if (!d.open) d.showModal();
+  setTimeout(function(){ var t = document.getElementById("wtdid"); if (t) t.focus(); }, 50);
 }
 function ongoingTab(){
   var isAdmin = S.me.me.role === "admin";
@@ -1979,7 +1984,7 @@ function ongoingTab(){
         if (r.deptName !== cur) { cur = r.deptName; h = '<tr class="dh"><td colspan="5">' + esc(cur) + "</td></tr>"; }
         return h + "<tr><td><b>" + esc(r.name) + "</b>" + (r.inAt ? '<div class="meta">in ' + time(r.inAt) + "</div>" : "") + '</td><td class="st ' + r.flag + '">' + esc(r.status) + "</td><td>" + (r.lastNow ? esc(r.lastNow.text) + '<div class="meta">' + time(r.lastNow.at) + "</div>" : '<span class="meta">—</span>') + "</td><td><b>" + r.done + "</b>/" + r.total + (r.doneList.length ? '<div class="meta">' + esc(r.doneList.slice(-2).join("; ")) + "</div>" : "") + "</td><td>" + (r.dueAt ? time(r.dueAt) : '<span class="meta">—</span>') + "</td></tr>";
       }).join("");
-      var feed = d.feed.length ? d.feed.map(function(f){ return "<div><span class=\"meta\">" + time(f.at) + "</span> <b>" + esc(f.name) + "</b> " + (f.kind === "tick" ? "ticked <b>" + esc(f.title) + "</b>" : "is doing: " + esc(f.text)) + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
+      var feed = d.feed.length ? d.feed.map(function(f){ return "<div><span class=\"meta\">" + time(f.at) + "</span> <b>" + esc(f.name) + "</b> " + (f.kind === "tick" ? "ticked <b>" + esc(f.title) + "</b>" : "– " + esc(f.text)) + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
       var fbar = fk ? '<div class="ogfbar"><b>' + OGF[fk][0] + " (" + rows.length + ")</b>" + (rows.length ? "" : " – nobody right now") + ' <button class="linkbtn" data-ogf="' + fk + '">Show everyone</button></div>' : "";
       live.innerHTML = alerts + sum + '<section class="card ogfeed" style="margin-bottom:1rem"><h2>Today’s updates <span class="meta">' + d.feed.length + "</span></h2>" + '<div style="max-height:320px;overflow:auto">' + feed + "</div></section>" + '<section class="card" id="ogtable">' + fbar + '<div class="tw"><table class="ptable ogt"><thead><tr><th style="width:20%">Person</th><th style="width:18%">Status</th><th style="width:32%">Doing now (latest update)</th><th style="width:18%">Tasks done</th><th style="width:12%">Next check</th></tr></thead><tbody>' + (body || '<tr><td colspan="5" class="empty">' + (fk ? "Nobody in this list right now" : "No employees yet") + "</td></tr>") + '</tbody></table></div></section>';
       live.querySelectorAll("[data-ogf]").forEach(function(b){
