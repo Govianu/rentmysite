@@ -68,7 +68,7 @@ const crm = require('./lib/crm');
 r.use('/crm', crm.router);
 
 // ───── forms on the plain-HTML company website (enquiry, brochure, joint venture): no login, emailed to the sales inbox ─────
-r.use('/site', require('./lib/site-forms').createSiteForms());
+r.use('/site', require('./lib/site-forms').createSiteForms({ onEnquiry: (e) => crm.webEnquiry(e) }));
 
 // ───── public project pages (the Govianu assistant sends these links to customers) ─────
 const projects = require('./lib/govprojects');

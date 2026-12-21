@@ -93,6 +93,8 @@ function createSiteForms(opts = {}) {
       fs.mkdirSync(dataDir, { recursive: true });
       fs.appendFileSync(path.join(dataDir, 'site-enquiries.jsonl'), JSON.stringify({ at: new Date(nowMs()).toISOString(), kind, name, phone, email, project, brochure, msg, page: back, jv: jv ? Object.fromEntries(Object.keys(LABELS).map((k) => [k, oneLine(b[k], 300)])) : undefined }) + '\n');
     } catch (e) { console.error('[site-forms] could not save the enquiry:', e.message); }
+    // into the CRM (Website enquiries), where it is given to someone in Sales
+    if (opts.onEnquiry) Promise.resolve().then(() => opts.onEnquiry({ at: new Date(nowMs()).toISOString(), kind, name, phone, email: okEmail ? email : '', project, brochure, msg, page: back })).catch((e) => console.error('[site-forms] CRM:', e.message));
     try {
       await sendMail(inbox(), subject, text, { brand: 'crm', replyTo: okEmail ? email : undefined, fromName: 'Govianu website' });
     } catch (e) {

@@ -1662,6 +1662,22 @@ router.get('/api/reachpots', h((req) => {
   return out;
 }));
 router.post('/api/reachpots/settings', mgr, h((req) => govOf().setReach({ leads: req.body.leads })));
+// ── Website enquiries (lib/crm-webenq.js): the company website's forms → assigned to Sales like the re-approach potentials ──
+const webenq = require('./crm-webenq');
+webenq.init({ db, save: () => save(), now, uid, userById, jsonl: require('path').join(require('./store').DATA_DIR, 'site-enquiries.jsonl'),
+  salesTeam: () => govOf().salesTeam(),
+  assigners: () => { const all = govOf().reachLeads().filter((u) => u.phone), on = all.filter(workingToday); return on.length ? on : all; },
+  alert: (u, text, phone) => require('./engine').alertEmployee(govOf().asEmp(u), text, phone),
+  crmUrl: () => process.env.CRM_URL || 'https://hub.govianu.com/crm' });
+router.get('/api/webenq', h((req) => {
+  if (!canReach(req) && !isSales(req.u)) throw err(403, 'For the Sales team');
+  const all = canReach(req), days = Math.min(365, Math.max(1, parseInt(req.query.days, 10) || 60));
+  return { rows: webenq.rows(req.u, all, days), all, canGive: all, days, statuses: webenq.STATUS, team: all ? govOf().salesTeam().map((u) => ({ id: u.id, name: u.name })) : undefined };
+}));
+router.post('/api/webenq/:id/assign', h((req) => { if (!canReach(req)) throw err(403, 'HR or admin only'); return webenq.assign(req.params.id, req.body.uid, req.u.name); }));
+router.post('/api/webenq/:id/status', h((req) => { if (!canReach(req) && !isSales(req.u)) throw err(403, 'For the Sales team'); return webenq.setStatus(req.params.id, req.body.status, req.u, canReach(req)); }));
+router.post('/api/webenq/:id/hide', h((req) => { if (!canReach(req)) throw err(403, 'HR or admin only'); return webenq.hide(req.params.id, req.body.on !== false); }));
+
 // give every potential nobody has yet to one person (one WhatsApp alert for all of them, not one each)
 router.post('/api/reachpots/giveall', h(async (req) => {
   if (!canReach(req)) throw err(403, 'HR or admin only');
@@ -2849,4 +2865,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };
+module.exports = { webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };

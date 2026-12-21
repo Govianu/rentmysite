@@ -829,7 +829,7 @@ function tabsFor(){
   // Sales calls, Re-approach and All leads are for admins; HR sees the HR tabs only
   if (S.me.manager && S.me.me.role !== "admin") t = t.filter(function(x){ return ["calls", "reach", "leads"].indexOf(x[0]) < 0; });
   if (!S.me.manager) t.splice(2, 0, ["leads", "All leads"]);
-  if (!S.me.manager && S.me.reachPots) t.splice(1, 0, ["mycalls", S.me.calls.sales ? "My calls" : "Re-approach potentials"]);
+  if (!S.me.manager && S.me.reachPots) t.splice(1, 0, ["mycalls", S.me.calls.sales ? "My calls" : "Potentials"]);
   if (!S.me.manager && S.me.me.role === "hr") t.splice(1, 0, ["activity", "Team activity"]);
   // My drive lives under Projects in the menu
   var di = -1, pi = -1; t.forEach(function(x, i){ if (x[0] === "mydrive") di = i; });
@@ -1052,14 +1052,21 @@ function myCalls(box){
 function callsTab(){
   var m = S.me, sales = m.calls.sales;
   // the people who look after the re-approach potentials but are not in Sales: only the potentials
-  if (!sales) { V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Re-approach potentials</h1><p class="meta">Earlier Govianu enquiries we messaged again, who replied and look interested.</p></div></div><div id="rpbox"></div>'; return reachPots(document.getElementById("rpbox")); }
+  if (!sales) {
+    paneCss();
+    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Potentials</h1><p class="meta">Re-approach potentials and website enquiries – give each one to someone in Sales.</p></div></div><div class="cpanes" role="tablist"><button type="button" role="tab" data-pane="reach">Re-approach potentials</button><button type="button" role="tab" data-pane="web">Website enquiries</button></div><div id="rpbox"></div>';
+    var sh = function(p){ S.potPane = p; V().querySelectorAll("[data-pane]").forEach(function(b){ b.setAttribute("aria-selected", String(b.dataset.pane === p)); }); var bx = document.getElementById("rpbox"); if (p === "web") webEnq(bx); else reachPots(bx); };
+    V().querySelectorAll("[data-pane]").forEach(function(b){ b.onclick = function(){ sh(b.dataset.pane); }; });
+    return sh(S.potPane || "reach");
+  }
   paneCss();
   V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">My calls</h1><p class="meta">Your missed calls, your re-approach potentials and your leads.</p></div></div>' +
-    '<div class="cpanes" role="tablist">' + [["missed", "Missed calls on 8088"], ["reach", "Re-approach potentials"], ["leads", "All my leads"]].map(function(p){ return '<button type="button" role="tab" data-pane="' + p[0] + '">' + p[1] + "</button>"; }).join("") + '</div><div id="mcbox"></div>';
+    '<div class="cpanes" role="tablist">' + [["missed", "Missed calls on 8088"], ["reach", "Re-approach potentials"], ["web", "Website enquiries"], ["leads", "All my leads"]].map(function(p){ return '<button type="button" role="tab" data-pane="' + p[0] + '">' + p[1] + "</button>"; }).join("") + '</div><div id="mcbox"></div>';
   var show = function(p){
     S.mcPane = p; V().querySelectorAll("[data-pane]").forEach(function(b){ b.setAttribute("aria-selected", String(b.dataset.pane === p)); });
     var box = document.getElementById("mcbox");
     if (p === "reach") { box.innerHTML = '<div id="rpbox"></div>'; reachPots(document.getElementById("rpbox")); }
+    else if (p === "web") { box.innerHTML = '<div id="webox"></div>'; webEnq(document.getElementById("webox")); }
     else if (p === "leads") { box.innerHTML = '<section class="card"><div id="ldbox"><p class="meta">Loading…</p></div></section><dialog id="ldd" class="pd" aria-label="Lead"></dialog>'; S.ld = S.ld || {group: "", tab: "", q: "", page: 1}; if (S.ld.member !== m.me.id) { S.ld.member = m.me.id; S.ld.tq = ""; S.ld.tpage = 1; S.ld.tkind = "all"; } teamTable(); }
     else { box.innerHTML = '<div id="govq" style="margin-bottom:1rem"></div><div id="mycalls"></div>'; govQueue(document.getElementById("govq"), false); myCalls(document.getElementById("mycalls")); }
   };
@@ -1105,13 +1112,15 @@ function salesCalls(){
       '</tbody></table></div><p class="meta" style="margin:.5rem 0 0">Tap a person to see every call and play the recordings.</p></section><div id="cpslot"></div><dialog id="cd" class="pd" aria-label="Calls"></dialog>';
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var pane = S.callsPane || "missed", sw = document.createElement("div"); sw.className = "cpanes"; sw.setAttribute("role", "tablist");
-    sw.innerHTML = '<button type="button" role="tab" data-pane="missed">Missed calls</button><button type="button" role="tab" data-pane="reach">Potentials re-approach</button>';
+    sw.innerHTML = '<button type="button" role="tab" data-pane="missed">Missed calls</button><button type="button" role="tab" data-pane="reach">Potentials re-approach</button><button type="button" role="tab" data-pane="web">Website enquiries</button>';
     document.getElementById("cpslot").after(sw);
     var gq = document.createElement("div"); gq.style.margin = "0 0 1rem"; sw.after(gq);
     var rp = document.createElement("div"); rp.style.margin = "0 0 1rem"; gq.after(rp);
+    var we = document.createElement("div"); we.style.margin = "0 0 1rem"; rp.after(we);
     paneCss();
     var showPane = function(p){ S.callsPane = p; sw.querySelectorAll("[data-pane]").forEach(function(b){ b.setAttribute("aria-selected", String(b.dataset.pane === p)); });
-      gq.style.display = p === "missed" ? "" : "none"; rp.style.display = p === "reach" ? "" : "none";
+      gq.style.display = p === "missed" ? "" : "none"; rp.style.display = p === "reach" ? "" : "none"; we.style.display = p === "web" ? "" : "none";
+      if (p === "web" && !we.dataset.on) { we.dataset.on = 1; webEnq(we); }
       if (p === "missed" && !gq.dataset.on) { gq.dataset.on = 1; govQueue(gq, true); } if (p === "reach" && !rp.dataset.on) { rp.dataset.on = 1; reachPots(rp); } };
     sw.querySelectorAll("[data-pane]").forEach(function(b){ b.onclick = function(){ showPane(b.dataset.pane); }; });
     showPane(pane);
@@ -1594,6 +1603,49 @@ function govQueue(el, mgr){
   }).catch(function(e){ el.innerHTML = '<section class="card"><h2>Missed calls on 8088 330 330 (Govianu)</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
 /* ───────── Potentials from re-approaches: their own list, not the missed calls ───────── */
+// Website enquiries (the forms on govianu.com): HR / admin give each one to someone in Sales; Sales see theirs and mark the call
+function webEnq(el){
+  if (!el) return;
+  var H2 = "Website enquiries";
+  el.innerHTML = '<section class="card"><h2>' + H2 + '</h2><p class="meta">Loading…</p></section>';
+  api("/webenq?days=" + (S.weDays || 60)).then(function(d){
+    var rows = d.rows, team = d.team || [], st = d.statuses || {};
+    var blank = rows.filter(function(r){ return !r.salesId; }).length, notCalled = rows.filter(function(r){ return r.salesId && !r.status; }).length, done = rows.length - blank - notCalled;
+    var wa = function(p){ return "https://wa.me/" + String(p || "").replace(/\D/g, ""); };
+    el.innerHTML = '<section class="card"><div class="sechead"><h2>' + H2 + '</h2><span style="display:flex;gap:.8rem;align-items:center"><select id="wedays" class="sm" style="width:auto" aria-label="Period">' + [[7, "Last 7 days"], [30, "Last 30 days"], [60, "Last 60 days"], [180, "Last 6 months"]].map(function(x){ return opt(x[0], x[1], d.days); }).join("") + '</select><button class="linkbtn" id="werf">Refresh</button></span></div>' +
+      '<p class="meta" style="margin:0 0 .7rem">' + (d.all ? "People who filled in a form on govianu.com (enquiry, brochure, joint venture). Choose who should call under “Assigned to” – they get it on WhatsApp and see it in their dashboard. Nobody has it until you do." : "People who filled in a form on govianu.com – given to you. Call them, then choose how it went.") + "</p>" +
+      (rows.length ? '<div style="display:flex;gap:.5rem;margin:0 0 .7rem;flex-wrap:wrap"><span class="pill">' + plural(rows.length, "enquiry", "enquiries") + "</span>" + (blank ? '<span class="pill warn">' + blank + " not assigned yet</span>" : "") + (notCalled ? '<span class="pill bad">' + notCalled + " not called yet</span>" : "") + (done ? '<span class="pill ok">' + done + " called</span>" : "") + "</div>" : "") +
+      '<div class="tw"><table class="ptable rptab"><thead><tr><th></th><th>Person</th><th>Enquiry</th><th>When</th>' + (d.all ? "<th>Assigned to</th>" : "") + "<th>Call result</th>" + (d.all ? "<th></th>" : "") + "</tr></thead><tbody>" +
+      (rows.map(function(r){
+        var what = [r.project, r.brochure && r.brochure !== r.project ? "brochure: " + r.brochure : "", r.msg].filter(Boolean).join(" · ");
+        return "<tr>" +
+          '<td style="white-space:nowrap;width:1%"><a class="btn sm" href="tel:+' + esc(r.phone) + '">Call</a> <a class="btn ghost sm" target="_blank" rel="noopener" href="' + wa(r.phone) + '">WhatsApp</a></td>' +
+          '<td><div style="font-weight:700">' + esc(r.name || showPhone(r.phone)) + '</div><div class="meta" style="margin:0;padding:0">' + esc(showPhone(r.phone)) + (r.email ? " · " + esc(r.email) : "") + "</div></td>" +
+          '<td style="max-width:22rem"><div><span class="pill">' + esc(r.kind.replace(/^New website enquiry$/, "Enquiry")) + "</span>" + (r.n > 1 ? ' <span class="meta">sent ' + r.n + " times</span>" : "") + "</div>" + (what ? '<div class="meta" style="margin:.2rem 0 0;white-space:normal">' + esc(what.length > 220 ? what.slice(0, 218) + "…" : what) + "</div>" : "") + "</td>" +
+          '<td class="meta" style="white-space:nowrap">' + when(r.at) + "</td>" +
+          (d.all ? '<td><select class="sm" data-wegive="' + esc(r.id) + '" data-was="' + esc(r.salesId) + '" aria-label="Assign ' + esc(r.name || showPhone(r.phone)) + ' to" style="width:auto;min-width:10rem">' + (r.salesId ? "" : '<option value="">Choose…</option>') + (r.salesId && !team.some(function(u){ return u.id === r.salesId; }) ? opt(r.salesId, r.salesName, r.salesId) : "") + team.map(function(u){ return opt(u.id, u.name, r.salesId); }).join("") + "</select>" + (r.assignedAt ? '<div class="meta" style="margin:.2rem 0 0">' + when(r.assignedAt) + (r.assignedBy ? " by " + esc(r.assignedBy) : "") + "</div>" : "") + "</td>" : "") +
+          "<td>" + (r.salesId ? '<select class="sm" data-west="' + esc(r.id) + '" data-was="' + esc(r.status) + '" style="width:auto" aria-label="Call result">' + Object.keys(st).map(function(k){ return opt(k, st[k], r.status); }).join("") + "</select>" + (r.statusAt ? '<div class="meta" style="margin:.2rem 0 0">' + when(r.statusAt) + "</div>" : "") : '<span class="meta">—</span>') + "</td>" +
+          (d.all ? '<td><button class="linkbtn" data-wehide="' + esc(r.id) + '" title="Spam or a test – take it off the list">Remove</button></td>' : "") + "</tr>";
+      }).join("") || '<tr><td colspan="' + (d.all ? 7 : 5) + '" class="empty">' + (d.all ? "No website enquiries in this period." : "No website enquiries given to you in this period.") + "</td></tr>") +
+      "</tbody></table></div></section>";
+    rpCss();
+    var again = function(){ webEnq(el); };
+    document.getElementById("werf").onclick = again;
+    document.getElementById("wedays").onchange = function(e){ S.weDays = e.target.value; again(); };
+    el.querySelectorAll("[data-wegive]").forEach(function(sel){ sel.onchange = function(){
+      if (!sel.value || sel.value === sel.dataset.was) return; var who = sel.options[sel.selectedIndex].text;
+      if (!confirm("Give this enquiry to " + who + "? " + who + " gets it on WhatsApp.")) { sel.value = sel.dataset.was; return; }
+      sel.disabled = true; api("/webenq/" + encodeURIComponent(sel.dataset.wegive) + "/assign", {method: "POST", body: {uid: sel.value}}).then(function(){ toast("Given to " + who + " – sent to them on WhatsApp"); again(); }).catch(function(e){ sel.disabled = false; sel.value = sel.dataset.was; fail(e); });
+    }; });
+    el.querySelectorAll("[data-west]").forEach(function(sel){ sel.onchange = function(){
+      sel.disabled = true; api("/webenq/" + encodeURIComponent(sel.dataset.west) + "/status", {method: "POST", body: {status: sel.value}}).then(function(){ toast("Saved"); again(); }).catch(function(e){ sel.disabled = false; sel.value = sel.dataset.was; fail(e); });
+    }; });
+    el.querySelectorAll("[data-wehide]").forEach(function(b){ b.onclick = function(){
+      if (!confirm("Take this enquiry off the list (spam or a test)?")) return;
+      api("/webenq/" + encodeURIComponent(b.dataset.wehide) + "/hide", {method: "POST", body: {on: true}}).then(function(){ toast("Removed"); again(); }).catch(fail);
+    }; });
+  }).catch(function(e){ el.innerHTML = '<section class="card"><h2>' + H2 + '</h2><p class="meta">' + esc(e.message) + "</p></section>"; });
+}
 function reachPots(el){
   if (!el) return;
   var H2 = "Potentials from re-approaches";
