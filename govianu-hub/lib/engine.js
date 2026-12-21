@@ -148,10 +148,11 @@ Then mark "Group created" on the lead.`);
 }
 
 // card: a lead card ({ text, fields }) – sent line by line instead of the text (the text stays in the dashboard alerts)
-async function alertEmployee(emp, text, phone, { email = false, card = null } = {}) {
+async function alertEmployee(emp, text, phone, { email = false, card = null, again = null } = {}) {
   if (!emp) return;
   if (phone && marks.muted(phone)) return; // marked for review or deleted: nobody is alerted or reminded
-  notify(emp.id, text, phone);
+  if (!again) notify(emp.id, text, phone);
+  const alert = { to: emp.name, raw: text, lead: phone || '', tries: again ? (again.tries || 0) : 0 }; // kept so a failed alert can be sent again
   // On the phone the alert opens the lead itself (or the "waiting for reply" list for a reminder about several)
   text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;
   text = plain(text); // WhatsApp goes without emojis
@@ -167,13 +168,32 @@ async function alertEmployee(emp, text, phone, { email = false, card = null } = 
         : templateName
         ? await myop.sendTemplate(p, templateName, { body: { [variable || 'details']: text.slice(0, 900) } })
         : await myop.sendText(p, text);
-      db.messages.push({ id: uid(), myopId: r.messageId, refId: r.refId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: Boolean(govLead), via: govTpl ? 'Govianu number (template)' : templateName ? 'RMS number (template)' : 'RMS number (plain text)' });
+      if (again) { again.retried = true; again.status = 'resent'; }
+      db.messages.push({ id: uid(), alert, myopId: r.messageId, refId: r.refId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: Boolean(govLead), via: govTpl ? 'Govianu number (template)' : templateName ? 'RMS number (template)' : 'RMS number (plain text)' });
     } catch (e) {
-      if (govLead) db.messages.push({ id: uid(), phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'failed', gov: true, error: e.message });
+      if (again) again.error = e.message; // a retry that failed again: the same row, no new one
+      else db.messages.push({ id: uid(), alert, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'failed', gov: Boolean(govLead), error: e.message });
       console.error(`[alert] WhatsApp to ${emp.name} failed: ${e.message}`);
     }
   }
   if (email && mailConfigured()) await sendMail(emp.email, 'Govianu Hub alert', `${text}\n\n${process.env.APP_URL || ''}`).catch(() => {});
+}
+
+// Alerts that failed for a passing reason (no balance on MyOperator, WhatsApp busy, network) go again by themselves every
+// 10 minutes for 12 hours – so after a recharge the team still gets what they missed. Template / number problems are not retried.
+const PASSING = /balance|insufficient|recharge|credit|wallet|payment|131042|CHAT_5001|temporarily|busy|MyOperator (402|429|5\d\d)|ECONN|ETIMEDOUT|EAI_AGAIN|socket|fetch failed|network|timeout/i;
+async function retryAlerts() {
+  if (!myop.configured()) return 0;
+  const since = now() - 12 * 60 * MIN;
+  const due = db.messages.filter((m) => m.alert && m.status === 'failed' && !m.retried && m.at > since && (m.alert.tries || 0) < 8 && PASSING.test(m.error || '')).slice(-30);
+  let n = 0;
+  for (const m of due) {
+    m.alert.tries = (m.alert.tries || 0) + 1;
+    await alertEmployee({ id: '', name: m.alert.to, phone: m.phone }, m.alert.raw, m.alert.lead || null, { again: m }).catch(() => {});
+    if (m.retried) n++;
+  }
+  if (due.length) { save(); console.log(`[alert] resent ${n} of ${due.length} failed alerts`); }
+  return n;
 }
 
 // A lead card from the Govianu number: a plain message when their chat with it is open (only the card, nothing else),
@@ -1214,6 +1234,7 @@ function startEngine() {
   setInterval(() => campaignTick().catch((e) => console.error('[campaign]', e.message)), 1000);
   setInterval(aiSweep, 60_000);
   setInterval(() => reminderTick().catch((e) => console.error('[reminders]', e.message)), 60_000);
+  setInterval(() => retryAlerts().catch((e) => console.error('[alert retry]', e.message)), 10 * 60_000);
   setInterval(() => gov.callbackTick().then(() => gov.givenTick()).catch((e) => console.error('[govianu call-backs]', e.message)), 60_000);
   reach().start();
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
@@ -1263,4 +1284,4 @@ function setCampaignRunning(on) {
   save();
 }
 
-module.exports = { sendCard, finalizeCall, rmsSteps, ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };
+module.exports = { retryAlerts, sendCard, finalizeCall, rmsSteps, ignored, isStaffPhone, employeePhones, alertEmployee, aiHealth, campaignTick, aiNudge, requestGroup, isInterested, TYPE_NAMES, alertLeadTeam, scanPotential, isHot, markHot, feasibilityText, locationFix, autopilotTick, scheduleAi, setCampaignRunning, handleWebhook, hubSend, resolvePending, startEngine, windowOpen, reminderTick, linkMyopUser, HUMAN };

@@ -1389,7 +1389,7 @@ const marks = require('./leadmark');
 function govLead(req) {
   const lead = hubDb().leads[require('./store').normPhone(req.params.phone) || String(req.params.phone)];
   if (!lead || !govOf().everGov(lead)) throw err(404, 'Caller not found');
-  if (!req.mgr && lead.salesId !== req.u.id && !deskSees(req.u, lead) && !reachSees(req.u, lead)) throw err(403, 'This caller is with someone else in Sales');
+  if (!req.mgr && lead.salesId !== req.u.id && !deskSees(req.u, lead) && !reachSees(req.u, lead) && !reachMgr(req.u)) throw err(403, 'This caller is with someone else in Sales');
   return lead;
 }
 // every call with this caller (MyOperator lines and Sales phones through Callyzer), oldest first
@@ -1444,11 +1444,13 @@ function soon(key, p, none) {
   return Promise.race([p, new Promise((r) => setTimeout(() => r(lastSaid[key] ?? none), 2000).unref?.())]);
 }
 router.get('/api/govcalls', h(async (req) => {
-  if (!req.mgr && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
+  const all = req.mgr || (reachMgr(req.u) && req.query.all === '1');
+  if (!all && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
   const staff = staffPhones();
-  const rows = withCalls(() => Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staff.has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (req.mgr || l.salesId === req.u.id)).map(govRow))
+  const rows = withCalls(() => Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staff.has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (all || l.salesId === req.u.id)).map(govRow))
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
-  const out = { rows, mgr: req.mgr };
+  const out = { rows, mgr: req.mgr, all };
+  if (all && !req.mgr) out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
   if (req.mgr) {
     out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
     out.desk = govOf().deskIds();
@@ -1527,7 +1529,7 @@ router.post('/api/govcalls/remove', mgr, h((req) => {
 // HR / admin: give the caller to someone else in Sales
 router.post('/api/govcalls/:phone/assign', h(async (req) => {
   const lead = govLead(req);
-  if (!req.mgr && !reachSees(req.u, lead)) throw err(403, 'HR or admin only');
+  if (!req.mgr && !reachMgr(req.u)) throw err(403, 'HR, admin or the people who assign potentials only');
   const to = String(req.body.uid || '');
   if (!govOf().salesById(to)) throw err(400, 'Choose someone in the Sales team');
   await govOf().assign(lead, { to, by: req.u.name, byId: req.u.id, why: 'given by ' + req.u.name });
@@ -1573,7 +1575,7 @@ async function reachCardOf(lead, note = '') {
 // WhatsApp to the people who look after the re-approach potentials (no email)
 // (only those working today: on their day off – Sales: Tuesday – or leave they get nothing)
 const workingToday = (u) => govOf().working(u, govOf().today());
-const reachTell = async (text, phone, skip = [], card = null) => { const g = govOf(); let n = 0; for (const p of g.reachLeads()) { if (skip.includes(p.id) || skip.includes(p.name) || !p.phone || !workingToday(p)) continue; await require('./engine').alertEmployee(g.asEmp(p), text, phone, { card }).catch((e) => console.error('[reachpots] alert', e.message)); n++; } return n; };
+const reachTell = async (text, phone, skip = [], card = null) => { const g = govOf(); let n = 0; const ps = g.reachLeads().filter((p) => p.phone && !skip.includes(p.id) && !skip.includes(p.name)), on = ps.filter(workingToday); for (const p of on.length ? on : ps) { await require('./engine').alertEmployee(g.asEmp(p), text, phone, { card }).catch((e) => console.error('[reachpots] alert', e.message)); n++; } return n; };
 // a new potential came in: they are told on WhatsApp so they can give it to the right person
 async function reachNewNotify(lead) {
   if (!govOf().reachLeads().some(workingToday)) { lead.reachHeldNew = true; return 0; } // everyone off today: sent the next working morning
@@ -1682,6 +1684,7 @@ router.get('/api/reachpots', h((req) => {
   if (!canReach(req) && !isSales(req.u)) throw err(403, 'For the Sales team');
   const all = canReach(req), g = govOf();
   const out = { rows: reachPotRows(req.u, all), all, canGive: all, mgr: req.mgr, leads: g.reachLeadIds() };
+  if (all) out.health = g.alertHealth(g.reachLeads()); // are their WhatsApp alerts getting through?
   if (all) out.team = g.salesTeam().map((u) => ({ id: u.id, name: u.name }));
   if (req.mgr) out.people = db.users.filter((u) => u.active !== false && u.role !== 'admin').map((u) => ({ id: u.id, name: u.name, phone: Boolean(u.phone) })).sort((a, b) => a.name.localeCompare(b.name));
   if (all) { const m = reachMail(); out.mail = { at: REACH_MAIL_LABEL, to: m.to, lastSent: db.notices?.[today() + '|reachpots'] || db.settings.reachMailLast || null }; }

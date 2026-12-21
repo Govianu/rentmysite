@@ -78,11 +78,26 @@ async function createAlertTemplate() {
   return { name: ALERT_NAME, status: await alertTemplateStatus(true) };
 }
 // the alerts sent to the team lately and whether WhatsApp delivered them (the dashboard shows these)
-function recentAlerts(n = 12) {
+function staffNames() {
   const names = new Map();
-  for (const u of salesTeam()) if (normPhone(u.phone)) names.set(normPhone(u.phone), u.name);
-  return db.messages.filter((m) => m.internal && m.by === 'system' && m.dir === 'out' && (m.gov || names.has(m.phone))).slice(-n).reverse()
-    .map((m) => ({ to: names.get(m.phone) || '…' + String(m.phone).slice(-4), at: m.at, status: m.status || '', via: m.via || '', error: m.error ? waError(m.error) : '' }));
+  try { for (const u of crm().db.users) if (u.active !== false && normPhone(u.phone)) names.set(normPhone(u.phone), u.name); } catch { /* outside the server */ }
+  return names;
+}
+function recentAlerts(n = 12) {
+  const names = staffNames();
+  return db.messages.filter((m) => m.internal && m.by === 'system' && m.dir === 'out' && (m.gov || m.alert || names.has(m.phone))).slice(-n).reverse()
+    .map((m) => ({ to: names.get(m.phone) || m.alert?.to || '…' + String(m.phone).slice(-4), at: m.at, status: m.status || '', via: m.via || '', error: m.error ? waError(m.error) : '' }));
+}
+// For each person who should get alerts: are they set up (WhatsApp number, working today) and did the last ones arrive?
+function alertHealth(users) {
+  const d = today(), mine = new Map();
+  for (const m of db.messages) if (m.internal && m.by === 'system' && m.dir === 'out') (mine.get(m.phone) || mine.set(m.phone, []).get(m.phone)).push(m);
+  return users.map((u) => {
+    const p = normPhone(u.phone), list = (p && mine.get(p)) || [], last = list[list.length - 1], ok = [...list].reverse().find((m) => /sent|delivered|read/.test(m.status || ''));
+    const failedRow = [...list].reverse().filter((m) => m.at > (ok?.at || 0) && m.status === 'failed');
+    return { id: u.id, name: u.name, phone: Boolean(p), working: working(u, d), last: last ? { at: last.at, status: last.status || '', error: last.error ? waError(last.error) : '' } : null,
+      lastOk: ok ? ok.at : 0, failing: failedRow.length };
+  });
 }
 // WhatsApp's reason for a failed message, in words
 function waError(raw) {
@@ -432,4 +447,4 @@ function assignedText(lead, u, how) {
     `Status: waiting for a call back – reminders every ${REMIND_MIN()} min until someone calls`].join('\n');
 }
 
-module.exports = { watchIds, setWatch, givenTick, givenOpen, working, today, reachBlankOnce, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, CARD_NAME, CARD_TEMPLATE, cardTemplateStatus, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
+module.exports = { alertHealth, watchIds, setWatch, givenTick, givenOpen, working, today, reachBlankOnce, reachLeadIds, reachLeads, setReach, isReachPot, crmUser, alertList, alertIds, setAlert, removed, desk, deskIds, setDesk, ALERT_NAME, ALERT_TEXT, ALERT_TEMPLATE, CARD_NAME, CARD_TEMPLATE, cardTemplateStatus, flat, alertTemplateStatus, createAlertTemplate, recentAlerts, waError, whoTook, teamNotify, teamPhones, callbackTick, calledBack, needsCallback, callsWith, salesAway, aiCovers, BRAND, isGov, everGov, setActive, govMessages, govStart, TEMPLATE, TEMPLATE_NAME, TEXT, templateStatus, templateInfo, createTemplate, missedCallReply, salesTeam, salesOf, salesById, pickSales, assign, alertees, alertSales, asEmp, leadLink };
