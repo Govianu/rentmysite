@@ -1115,11 +1115,45 @@ function salesCalls(){
       if (p === "missed" && !gq.dataset.on) { gq.dataset.on = 1; govQueue(gq, true); } if (p === "reach" && !rp.dataset.on) { rp.dataset.on = 1; reachPots(rp); } };
     sw.querySelectorAll("[data-pane]").forEach(function(b){ b.onclick = function(){ showPane(b.dataset.pane); }; });
     showPane(pane);
+    var ws = document.createElement("section"); ws.className = "card"; ws.style.marginTop = "1rem"; V().appendChild(ws); waSimCard(ws, date, d.rows);
     var eo = document.createElement("section"); eo.className = "card eodcard"; eo.style.marginTop = "1rem"; V().appendChild(eo); eodCard(eo, date);
     document.getElementById("cdt").onchange = function(e){ S.callDate = e.target.value || S.me.today; salesCalls(); };
     document.getElementById("cwho").onchange = function(e){ S.callWho = e.target.value; salesCalls(); };
     V().querySelectorAll("[data-cperson]").forEach(function(tr){ tr.onclick = function(){ personCalls(tr.dataset.cperson, date); }; });
   }).catch(fail);
+}
+// WhatsApp typed on the Sales team's own SIMs (linked through Zernio) – counts per person and per SIM; setup for admins
+function waSimCard(el, date, team){
+  var days = S.waDays || 1;
+  api("/wa-sim?date=" + date + "&days=" + days).then(function(d){
+    var rows = d.summary || [], tot = rows.reduce(function(a, p){ a.sent += p.sent; a.clients += p.clients; a.replied += p.replied; return a; }, {sent: 0, clients: 0, replied: 0});
+    var sims = function(p){ return p.sims.map(function(x){ return esc(x.number || x.accountId) + ": " + x.sent + " sent, " + x.clients + " clients"; }).join(" · "); };
+    var opts = function(sel){ return '<option value="">– whose SIM? –</option>' + (team || []).map(function(t){ return '<option value="' + esc(t.id) + '"' + (t.id === sel ? " selected" : "") + ">" + esc(t.name) + "</option>"; }).join(""); };
+    el.innerHTML = '<div class="sechead"><h2>WhatsApp from the team’s phones</h2><div class="chips" role="tablist" aria-label="Period">' + [[1, date === S.me.today ? "Today" : "That day"], [7, "7 days"], [30, "30 days"]].map(function(x){ return '<button data-wad="' + x[0] + '" aria-selected="' + (days === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div></div>" +
+      '<p class="meta">Messages each person typed on WhatsApp Business on their own SIMs, and the clients who wrote back. Only the counts are kept – not the messages.</p>' +
+      (d.accounts.length ? '<p class="lead" style="margin:.4rem 0">' + tot.sent + " messages sent to " + tot.clients + " clients · " + tot.replied + " replied</p>" +
+        '<div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Messages sent</th><th>Clients messaged</th><th>Clients who replied</th><th>By SIM</th></tr></thead><tbody>' +
+        rows.map(function(p){ return "<tr><td><b>" + esc(p.name) + "</b></td><td>" + p.sent + "</td><td>" + p.clients + "</td><td>" + p.replied + '</td><td class="meta">' + sims(p) + "</td></tr>"; }).join("") + "</tbody></table></div>"
+        : '<p class="meta"><b>No SIM linked yet.</b> Open “Set up” below.</p>') +
+      '<details style="margin-top:.8rem"' + (d.accounts.length ? "" : " open") + '><summary><b>Set up</b> – link a SIM and say whose it is</summary>' +
+        '<ol class="meta" style="margin:.5rem 0 .6rem 1.1rem;padding:0"><li>In Zernio: <b>Webhooks</b> → add this address, events <b>message.sent</b> and <b>message.received</b>.</li><li>Link each SIM in Zernio (WhatsApp → existing number → “I chat from the WhatsApp Business app”, scan the QR on that phone).</li><li>Send one message from that phone – the number appears below; choose whose SIM it is.</li></ol>' +
+        '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap"><input id="wahook" readonly value="' + esc(d.hook) + '" style="flex:1;min-width:260px;font-family:monospace;font-size:.8rem"><button class="btn ghost sm" id="wacopy" type="button">Copy</button><button class="btn ghost sm" id="wanew" type="button" title="The old address stops working">New address</button></div>' +
+        '<p class="meta" style="margin:.3rem 0 .6rem">' + (d.testAt ? "Zernio test received " + when(d.testAt) + "." : "Keep this address private – it lets messages in.") + "</p>" +
+        (d.accounts.length ? '<div class="tw"><table class="ptable"><thead><tr><th>Zernio account</th><th>Mobile number</th><th>Whose SIM</th><th>Last message</th><th></th></tr></thead><tbody>' + d.accounts.map(function(a){ return '<tr data-waacct="' + esc(a.accountId) + '"><td class="meta">' + esc(a.accountId) + '</td><td><input data-wanum value="' + esc(a.number || "") + '" placeholder="10-digit number" style="width:9.5rem"></td><td><select data-wauid>' + opts(a.uid) + "</select></td><td>" + (a.lastAt ? when(a.lastAt) : '<span class="meta">—</span>') + '</td><td><button class="linkbtn" data-warm type="button">Remove</button></td></tr>'; }).join("") + "</tbody></table></div>" : "") +
+        '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.5rem"><input id="waaddid" placeholder="Zernio account id (optional – numbers also appear by themselves)" style="flex:1;min-width:260px"><button class="btn ghost sm" id="waadd" type="button">Add</button></div>' +
+      "</details>";
+    el.querySelectorAll("[data-wad]").forEach(function(b){ b.onclick = function(){ S.waDays = +b.dataset.wad; waSimCard(el, date, team); }; });
+    document.getElementById("wacopy").onclick = function(){ var i = document.getElementById("wahook"); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).then(function(){ toast("Copied"); }).catch(function(){ document.execCommand("copy"); toast("Copied"); }); };
+    document.getElementById("wanew").onclick = function(){ if (!confirm("Make a new address? The old one stops working – you must paste the new one in Zernio.")) return; api("/wa-sim/newkey", {method: "POST"}).then(function(){ toast("New address made – paste it in Zernio"); waSimCard(el, date, team); }).catch(fail); };
+    var post = function(body, msg){ api("/wa-sim/account", {method: "POST", body: body}).then(function(){ toast(msg); waSimCard(el, date, team); }).catch(fail); };
+    el.querySelectorAll("[data-waacct]").forEach(function(tr){
+      var id = tr.dataset.waacct;
+      tr.querySelector("[data-wauid]").onchange = function(e){ post({accountId: id, uid: e.target.value}, "Saved"); };
+      tr.querySelector("[data-wanum]").onchange = function(e){ post({accountId: id, number: e.target.value}, "Saved"); };
+      tr.querySelector("[data-warm]").onclick = function(){ if (confirm("Remove this number? Its counts stay, but it is not shown under anyone.")) post({accountId: id, remove: true}, "Removed"); };
+    });
+    document.getElementById("waadd").onclick = function(){ post({add: true, accountId: document.getElementById("waaddid").value}, "Added – now choose whose SIM it is"); };
+  }).catch(function(e){ el.innerHTML = '<h2>WhatsApp from the team’s phones</h2><p class="meta">' + esc(e.message) + "</p>"; });
 }
 // The end-of-day Sales report (calls, potential leads, DPRs of the day) – goes by itself in the evening; preview / send now
 function eodCard(el, date){

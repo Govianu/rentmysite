@@ -804,6 +804,18 @@ router.post('/api/webhooks/callyzer', express.json({ limit: '10mb' }), (req, res
   res.json({ ok: true, added: n });
 });
 
+// WhatsApp from the Sales team's own SIMs (Zernio, WhatsApp Business app coexistence) – counts only, see lib/crm-wasim.js.
+// Zernio → Webhooks → URL: the address shown to admins on Sales calls (it carries the secret key)
+const wasim = require('./crm-wasim');
+wasim.init({ db, save: () => save(), now, today, userById });
+let wasimTidy = 0;
+router.post('/api/webhooks/wa-sim', express.json({ limit: '2mb' }), (req, res) => {
+  if (!wasim.keyOk(req.query.key)) return res.status(401).json({ error: 'Key not accepted' });
+  let n = 0;
+  try { n = wasim.take(req.body); if (now() - wasimTidy > 3600_000) { wasimTidy = now(); wasim.tidy(); } } catch (e) { console.error('[wa-sim]', e.message); }
+  res.json({ ok: true, counted: n });
+});
+
 // Everything below needs a signed-in employee
 router.use('/api', (req, res, next) => {
   try {
@@ -2008,7 +2020,7 @@ async function eodReport(date = today()) {
       L.push('', '  Calls and messages by person:');
       for (const p of sp) {
         const x = p.c.totals, pots = p.c.potential.map((q) => q.name || q.phone);
-        L.push(`  • ${p.u.name}: ${x.calls} call${x.calls === 1 ? "" : "s"}, ${x.connected} connected, talk ${mins(x.talkSec)}, ${p.msgs == null ? 'no DPR' : p.msgs + ' messages'}${x.missedNotCalledBack ? `, ${x.missedNotCalledBack} missed not called back` : ''} · ${x.potential} potential lead${x.potential === 1 ? '' : 's'}${pots.length ? ' (' + pots.slice(0, 5).join(', ') + (pots.length > 5 ? ' …' : '') + ')' : ''}${p.projects?.length ? ' · projects: ' + p.projects.join(', ') : ''}`);
+        L.push(`  • ${p.u.name}: ${x.calls} call${x.calls === 1 ? "" : "s"}, ${x.connected} connected, talk ${mins(x.talkSec)}, ${p.msgs == null ? 'no DPR' : p.msgs + ' messages'}${x.missedNotCalledBack ? `, ${x.missedNotCalledBack} missed not called back` : ''} · ${x.potential} potential lead${x.potential === 1 ? '' : 's'}${pots.length ? ' (' + pots.slice(0, 5).join(', ') + (pots.length > 5 ? ' …' : '') + ')' : ''}${(() => { let w = null; try { w = wasim.forPerson(p.u.id, date); } catch { /* not set up */ } return w && w.sent + w.recv ? ` · WhatsApp from their phone: ${w.sent} sent to ${w.clients} client${w.clients === 1 ? '' : 's'}, ${w.replied} replied` : ''; })()}${p.projects?.length ? ' · projects: ' + p.projects.join(', ') : ''}`);
       }
     }
   }
@@ -2113,6 +2125,11 @@ router.get('/api/push/key', h(() => ({ key: worktime.pushKey() })));
 router.post('/api/push/subscribe', h((req) => worktime.subscribe(req.u, req.body || {})));
 router.get('/api/push/next', h((req) => worktime.nextMsg(req.u)));
 router.post('/api/push/test', h(async (req) => ({ sent: await worktime.pushTo(req.u.id, { title: 'Govianu alerts are on', body: 'You will get the 2-hourly “what are you doing?” here.', tag: 'wt-test' }) })));
+
+const crmBase = () => (process.env.CRM_URL || 'https://hub.govianu.com/crm').replace(/\/$/, '');
+router.get('/api/wa-sim', h((req) => { adminOnly(req); return { ...wasim.info(crmBase()), summary: wasim.summary(String(req.query.date || today()).slice(0, 10), Math.min(31, Math.max(1, Number(req.query.days) || 1))) }; }));
+router.post('/api/wa-sim/account', h((req) => { adminOnly(req); return { accounts: req.body.add ? wasim.addAccount(req.body) : wasim.setAccount(req.body) }; }));
+router.post('/api/wa-sim/newkey', h((req) => { adminOnly(req); wasim.newKey(); return wasim.info(crmBase()); }));
 
 // Sales: their own lead sheet (numbers + status) – linked Google Sheet or uploaded .xlsx / .csv; HR / admin can do it for them (?uid=)
 const leadbook = () => require('./crm-leadbook');
