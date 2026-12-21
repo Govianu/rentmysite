@@ -908,7 +908,7 @@ function wireOut(){
 // end the working day; before office closing time it asks first
 function endDay(after){
   var m = S.me, o = m.office || {};
-  if (o.outMin && istMin() < o.outMin && !confirm("It’s before " + o.outTime + ". Leaving early without HR’s permission is marked in red and HR is told.\n\nLog out for the day now?")) return;
+  if (m.workingDay && o.outMin && istMin() < o.outMin && !confirm("It’s before " + o.outTime + ". Leaving early without HR’s permission is marked in red and HR is told.\n\nLog out for the day now?")) return;
   var w = waPre();
   api("/attendance/out", {method: "POST"}).then(function(a){ waGo(w, waText("out", m, a), "att"); toast(a.early && !a.earlyOk ? "Logged out for the day – early, HR has been told" : "Logged out for the day. See you tomorrow."); m.attendance = a; (after || today)(); }).catch(function(e){ waDrop(w); fail(e); });
 }
@@ -2035,7 +2035,7 @@ function todayDraw(){
     // the chips under the greeting: logged in, DPR, tasks
     var chips = [];
     if (m.onLeave) chips.push('<span class="chip amber">On leave today</span>');
-    else if (!m.workingDay) chips.push('<span class="chip">Holiday today – no office rules</span>');
+    else if (!m.workingDay) chips.push('<span class="chip">Your day off today – no office rules</span>');
     if (att && att.in) {
       chips.push('<span class="chip ' + (att.late && !att.lateOk ? "red" : "green") + '">Logged in at ' + time(att.in) + (att.late ? (att.lateOk ? " · late, allowed by HR" : " · late") : " · on time") + "</span>");
       if (att.out) chips.push('<span class="chip ' + (att.early && !att.earlyOk ? "red" : "green") + '">Logged out at ' + time(att.out) + (att.early ? (att.earlyOk ? " · early, allowed by HR" : " · early") : "") + "</span>");
@@ -2044,10 +2044,11 @@ function todayDraw(){
     chips.push('<span class="chip ' + (m.dprToday ? "green" : "") + '">' + (m.dprToday ? "DPR sent ✓" : "DPR not sent yet") + "</span>");
     chips.push('<span class="chip ' + (poa ? "green" : "") + '">' + (poa ? "POA sent ✓" : "POA not sent yet") + "</span>");
     if (open.length) chips.push('<span class="chip">' + plural(open.length, "task") + " from HR to do</span>");
-    var canDay = m.me.role !== "admin" && m.workingDay && !m.onLeave;
+    var canDay = m.me.role !== "admin" && !m.onLeave; // also on a week off / holiday: working that day is allowed and earns comp-off
     var act = !canDay ? "" : !att || !att.in ? '<div class="actcol"><button class="btn big" id="cin">Log in for the day</button><span class="wahint">' + WA_ICON + "WhatsApp share appears after you log in</span></div>" : !att.out ? '<div class="actcol"><button class="btn big ghost" id="endday">Log out for the day</button>' + waLink(waText("in", m, att), "att", waGroup("att") ? "Send login to " + waGroup("att") : "Share login on WhatsApp") + "</div>" : '<div class="actcol"><span class="chip green">Day complete</span>' + waLink(waText("out", m, att), "att", waGroup("att") ? "Send logout to " + waGroup("att") : "Share logout on WhatsApp") + "</div>";
     var warn = "";
-    if (canDay && (!att || !att.in)) warn = '<div class="banner"><span>Press <b>Log in for the day</b> when you start work. Office starts at ' + esc(o.startTime || "9:00 AM") + " – logging in by " + esc(o.inTime || "9:15 AM") + " is on time.</span></div>";
+    if (canDay && !m.workingDay && (!att || !att.in)) warn = '<div class="banner"><span>It is your day off. Working today (comp-off or extra work)? Press <b>Log in for the day</b> – there are no late marks, and the hours you work are added as comp-off by themselves (8+ hours = 1 day, 4+ hours = half a day).</span></div>';
+    else if (canDay && (!att || !att.in)) warn = '<div class="banner"><span>Press <b>Log in for the day</b> when you start work. Office starts at ' + esc(o.startTime || "9:00 AM") + " – logging in by " + esc(o.inTime || "9:15 AM") + " is on time.</span></div>";
     else if (att && att.late && !att.lateOk && !att.latePending) warn = '<div class="banner red"><span>You are late today. HR has been told. If there was a reason, let HR know.</span><button class="btn sm" data-go-leave>Ask permission</button></div>';
     else if (att && att.late && att.latePending && !att.lateOk) warn = '<div class="banner">You are late today – your permission request is with HR.</div>';
     else if (!m.dprToday && istMin() > (o.outMin || 1080) - 60 && m.workingDay && !m.onLeave) warn = '<div class="banner">Almost done for the day? Don’t forget your DPR – you can send it any time until midnight.</div>';
