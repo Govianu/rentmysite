@@ -2333,24 +2333,110 @@ function mdLite(t){
   });
   close(); return out.join("");
 }
+function indCss(){
+  if (document.getElementById("indcss")) return;
+  var st = document.createElement("style"); st.id = "indcss";
+  st.textContent = ".indtop{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:1rem;margin-bottom:1rem}@media(max-width:900px){.indtop{grid-template-columns:1fr}}" +
+    ".tour{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:linear-gradient(135deg,#0d3b36,#0f6e64 60%,#1d8c7e);color:#fff}.tour .sl{position:absolute;inset:0;padding:6% 7% 14%;display:flex;flex-direction:column;justify-content:center;opacity:0;transform:translateY(14px);transition:opacity .6s,transform .6s}.tour .sl.on{opacity:1;transform:none}" +
+    ".tour h2{color:#fff;font-size:clamp(1.3rem,3vw,2.2rem);margin:0 0 .8rem;font-family:Fraunces,Georgia,serif}.tour p{font-size:clamp(.9rem,1.6vw,1.15rem);line-height:1.5;margin:0;opacity:.95;max-width:46rem}.tour ol,.tour ul{margin:0;padding-left:1.3rem;font-size:clamp(.82rem,1.45vw,1.05rem);line-height:1.55}.tour li{opacity:0;transform:translateX(-8px);transition:opacity .5s,transform .5s}.tour .sl.on li{opacity:1;transform:none}" +
+    ".tour .kick{font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;opacity:.75;margin-bottom:.5rem}.tour .bar{position:absolute;left:0;right:0;bottom:2.9rem;display:flex;gap:4px;padding:0 1rem}.tour .bar span{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden}.tour .bar span i{display:block;height:100%;width:0;background:#fff}" +
+    ".tour .ctl{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:.5rem;padding:.55rem 1rem;background:linear-gradient(transparent,rgba(0,0,0,.35))}.tour .ctl button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:999px;padding:.4rem .85rem;font:inherit;font-size:.85rem;cursor:pointer}.tour .ctl .sp{flex:1}" +
+    ".tour .big{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0d3b36,#0f6e64);border:0;cursor:pointer;color:#fff;font:inherit;font-size:1.05rem;font-weight:700;flex-direction:column;gap:.7rem;z-index:2}.tour .big span{width:74px;height:74px;border-radius:50%;background:#fff;color:#0f6e64;display:flex;align-items:center;justify-content:center;font-size:1.8rem;padding-left:6px}" +
+    ".vframe{aspect-ratio:16/9;width:100%;border:0;border-radius:18px;background:#000;display:block}" +
+    ".glance{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;align-content:start}.glance .kpi{padding:.8rem 1rem}.glance .kpi b{font-size:1.5rem}.glance .purpose{grid-column:1/-1;background:var(--card,#fff);border:1px solid var(--line,#e5e2da);border-radius:14px;padding:.9rem 1.1rem;line-height:1.55}" +
+    ".indgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem;align-items:start}.steps{list-style:none;margin:0;padding:0;counter-reset:s}.steps li{counter-increment:s;display:grid;grid-template-columns:2rem 1fr;gap:.6rem;padding:.45rem 0;align-items:start}.steps li:before{content:counter(s);width:1.7rem;height:1.7rem;border-radius:50%;background:var(--brand,#0f6e64);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem}" +
+    ".tasklist{display:grid;gap:.4rem;margin:0;padding:0;list-style:none}.tasklist li{background:var(--bg2,#f6f5f1);border-radius:10px;padding:.5rem .75rem;font-size:.92rem}.tasklist li:before{content:'✓';color:var(--brand,#0f6e64);font-weight:800;margin-right:.5rem}" +
+    ".wk{display:grid;gap:.6rem}.wk>div{border:1px solid var(--line,#e5e2da);border-radius:12px;padding:.6rem .8rem}.wk b{display:block}.wk .cols{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.35rem}.wk .cols span{background:var(--bg2,#f6f5f1);border-radius:6px;padding:.12rem .45rem;font-size:.78rem;color:var(--muted,#556)}" +
+    ".mdcard h3{margin:0 0 .5rem}";
+  document.head.appendChild(st);
+}
+function embedUrl(u){
+  var m;
+  if ((m = u.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/))) return {kind: "frame", src: "https://www.youtube.com/embed/" + m[1]};
+  if ((m = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]{20,})/))) return {kind: "frame", src: "https://drive.google.com/file/d/" + m[1] + "/preview"};
+  if ((m = u.match(/vimeo\.com\/(\d+)/))) return {kind: "frame", src: "https://player.vimeo.com/video/" + m[1]};
+  return {kind: "video", src: u};
+}
+// the built-in narrated tour: slides made from the induction summary, read out by the browser's voice
+function tourSlides(d){
+  var P = d.parts, short = function(x){ return String(x).split(/ – | \(|\. /)[0].replace(/\.$/, ""); };
+  var sl = [{kick: d.name + " induction", h: "Welcome to " + d.name, p: P.purpose}];
+  sl.push({kick: "Every day", h: "Your day on the dashboard", list: P.day.map(short), ol: true});
+  if (P.tasks.length) sl.push({kick: "What you do", h: "Your daily tasks", list: P.tasks.slice(0, 7)});
+  if (P.where.length) sl.push({kick: "Where the work is kept", h: "The sheets you will use", list: P.where.slice(0, 6).map(function(w){ return w.name + (w.people > 1 ? " – used by " + w.people + " people" : w.kind === "Department sheet" ? " – department sheet" : ""); })});
+  var pr = Object.keys(P.projects || {});
+  if (pr.length) sl.push({kick: "Projects", h: "Projects you will hear about", list: pr.map(function(k){ return stg(k)[0] + ": " + P.projects[k].n + " – " + P.projects[k].names.slice(0, 3).map(shortName).join(", "); })});
+  sl.push({kick: "You are ready", h: "Who to ask", p: (P.team.length ? "Your team has " + P.team.length + " people – ask any of them. " : "") + "HR helps with anything about the dashboard, attendance or leave. Welcome aboard!"});
+  return sl;
+}
+function tourPlayer(el, d){
+  var slides = tourSlides(d), i = 0, playing = false, timer = null, sound = "speechSynthesis" in window;
+  var say = function(s){ return s.h + ". " + (s.p || "") + (s.list ? " " + s.list.join(". ") : ""); };
+  var mins = Math.max(1, Math.round(slides.reduce(function(n, s){ return n + say(s).split(" ").length; }, 0) / 150));
+  el.innerHTML = '<div class="tour">' + slides.map(function(s, k){ var tag = s.ol ? "ol" : "ul"; return '<div class="sl" data-sl="' + k + '"><div class="kick">' + esc(s.kick) + "</div><h2>" + esc(s.h) + "</h2>" + (s.p ? "<p>" + esc(s.p) + "</p>" : "") + (s.list ? "<" + tag + ">" + s.list.map(function(x, j){ return '<li style="transition-delay:' + (0.25 + j * 0.35) + 's">' + esc(x) + "</li>"; }).join("") + "</" + tag + ">" : "") + "</div>"; }).join("") +
+    '<div class="bar">' + slides.map(function(){ return "<span><i></i></span>"; }).join("") + '</div><div class="ctl"><button type="button" data-t="prev" aria-label="Back">◀</button><button type="button" data-t="play">Play</button><button type="button" data-t="next" aria-label="Next">▶</button><span class="sp"></span>' + (sound ? '<button type="button" data-t="snd">Sound on</button>' : "") + '</div><button type="button" class="big" data-t="start"><span>▶</span>Watch the ' + esc(d.name) + " tour · about " + mins + " min</button></div>";
+  var root = el.querySelector(".tour"), bars = root.querySelectorAll(".bar i"), pb = root.querySelector('[data-t="play"]');
+  var show = function(k){ i = Math.max(0, Math.min(slides.length - 1, k)); root.querySelectorAll(".sl").forEach(function(x, j){ x.classList.toggle("on", j === i); }); bars.forEach(function(b, j){ b.style.transition = "none"; b.style.width = j < i ? "100%" : "0"; }); };
+  var stop = function(){ playing = false; clearTimeout(timer); if (sound && window.speechSynthesis) speechSynthesis.cancel(); pb.textContent = "Play"; var b = bars[i]; if (b) { var w = getComputedStyle(b).width; b.style.transition = "none"; b.style.width = w; } };
+  var run = function(){
+    if (!playing) return;
+    var s = slides[i], text = say(s), ms = Math.max(6000, text.split(" ").length * 420);
+    var b = bars[i]; b.style.transition = "none"; b.style.width = "0"; void b.offsetWidth; b.style.transition = "width " + ms + "ms linear"; b.style.width = "100%";
+    var next = function(){ if (!playing) return; if (i < slides.length - 1) { show(i + 1); run(); } else { stop(); bars.forEach(function(x){ x.style.width = "100%"; }); } };
+    if (sound && window.speechSynthesis) {
+      speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(text), vs = speechSynthesis.getVoices();
+      u.voice = vs.find(function(v){ return /en-IN/i.test(v.lang); }) || vs.find(function(v){ return /^en/i.test(v.lang); }) || null; u.rate = 1;
+      var done = false; u.onend = function(){ if (!done) { done = true; clearTimeout(timer); timer = setTimeout(next, 700); } };
+      timer = setTimeout(function(){ if (!done) { done = true; next(); } }, ms + 8000); speechSynthesis.speak(u);
+    } else timer = setTimeout(next, ms);
+  };
+  var play = function(){ playing = true; pb.textContent = "Pause"; run(); };
+  root.querySelector('[data-t="start"]').onclick = function(e){ e.currentTarget.remove(); show(0); play(); };
+  pb.onclick = function(){ if (playing) stop(); else play(); };
+  root.querySelector('[data-t="prev"]').onclick = function(){ var p = playing; stop(); show(i - 1); if (p) play(); };
+  root.querySelector('[data-t="next"]').onclick = function(){ var p = playing; stop(); show(i + 1); if (p) play(); };
+  var sb = root.querySelector('[data-t="snd"]'); if (sb) sb.onclick = function(){ sound = !sound; sb.textContent = sound ? "Sound on" : "Sound off"; if (!sound) speechSynthesis.cancel(); else if (playing) { stop(); play(); } };
+  show(0);
+  var watch = setInterval(function(){ if (!document.body.contains(root)) { clearInterval(watch); stop(); } }, 1000); // stop talking when they leave the page
+}
 function inductionView(box, key){
-  box.innerHTML = '<section class="card"><p class="meta">Putting the induction together from the department’s sheets…</p></section>';
+  indCss(); invCss();
+  box.innerHTML = '<section class="card"><p class="meta">Putting the induction together…</p></section>';
   api("/induction/" + encodeURIComponent(key)).then(function(d){
-    var again = function(){ inductionView(box, key); };
-    var tools = d.canEdit ? '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin:0 0 1rem;align-items:center"><button class="btn sm" id="indai" type="button" style="flex:0 0 auto">Write it in detail with AI</button><button class="btn ghost sm" id="inded" type="button" style="flex:0 0 auto">Edit</button>' + (d.auto ? "" : '<button class="btn ghost sm" id="indreset" type="button" style="flex:0 0 auto">Back to the automatic version</button>') +
-      '<span class="meta">' + (d.auto ? "Automatic – made from the department’s tasks, sheets and projects. Updates itself until you save your own version." : (d.ai ? "Written by the AI assistant" : "Edited") + (d.by ? " by " + esc(d.by) : "") + (d.at ? " · " + when(d.at) : "")) + "</span></div>" : "";
-    box.innerHTML = '<section class="card">' + tools + '<div id="indtxt" style="max-width:52rem;line-height:1.6">' + mdLite(d.text) + "</div></section>";
+    var again = function(){ inductionView(box, key); }, P = d.parts;
+    var tools = d.canEdit ? '<details class="card" style="margin-bottom:1rem"><summary style="cursor:pointer"><b>Manage this induction</b> <span class="meta">– ' + (d.auto ? "automatic, made from the department’s tasks, sheets and projects" : (d.ai ? "guide written by the AI assistant" : "guide edited") + (d.by ? " by " + esc(d.by) : "") + (d.at ? " · " + when(d.at) : "")) + "</span></summary>" +
+      '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin:.8rem 0 .4rem"><button class="btn sm" id="indai" type="button" style="flex:0 0 auto">Write the guide with AI</button><button class="btn ghost sm" id="inded" type="button" style="flex:0 0 auto">Edit the guide</button>' + (d.auto ? "" : '<button class="btn ghost sm" id="indreset" type="button" style="flex:0 0 auto">Back to automatic</button>') + "</div>" +
+      '<label for="indvid">Your own video for this department (YouTube, Google Drive, Vimeo or .mp4) – leave empty for the built-in narrated tour</label><div class="row" style="gap:.5rem"><input id="indvid" type="url" placeholder="https://youtu.be/…" value="' + esc(d.video || "") + '" style="flex:1"><button class="btn ghost sm" id="indvsave" type="button" style="flex:0 0 auto">Save video</button></div></details>' : "";
+    var nTeam = P.team.length, nProj = Object.keys(P.projects).reduce(function(n, k){ return n + P.projects[k].n; }, 0);
+    var top = '<div class="indtop"><div id="indvideo"></div><div class="glance"><div class="purpose"><div class="meta" style="text-transform:uppercase;letter-spacing:.08em;font-size:.75rem;margin-bottom:.3rem">What ' + esc(d.name) + " does</div>" + esc(P.purpose) + '</div><div class="kpi"><b>' + nTeam + '</b><span>people in the team</span></div><div class="kpi"><b>' + P.tasks.length + '</b><span>daily tasks</span></div><div class="kpi"><b>' + P.where.length + '</b><span>sheets to know</span></div><div class="kpi"><b>' + nProj + "</b><span>projects</span></div></div></div>";
+    var body;
+    if (!d.auto) {
+      // the saved guide (AI or edited): one card per section
+      body = '<div class="indgrid">' + String(d.text).split(/\n(?=##\s)/).map(function(sec){ return mdLite(sec.replace(/^#\s[^\n]*\n?/, "").replace(/^##\s/, "### ")); }).filter(function(x){ return x.replace(/<[^>]+>/g, "").trim().length > 2; }).map(function(x){ return '<section class="card mdcard">' + x + "</section>"; }).join("") + "</div>";
+    } else {
+      body = '<div class="indgrid">' +
+        '<section class="card"><h3 style="margin:0 0 .4rem">Your day</h3><ol class="steps">' + P.day.map(function(x){ return "<li><span>" + esc(x) + "</span></li>"; }).join("") + "</ol></section>" +
+        (P.tasks.length ? '<section class="card"><h3 style="margin:0 0 .6rem">Your daily tasks</h3><ul class="tasklist">' + P.tasks.map(function(x){ return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></section>" : "") +
+        (P.where.length ? '<section class="card"><h3 style="margin:0 0 .6rem">Where the work is kept</h3><div class="wk">' + P.where.map(function(w){ return "<div><b>" + esc(w.name) + '</b><span class="meta">' + esc(w.kind) + (w.people > 1 ? " · used by " + w.people + " people" : "") + '</span><div class="cols">' + w.columns.map(function(c){ return "<span>" + esc(c) + "</span>"; }).join("") + "</div></div>"; }).join("") + "</div></section>" : "") +
+        (Object.keys(P.projects).length ? '<section class="card"><h3 style="margin:0 0 .6rem">Projects you will hear about</h3>' + Object.keys(P.projects).map(function(k){ var c = stg(k); return '<div style="margin:0 0 .7rem"><span class="pill" style="background:' + c[2] + ";color:" + c[1] + '">' + esc(c[0]) + " · " + P.projects[k].n + '</span><div class="meta" style="margin:.3rem 0 0">' + esc(P.projects[k].names.map(shortName).join(", ")) + (P.projects[k].n > P.projects[k].names.length ? "…" : "") + "</div></div>"; }).join("") + "</section>" : "") +
+        '<section class="card"><h3 style="margin:0 0 .4rem">Who to ask</h3><p style="margin:0">' + (nTeam ? "Your team has <b>" + nTeam + "</b> people – ask any of them about the work. " : "") + "HR helps with anything about the dashboard, attendance or leave.</p></section></div>";
+    }
+    box.innerHTML = tools + top + body;
+    var vb = document.getElementById("indvideo");
+    if (d.video) { var e = embedUrl(d.video); vb.innerHTML = e.kind === "frame" ? '<iframe class="vframe" src="' + esc(e.src) + '" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="' + esc(d.name) + ' induction video"></iframe>' : '<video class="vframe" controls preload="metadata" src="' + esc(e.src) + '"></video>'; }
+    else tourPlayer(vb, d);
     var ai = document.getElementById("indai"); if (ai) ai.onclick = function(){
       if (!d.auto && !confirm("Write a new version with AI? The current one is replaced.")) return;
       ai.disabled = true; ai.textContent = "Writing… (up to a minute)";
-      api("/induction/" + encodeURIComponent(key) + "/ai", {method: "POST"}).then(function(){ toast("Induction written"); again(); }).catch(function(e){ ai.disabled = false; ai.textContent = "Write it in detail with AI"; fail(e); });
+      api("/induction/" + encodeURIComponent(key) + "/ai", {method: "POST"}).then(function(){ toast("Guide written"); again(); }).catch(function(e){ ai.disabled = false; ai.textContent = "Write the guide with AI"; fail(e); });
     };
     var ed = document.getElementById("inded"); if (ed) ed.onclick = function(){
-      document.getElementById("indtxt").innerHTML = '<p class="meta" style="margin:0 0 .4rem"># for a heading, ## for a section, - for a point, 1. for a step, **bold**.</p><textarea id="indta" rows="26" style="width:100%;font:13px/1.5 ui-monospace,Consolas,monospace">' + esc(d.text) + '</textarea><div class="row" style="gap:.5rem;margin-top:.5rem"><button class="btn sm" id="indsave" type="button">Save</button><button class="btn ghost sm" id="indcancel" type="button">Cancel</button></div>';
+      var g = box.querySelector(".indgrid"); g.outerHTML = '<section class="card"><p class="meta" style="margin:0 0 .4rem">## for a section, - for a point, 1. for a step, **bold**.</p><textarea id="indta" rows="24" style="width:100%;font:13px/1.5 ui-monospace,Consolas,monospace">' + esc(d.text) + '</textarea><div class="row" style="gap:.5rem;margin-top:.5rem"><button class="btn sm" id="indsave" type="button" style="flex:0 0 auto">Save</button><button class="btn ghost sm" id="indcancel" type="button" style="flex:0 0 auto">Cancel</button></div></section>';
       document.getElementById("indcancel").onclick = again;
       document.getElementById("indsave").onclick = function(){ api("/induction/" + encodeURIComponent(key), {method: "POST", body: {text: document.getElementById("indta").value}}).then(function(){ toast("Saved"); again(); }).catch(fail); };
     };
-    var rs = document.getElementById("indreset"); if (rs) rs.onclick = function(){ if (!confirm("Go back to the automatic version? The saved one is removed.")) return; api("/induction/" + encodeURIComponent(key), {method: "POST", body: {text: ""}}).then(function(){ toast("Back to the automatic version"); again(); }).catch(fail); };
+    var rs = document.getElementById("indreset"); if (rs) rs.onclick = function(){ if (!confirm("Go back to the automatic version? The saved guide is removed.")) return; api("/induction/" + encodeURIComponent(key), {method: "POST", body: {text: ""}}).then(function(){ toast("Back to automatic"); again(); }).catch(fail); };
+    var vs = document.getElementById("indvsave"); if (vs) vs.onclick = function(){ api("/induction/" + encodeURIComponent(key) + "/video", {method: "POST", body: {url: document.getElementById("indvid").value}}).then(function(r){ toast(r.video ? "Video saved" : "Back to the built-in tour"); again(); }).catch(fail); };
   }).catch(function(e){ box.innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; });
 }
 // tasks and DPRs of this department: the person's own, or the whole team's for HR / admin
@@ -2702,74 +2788,100 @@ var AP_STATUS = [["", "All statuses"], ["upcoming", "Upcoming"], ["live", "Ongoi
 function apGroup(p){ return p.st.k === "upcoming" || p.st.k === "completed" ? p.st.k : "live"; }
 /* ───────── Projects → Inventory (the sales inventory sheet) and Flowchart (projects → stages → what is left to sell) ───────── */
 function crText(v){ return "₹" + (Math.round(v * 100) / 100).toLocaleString("en-IN") + " Cr"; }
+var STG = {completed: ["Completed", "#2f7d4f", "#e8f4ec"], ongoing: ["Ongoing", "#a87400", "#fbf3de"], prelaunch: ["Pre-launch", "#3b6fb6", "#e7eef9"], upcoming: ["Upcoming", "#3b6fb6", "#e7eef9"], handover: ["Handover (govt works)", "#8a5cb8", "#f1eaf8"], other: ["Other", "#667", "#f1f1f1"]};
+function stg(k){ return STG[k] || STG.other; }
+function shortName(n){ return tidy(n).replace(/^Govianu[\s.]+/i, "").replace(/^G\.(?=\w)/, "") || tidy(n); }
 function invCss(){
   if (document.getElementById("invcss")) return;
   var st = document.createElement("style"); st.id = "invcss";
-  st.textContent = ".invtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem;margin:0 0 1rem}.invtiles div{background:var(--card,#fff);border:1px solid var(--line,#e5e2da);border-radius:12px;padding:.8rem 1rem}.invtiles b{display:block;font-size:1.6rem;line-height:1.1}.invtiles span{color:var(--muted,#667);font-size:.85rem}" +
-    ".fl{display:flex;flex-direction:column;align-items:center;gap:0;margin:.5rem 0 1rem}.fl-node{background:var(--card,#fff);border:2px solid var(--brand,#0f6e64);border-radius:14px;padding:.7rem 1.1rem;text-align:center;min-width:180px;box-shadow:0 1px 3px rgba(0,0,0,.05)}.fl-node b{display:block;font-size:1.5rem;line-height:1.1;color:var(--brand,#0f6e64)}.fl-node span{font-size:.85rem;color:var(--muted,#667)}" +
-    ".fl-down{width:2px;height:22px;background:var(--brand,#0f6e64);position:relative}.fl-down:after{content:'';position:absolute;left:-5px;bottom:-2px;border:6px solid transparent;border-top-color:var(--brand,#0f6e64)}" +
-    ".fl-row{display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;position:relative;padding-top:22px;width:100%}.fl-row:before{content:'';position:absolute;top:0;left:12%;right:12%;height:2px;background:var(--brand,#0f6e64)}" +
-    ".fl-col{display:flex;flex-direction:column;align-items:center;gap:.5rem;flex:1 1 220px;max-width:340px;position:relative}.fl-col:before{content:'';position:absolute;top:-22px;left:50%;width:2px;height:22px;background:var(--brand,#0f6e64)}" +
-    ".fl-col .fl-node{width:100%}.fl-node.c-completed{border-color:#2f7d4f}.fl-node.c-completed b{color:#2f7d4f}.fl-node.c-ongoing{border-color:#c28a00}.fl-node.c-ongoing b{color:#a87400}.fl-node.c-prelaunch,.fl-node.c-upcoming{border-color:#3b6fb6}.fl-node.c-prelaunch b,.fl-node.c-upcoming b{color:#3b6fb6}.fl-node.c-handover{border-color:#8a5cb8}.fl-node.c-handover b{color:#8a5cb8}" +
-    ".fl-proj{width:100%;background:var(--bg2,#f6f5f1);border-radius:10px;padding:.5rem .7rem;font-size:.88rem;text-align:left}.fl-proj .bar{height:6px;border-radius:3px;background:var(--line,#e5e2da);margin-top:.3rem;overflow:hidden}.fl-proj .bar i{display:block;height:100%;background:var(--brand,#0f6e64)}" +
-    ".fl-sec{font-weight:700;margin:1.4rem 0 .2rem;text-align:center;color:var(--muted,#667);text-transform:uppercase;letter-spacing:.06em;font-size:.8rem}";
+  st.textContent =
+    ".kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.8rem;margin:0 0 1.2rem}.kpi{background:var(--card,#fff);border:1px solid var(--line,#e5e2da);border-radius:14px;padding:.9rem 1.1rem}.kpi b{display:block;font-size:1.7rem;line-height:1.15;font-family:Fraunces,Georgia,serif}.kpi span{color:var(--muted,#667);font-size:.85rem}" +
+    ".chips{display:flex;gap:.4rem;flex-wrap:wrap}.chip{border:1px solid var(--line,#e5e2da);background:var(--card,#fff);border-radius:999px;padding:.35rem .8rem;font:inherit;font-size:.88rem;cursor:pointer}.chip[aria-pressed=true]{background:var(--brand,#0f6e64);color:#fff;border-color:var(--brand,#0f6e64)}.chip i{font-style:normal;opacity:.7;margin-left:.3rem}" +
+    ".pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:.9rem}.pcard{background:var(--card,#fff);border:1px solid var(--line,#e5e2da);border-radius:16px;padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.55rem;border-top:4px solid var(--c)}" +
+    ".pcard .top{display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem}.pcard .code{font-weight:800;font-size:1.1rem}.pcard .loc{color:var(--muted,#667);font-size:.88rem}.pcard .stp{font-size:.75rem;font-weight:700;padding:.2rem .55rem;border-radius:999px;background:var(--bg);color:var(--c);white-space:nowrap}" +
+    ".pcard .units{display:flex;align-items:baseline;gap:.4rem}.pcard .units b{font-size:2rem;line-height:1;font-family:Fraunces,Georgia,serif;color:var(--c)}.pcard dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;margin:0;font-size:.88rem}.pcard dt{color:var(--muted,#667)}.pcard dd{margin:0}" +
+    ".vm{font-size:.82rem;color:var(--muted,#667)}.vm .bar{height:6px;border-radius:3px;background:var(--line,#e5e2da);margin-top:.25rem;overflow:hidden}.vm .bar i{display:block;height:100%;background:var(--c,#0f6e64)}" +
+    ".fl{display:flex;flex-direction:column;align-items:center}.fl-node{background:var(--card,#fff);border:2px solid var(--c,#0f6e64);border-radius:16px;padding:.75rem 1.2rem;text-align:center;min-width:190px}.fl-node b{display:block;font-size:1.6rem;line-height:1.1;color:var(--c,#0f6e64);font-family:Fraunces,Georgia,serif}.fl-node span{font-size:.85rem;color:var(--muted,#667)}" +
+    ".fl-down{width:2px;height:20px;background:#0f6e64;position:relative}.fl-down:after{content:'';position:absolute;left:-5px;bottom:-2px;border:6px solid transparent;border-top-color:#0f6e64}" +
+    ".fl-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.9rem;position:relative;padding-top:20px;width:100%}.fl-row:before{content:'';position:absolute;top:0;left:10%;right:10%;height:2px;background:#0f6e64}.fl-row>*{position:relative}.fl-row>*:before{content:'';position:absolute;top:-20px;left:50%;width:2px;height:20px;background:#0f6e64}" +
+    "button.fl-node{font:inherit;cursor:pointer;width:100%;background:var(--card,#fff)}button.fl-node[aria-expanded=true]{background:var(--bg);box-shadow:0 0 0 3px var(--bg)}.fl-node .share{height:5px;border-radius:3px;background:var(--line,#e5e2da);margin:.45rem 0 0;overflow:hidden}.fl-node .share i{display:block;height:100%;background:var(--c)}" +
+    ".fl-open{width:100%;margin-top:.9rem;background:var(--card,#fff);border:1px solid var(--line,#e5e2da);border-radius:14px;padding:.9rem 1rem}.fl-open h3{margin:0 0 .6rem;font-size:1rem}.fl-open .chips span{background:var(--bg);color:var(--c);border-radius:999px;padding:.3rem .7rem;font-size:.85rem}" +
+    ".fl-sec{display:flex;align-items:center;gap:.6rem;margin:1.8rem 0 .9rem;font-weight:700;color:var(--muted,#667);text-transform:uppercase;letter-spacing:.07em;font-size:.78rem}.fl-sec:first-child{margin-top:.2rem}.fl-sec:after{content:'';flex:1;height:1px;background:var(--line,#e5e2da)}" +
+    ".prow{display:grid;grid-template-columns:1fr auto;gap:.1rem .6rem;padding:.55rem .2rem;border-bottom:1px solid var(--line,#e5e2da);font-size:.88rem;text-align:left}.prow:last-of-type{border:0}.prow .u{font-weight:700;color:var(--c)}.prow .vm{grid-column:1/-1}" +
+    ".funnel{display:flex;flex-direction:column;gap:.5rem;max-width:640px;margin:0 auto;width:100%}.funnel div{border-radius:10px;padding:.6rem 1rem;color:#fff;font-weight:600;display:flex;justify-content:space-between}";
   document.head.appendChild(st);
 }
 function invLinkCard(d){
   return '<section class="card" style="margin-bottom:1rem"><h2>' + (d.linked ? "Change the inventory sheet" : "Link the inventory sheet") + '</h2><p class="meta">Share the sheet (or the .xlsx in Drive) with <b>' + esc(d.shareWith || "the hub’s Google address") + '</b> as a Viewer, then paste its link. It needs a heading row with <b>Project Name</b>, Location, Total units to be sold, value, rate, configuration, visits and meetings – one block each for Completed, On-going and Pre-launch.</p>' +
-    '<div class="row" style="gap:.5rem;align-items:center"><input id="invlink" type="url" placeholder="https://docs.google.com/spreadsheets/d/…" value="' + esc(d.url || "") + '" style="flex:1"><button class="btn" id="invsave" type="button">' + (d.linked ? "Save" : "Link") + "</button></div></section>";
+    '<div class="row" style="gap:.5rem;align-items:center"><input id="invlink" type="url" placeholder="https://docs.google.com/spreadsheets/d/…" value="' + esc(d.url || "") + '" style="flex:1"><button class="btn" id="invsave" type="button" style="flex:0 0 auto">' + (d.linked ? "Save" : "Link") + "</button></div></section>";
 }
 function invWire(box, d, again){
   var sv = document.getElementById("invsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/inventory", {method: "POST", body: {link: document.getElementById("invlink").value}}).then(function(r){ toast(r.linked ? "Linked – " + plural(r.projects, "project") + " found" : "Removed"); again(); }).catch(function(e){ sv.disabled = false; fail(e); }); };
   var rf = document.getElementById("invrf"); if (rf) rf.onclick = function(){ rf.disabled = true; invView(box, true); };
   var ch = document.getElementById("invch"); if (ch) ch.onclick = function(){ var c = document.getElementById("invlinkbox"); c.style.display = c.style.display ? "" : "none"; };
 }
+function pct(a, b){ return a ? Math.round(b * 100 / a) : 0; }
+function vmBar(p){ return '<div class="vm">' + p.visits + " visits → " + p.meetings + " meetings" + (p.visits ? " · " + pct(p.visits, p.meetings) + "%" : "") + '<div class="bar"><i style="width:' + Math.min(100, pct(p.visits, p.meetings)) + '%"></i></div></div>'; }
 function invView(box, fresh){
   invCss(); box.innerHTML = '<p class="meta">Loading the inventory…</p>';
   api("/inventory" + (fresh ? "?fresh=1" : "")).then(function(d){
     var again = function(){ invView(box, true); };
     if (!d.linked) { box.innerHTML = d.canLink ? invLinkCard(d) : '<p class="empty card">The inventory sheet is not linked yet – HR or admin can link it here.</p>'; invWire(box, d, again); return; }
-    var head = '<div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .8rem;gap:.6rem;flex-wrap:wrap"><p class="meta" style="margin:0">From <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.title || "the inventory sheet") + "</a>" + (d.at ? " · read " + when(d.at) : "") + '</p><span style="display:flex;gap:.8rem"><button class="linkbtn" id="invrf" type="button">Refresh</button>' + (d.canLink ? '<button class="linkbtn" id="invch" type="button">Change sheet</button>' : "") + "</span></div>" +
+    var head = '<div class="row" style="justify-content:space-between;align-items:center;margin:0 0 .9rem;gap:.6rem;flex-wrap:wrap"><p class="meta" style="margin:0">From <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.title || "the inventory sheet") + "</a>" + (d.at ? " · read " + when(d.at) : "") + '</p><span style="display:flex;gap:.8rem"><button class="linkbtn" id="invrf" type="button">Refresh</button>' + (d.canLink ? '<button class="linkbtn" id="invch" type="button">Change sheet</button>' : "") + "</span></div>" +
       (d.canLink ? '<div id="invlinkbox" style="display:none">' + invLinkCard(d) + "</div>" : "");
     if (d.error) { box.innerHTML = head + '<p class="err card">' + esc(d.error) + "</p>"; invWire(box, d, again); return; }
-    var t = d.totals;
-    var conv = function(v, m){ return v ? Math.round(m * 100 / v) + "%" : "—"; };
-    var val = function(p){ return p.plain ? (p.value ? crText(p.value) : "—") : esc(p.valueText.join(" / ")); };
+    var t = d.totals, all = [];
+    d.stages.forEach(function(s){ s.projects.forEach(function(p){ all.push(p); }); });
+    var f = S.invF || (S.invF = {st: "", q: "", sort: "units"});
+    var draw = function(){
+      var q = f.q.toLowerCase();
+      var list = all.filter(function(p){ return (!f.st || p.stage === f.st) && (!q || (p.code + " " + p.location + " " + p.configs.join(" ")).toLowerCase().indexOf(q) > -1); });
+      list.sort(function(a, b){ return f.sort === "name" ? a.code.localeCompare(b.code) : f.sort === "visits" ? b.visits - a.visits : (b.units - a.units) || a.code.localeCompare(b.code); });
+      document.getElementById("invgrid").innerHTML = list.map(function(p){
+        var c = stg(p.stage);
+        var val = p.plain ? (p.value ? crText(p.value) : "—") : esc(p.valueText.join(" / "));
+        return '<article class="pcard" style="--c:' + c[1] + ";--bg:" + c[2] + '"><div class="top"><div><div class="code">' + esc(p.code) + '</div><div class="loc">' + esc(p.location || "") + '</div></div><span class="stp">' + esc(p.stageName || c[0]) + "</span></div>" +
+          '<div class="units">' + (p.units ? "<b>" + p.units + '</b><span class="meta">' + (p.units === 1 ? "unit" : "units") + " left to sell</span>" : '<b style="font-size:1.2rem">Sold out</b>') + "</div>" +
+          "<dl>" + (p.configs.length ? "<dt>Type</dt><dd>" + esc(p.configs.join(", ")) + "</dd>" : "") + (p.areas.length ? "<dt>Area</dt><dd>" + esc(p.areas.join(", ")) + "</dd>" : "") + "<dt>Value</dt><dd>" + val + "</dd>" + (p.rate ? "<dt>Rate</dt><dd>₹" + esc(p.rate.replace(/^₹/, "")) + " / sq ft</dd>" : "") + "</dl>" + vmBar(p) + "</article>";
+      }).join("") || '<p class="empty">No project matches.</p>';
+    };
+    var stChip = function(k, label, n){ return '<button class="chip" type="button" data-ist="' + k + '" aria-pressed="' + (f.st === k) + '">' + esc(label) + "<i>" + n + "</i></button>"; };
     box.innerHTML = head +
-      '<div class="invtiles"><div><b>' + t.projects + '</b><span>projects with stock</span></div><div><b>' + t.units + '</b><span>units left to sell</span></div><div><b>' + crText(t.value) + '</b><span>value left (as written)</span></div><div><b>' + t.visits + '</b><span>site visits done</span></div><div><b>' + t.meetings + '</b><span>meetings done · ' + conv(t.visits, t.meetings) + " of visits</span></div></div>" +
-      d.stages.map(function(s){
-        return '<section class="card" style="margin-bottom:1rem"><div class="sechead"><h2>' + esc(s.name) + ' <span class="meta">' + plural(s.projects.length, "project") + " · " + plural(s.units, "unit") + " left · " + crText(s.value) + '</span></h2></div><div class="tw"><table class="ptable"><thead><tr><th>Project</th><th>Location</th><th>Units left</th><th>Configuration</th><th>Area</th><th>Value</th><th>Rate / sq ft</th><th>Visits</th><th>Meetings</th></tr></thead><tbody>' +
-          s.projects.map(function(p){ return "<tr><td><b>" + esc(p.code) + "</b></td><td>" + esc(p.location) + "</td><td>" + (p.units ? "<b>" + p.units + "</b>" : '<span class="pill ok">sold out</span>') + "</td><td>" + esc(p.configs.join(", ")) + '</td><td class="meta">' + esc(p.areas.join(", ")) + "</td><td>" + val(p) + "</td><td>" + esc(p.rate) + "</td><td>" + p.visits + "</td><td>" + p.meetings + (p.visits ? ' <span class="meta">(' + conv(p.visits, p.meetings) + ")</span>" : "") + "</td></tr>"; }).join("") +
-          "</tbody></table></div></section>";
-      }).join("");
-    invWire(box, d, again);
+      '<div class="kpis"><div class="kpi"><b>' + t.units + '</b><span>units left to sell</span></div><div class="kpi"><b>' + t.projects + '</b><span>projects with stock</span></div><div class="kpi"><b>' + crText(t.value) + '</b><span>value left (as written)</span></div><div class="kpi"><b>' + t.visits + '</b><span>site visits</span></div><div class="kpi"><b>' + t.meetings + '</b><span>meetings · ' + pct(t.visits, t.meetings) + "% of visits</span></div></div>" +
+      '<div class="row" style="gap:.6rem;align-items:center;flex-wrap:wrap;margin:0 0 1rem"><div class="chips" style="flex:0 1 auto">' + stChip("", "All", all.length) + d.stages.map(function(s){ return stChip(s.key, s.name, s.projects.length); }).join("") + '</div><input id="iq" type="search" placeholder="Search a project, place or type" value="' + esc(f.q) + '" style="flex:1;min-width:180px"><select id="isort" style="width:auto;flex:0 0 auto">' + opt("units", "Most units left", f.sort) + opt("visits", "Most visits", f.sort) + opt("name", "Name", f.sort) + '</select></div><div class="pgrid" id="invgrid"></div>';
+    box.querySelectorAll("[data-ist]").forEach(function(b){ b.onclick = function(){ f.st = b.dataset.ist; box.querySelectorAll("[data-ist]").forEach(function(x){ x.setAttribute("aria-pressed", String(x === b)); }); draw(); }; });
+    document.getElementById("iq").oninput = function(e){ f.q = e.target.value; draw(); };
+    document.getElementById("isort").onchange = function(e){ f.sort = e.target.value; draw(); };
+    draw(); invWire(box, d, again);
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
 }
 function flowView(box){
   invCss(); box.innerHTML = '<p class="meta">Loading…</p>';
   Promise.all([api("/summary").catch(function(){ return {projects: []}; }), api("/inventory").catch(function(){ return {linked: false}; })]).then(function(x){
-    var sum = x[0], inv = x[1], by = {completed: 0, ongoing: 0, upcoming: 0, handover: 0, other: 0};
-    (sum.projects || []).forEach(function(p){ by[p.status in by ? p.status : "other"]++; });
-    var all = (sum.projects || []).length;
-    var stageNode = function(k, label, n, sub){ return '<div class="fl-node c-' + k + '"><b>' + n + "</b><span>" + esc(label) + (sub ? "<br>" + sub : "") + "</span></div>"; };
-    var h = '<p class="meta" style="text-align:center;margin:0 0 .4rem">How many projects we have, where each one stands, and what is left to sell. From the 999 sheet’s SUMMARY tab and the inventory sheet.</p>' +
-      '<div class="fl-sec">All projects (999 sheet)</div><div class="fl"><div class="fl-node"><b>' + all + '</b><span>projects in total</span></div><div class="fl-down"></div>' +
-      '<div class="fl-row">' + [["ongoing", "Ongoing"], ["upcoming", "Upcoming"], ["completed", "Completed"], ["handover", "Handover (govt works)"]].concat(by.other ? [["other", "Other"]] : []).map(function(s){
-        var names = (sum.projects || []).filter(function(p){ return (p.status in by ? p.status : "other") === s[0]; }).map(function(p){ return tidy(p.name); });
-        return '<div class="fl-col">' + stageNode(s[0], s[1], by[s[0]]) + (names.length ? '<div class="fl-proj">' + esc(names.slice(0, 12).join(" · ")) + (names.length > 12 ? " · +" + (names.length - 12) + " more" : "") + "</div>" : "") + "</div>";
-      }).join("") + "</div></div>";
+    var sum = x[0], inv = x[1], keys = ["ongoing", "upcoming", "completed", "handover", "other"], by = {};
+    keys.forEach(function(k){ by[k] = []; });
+    (sum.projects || []).forEach(function(p){ by[keys.indexOf(p.status) > -1 ? p.status : "other"].push(shortName(p.name)); });
+    var all = (sum.projects || []).length, open = S.flOpen || "";
+    var stages = keys.filter(function(k){ return by[k].length; });
+    var h = '<div class="fl-sec">Projects by stage · 999 sheet</div><div class="fl"><div class="fl-node"><b>' + all + '</b><span>projects in total</span></div><div class="fl-down"></div><div class="fl-row">' +
+      stages.map(function(k){ var c = stg(k); return '<button type="button" class="fl-node" data-flst="' + k + '" aria-expanded="' + (open === k) + '" style="--c:' + c[1] + ";--bg:" + c[2] + '"><b>' + by[k].length + "</b><span>" + esc(c[0]) + '</span><div class="share"><i style="width:' + pct(all, by[k].length) + '%"></i></div></button>'; }).join("") + "</div>" +
+      (open && by[open] ? '<div class="fl-open" style="--c:' + stg(open)[1] + ";--bg:" + stg(open)[2] + '"><h3>' + esc(stg(open)[0]) + " · " + by[open].length + ' projects</h3><div class="chips">' + by[open].slice().sort().map(function(n){ return "<span>" + esc(n) + "</span>"; }).join("") + "</div></div>" : '<p class="meta" style="margin:.7rem 0 0">Tap a stage to see its projects.</p>') + "</div>";
     if (!inv.linked || inv.error || !inv.totals) {
-      h += '<div class="fl-sec">Left to sell</div><p class="empty card">' + (inv.error ? esc(inv.error) : "Link the inventory sheet on the Inventory tab to see what is left to sell in each project.") + "</p>";
+      h += '<div class="fl-sec">Left to sell · inventory sheet</div><p class="empty card">' + (inv.error ? esc(inv.error) : "Link the inventory sheet on the Inventory tab to see what is left to sell in each project.") + "</p>";
     } else {
-      var t = inv.totals, maxU = Math.max.apply(null, [1].concat(inv.stages.map(function(s){ return Math.max.apply(null, [1].concat(s.projects.map(function(p){ return p.units; }))); })));
-      h += '<div class="fl-sec">Left to sell (inventory sheet)</div><div class="fl"><div class="fl-node"><b>' + t.units + ' units</b><span>left to sell in ' + plural(t.projects, "project") + " · " + crText(t.value) + "</span></div><div class=\"fl-down\"></div>" +
-        '<div class="fl-row">' + inv.stages.map(function(s){
-          return '<div class="fl-col">' + stageNode(s.key, s.name, s.units + " units", plural(s.projects.length, "project") + " · " + crText(s.value)) +
-            s.projects.map(function(p){ return '<div class="fl-proj"><b>' + esc(p.code) + "</b> · " + esc(p.location) + '<div style="display:flex;justify-content:space-between;gap:.5rem"><span>' + (p.units ? p.units + " left" : "sold out") + (p.configs.length ? " · " + esc(p.configs.join(", ")) : "") + '</span><span class="meta">' + p.visits + " visits → " + p.meetings + " meetings</span></div><div class=\"bar\"><i style=\"width:" + Math.round(p.units * 100 / maxU) + '%"></i></div></div>'; }).join("") + "</div>";
+      var t = inv.totals;
+      h += '<div class="fl-sec">Left to sell · inventory sheet</div><div class="fl"><div class="fl-node"><b>' + t.units + ' units</b><span>left in ' + plural(t.projects, "project") + " · " + crText(t.value) + '</span></div><div class="fl-down"></div><div class="fl-row">' +
+        inv.stages.map(function(s){
+          var c = stg(s.key), list = s.projects.slice().sort(function(a, b){ return b.units - a.units; }), more = S.flMore === s.key;
+          return '<div style="--c:' + c[1] + ";--bg:" + c[2] + '"><div class="fl-node" style="width:100%"><b>' + s.units + " units</b><span>" + esc(s.name) + " · " + plural(s.projects.length, "project") + "</span></div>" +
+            '<div class="fl-open" style="margin-top:.6rem;padding:.4rem .8rem">' + (more ? list : list.slice(0, 5)).map(function(p){ return '<div class="prow"><span><b>' + esc(p.code) + '</b> <span class="meta">' + esc(p.location || "") + '</span></span><span class="u">' + (p.units ? p.units + " left" : "sold out") + "</span>" + vmBar(p) + "</div>"; }).join("") +
+            (list.length > 5 ? '<button class="linkbtn" type="button" data-flmore="' + s.key + '" style="margin:.4rem 0">' + (more ? "Show fewer" : "Show all " + list.length) + "</button>" : "") + "</div></div>";
         }).join("") + "</div></div>" +
-        '<div class="fl-sec">Visits to meetings</div><div class="fl"><div class="fl-node"><b>' + t.visits + '</b><span>site visits done</span></div><div class="fl-down"></div><div class="fl-node"><b>' + t.meetings + "</b><span>meetings done · " + (t.visits ? Math.round(t.meetings * 100 / t.visits) + "% of visits" : "") + "</span></div></div>";
+        '<div class="fl-sec">Visits to meetings</div><div class="funnel"><div style="background:#0f6e64;width:100%"><span>Site visits</span><span>' + t.visits + '</span></div><div style="background:#3b8f84;width:' + Math.max(28, pct(t.visits, t.meetings)) + '%"><span>Meetings</span><span>' + t.meetings + " · " + pct(t.visits, t.meetings) + "%</span></div></div>";
     }
     box.innerHTML = h;
+    box.querySelectorAll("[data-flst]").forEach(function(b){ b.onclick = function(){ S.flOpen = S.flOpen === b.dataset.flst ? "" : b.dataset.flst; flowView(box); }; });
+    box.querySelectorAll("[data-flmore]").forEach(function(b){ b.onclick = function(){ S.flMore = S.flMore === b.dataset.flmore ? "" : b.dataset.flmore; flowView(box); }; });
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
 }
 function allProjects(){

@@ -2412,8 +2412,19 @@ async function inductionMaterial(key) {
 router.get('/api/induction/:key', h(async (req) => {
   const key = String(req.params.key), saved = db.settings.induction?.[key];
   if (!DEPT[key]) throw err(404, 'No such department');
-  if (saved?.text) return { key, name: DEPT[key].name, text: saved.text, at: saved.at, by: saved.by, ai: Boolean(saved.ai), canEdit: Boolean(req.mgr) };
-  return { key, name: DEPT[key].name, text: induction.plain(await inductionMaterial(key)), auto: true, canEdit: Boolean(req.mgr) };
+  const m = await inductionMaterial(key), video = db.settings.inductionVideo?.[key] || '';
+  const base = { key, name: DEPT[key].name, parts: induction.parts(m), video, canEdit: Boolean(req.mgr) };
+  if (saved?.text) return { ...base, text: saved.text, at: saved.at, by: saved.by, ai: Boolean(saved.ai) };
+  return { ...base, text: induction.plain(m), auto: true };
+}));
+// a video for the department's induction (YouTube, Google Drive or a direct .mp4 link); empty = the built-in narrated tour
+router.post('/api/induction/:key/video', mgr, h((req) => {
+  const key = String(req.params.key); if (!DEPT[key]) throw err(404, 'No such department');
+  const url = String(req.body.url || '').trim();
+  if (url && !/^https:\/\/(www\.)?(youtube\.com|youtu\.be|drive\.google\.com|vimeo\.com|[^\s/]+\/[^\s]+\.mp4(\?|$))/i.test(url)) throw err(400, 'Paste a YouTube, Google Drive or Vimeo link, or a link ending in .mp4');
+  db.settings.inductionVideo ||= {};
+  if (url) db.settings.inductionVideo[key] = url.slice(0, 500); else delete db.settings.inductionVideo[key];
+  save(); return { video: url };
 }));
 router.post('/api/induction/:key/ai', mgr, h(async (req) => {
   const key = String(req.params.key); if (!DEPT[key]) throw err(404, 'No such department');

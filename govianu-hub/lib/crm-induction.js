@@ -30,32 +30,38 @@ const PII = /@|\+?\d[\d\s-]{8,}\d/; // emails and phone numbers are never shown
 
 // material: { key, name, tasks: [..], trackers: [{ tab, label, head, total }], sheets: [{ person, title, tabs: [{ title, head, total, last }] }],
 //             projects: [{ name, status }], people: [names] }
+// parts: the induction summarised – every kind of sheet once (not once per person), tasks without the routine repeated
+const letters = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+const ROUTINE = /\bpoa\b|\bdpr\b/i;
+function parts(m) {
+  const cols = (head) => head.filter((h) => h && !PII.test(h) && !/^(sl\.?\s*no|s\.?\s*no|sr\.?\s*no|column \d+)$/i.test(h.trim())).slice(0, 8);
+  const where = new Map();
+  for (const t of m.trackers) where.set('d:' + letters(t.label || t.tab), { name: t.label || t.tab, kind: 'Department sheet', columns: cols(t.head), rows: t.total, people: 0 });
+  for (const s of m.sheets) for (const t of s.tabs) {
+    if (!t.total) continue;
+    const k = 't:' + letters(t.title); if (!k.slice(2)) continue;
+    const w = where.get(k) || { name: t.title, kind: 'Own sheet', columns: cols(t.head), rows: 0, people: 0, who: new Set() };
+    w.rows += t.total; if (!w.who.has(s.person)) { w.who.add(s.person); w.people++; }
+    where.set(k, w);
+  }
+  const byStatus = {};
+  for (const p of m.projects) (byStatus[p.status || 'other'] ||= []).push(p.name);
+  return {
+    purpose: PURPOSE[m.key] || `How the ${m.name} team works and what you will do each day.`,
+    day: DAY,
+    tasks: m.tasks.filter((t) => !ROUTINE.test(t)),
+    where: [...where.values()].map(({ who, ...w }) => w).sort((a, b) => (a.kind === b.kind ? b.rows - a.rows : a.kind === 'Department sheet' ? -1 : 1)).slice(0, 12),
+    projects: Object.fromEntries(Object.entries(byStatus).map(([k, v]) => [k, { n: v.length, names: v.slice(0, 8) }])),
+    team: m.people,
+  };
+}
 function plain(m) {
-  const L = [];
-  L.push(`# Welcome to ${m.name}`, '', PURPOSE[m.key] || `This guide explains how the ${m.name} team works and what you will do each day.`, '');
-  L.push('## Your day on the dashboard', ...DAY.map((x, i) => `${i + 1}. ${x}`), '');
-  if (m.tasks.length) L.push(`## The ${m.name} team’s daily tasks`, ...m.tasks.map((t) => `- ${t}`), '');
-  if (m.trackers.length) {
-    L.push(`## The department sheet (999.2027 ALL DEPT TASKS)`, 'These tabs are the team’s shared trackers. Open them under Department → the tab name.', '');
-    for (const t of m.trackers) L.push(`- **${t.label || t.tab}** (${t.total} rows) – columns: ${t.head.filter((h) => h && !PII.test(h)).slice(0, 14).join(', ')}`);
-    L.push('');
-  }
-  if (m.sheets.length) {
-    L.push('## How the team keeps its own sheets', 'Each person keeps a work sheet and adds it under My sheets. Set yours up the same way – one tab for each kind of work, one row per entry, with the date in the first columns.', '');
-    for (const s of m.sheets) {
-      L.push(`**${s.person} – ${s.title}**`);
-      for (const t of s.tabs.slice(0, 10)) L.push(`- ${t.title}: ${t.head.filter((h) => h && !PII.test(h)).slice(0, 10).join(', ')}${t.total ? ` (${t.total} rows${t.last ? ', last entry ' + t.last : ''})` : ''}`);
-      L.push('');
-    }
-  }
-  if (m.projects.length) {
-    const by = {};
-    for (const p of m.projects) (by[p.status || 'other'] ||= []).push(p.name);
-    L.push(`## Projects the ${m.name} team works on`);
-    for (const [k, list] of Object.entries(by)) L.push(`- ${k[0].toUpperCase() + k.slice(1)}: ${list.slice(0, 25).join(', ')}${list.length > 25 ? ` and ${list.length - 25} more` : ''}`);
-    L.push('');
-  }
-  if (m.people.length) L.push('## Who to ask', `Your team: ${m.people.join(', ')}. HR can help with anything about the dashboard, attendance or leave.`, '');
+  const P = parts(m), L = [`# Welcome to ${m.name}`, '', P.purpose, '', '## Your day', ...P.day.map((x, i) => `${i + 1}. ${x}`), ''];
+  if (P.tasks.length) L.push('## Your daily tasks', ...P.tasks.map((t) => `- ${t}`), '');
+  if (P.where.length) L.push('## Where the work is kept', ...P.where.map((w) => `- **${w.name}** (${w.kind.toLowerCase()}${w.people > 1 ? `, used by ${w.people} people` : ''}) – ${w.columns.join(', ')}`), '');
+  const pr = Object.entries(P.projects);
+  if (pr.length) L.push('## Projects', ...pr.map(([k, v]) => `- ${k[0].toUpperCase() + k.slice(1)} (${v.n}): ${v.names.join(', ')}${v.n > v.names.length ? '…' : ''}`), '');
+  if (P.team.length) L.push('## Who to ask', `${P.team.length} people in the team, and HR for anything about the dashboard, attendance or leave.`, '');
   return L.join('\n');
 }
 
@@ -69,9 +75,10 @@ function facts(m) {
   });
 }
 
-const SYSTEM = `You write the induction guide for a new employee joining one department of Govianu, a Bengaluru real-estate company (homes, plots, joint ventures). The reader is new: explain how this department works and exactly what they will do, step by step, in plain short English.
+const SYSTEM = `You write a SHORT, well organised induction guide for a new employee joining one department of Govianu, a Bengaluru real-estate company (homes, plots, joint ventures). The reader is new: explain how this department works and exactly what they will do, step by step, in plain short English.
 Use only the facts given (the department's purpose, the daily routine on the employee dashboard, the daily tasks, the department sheet's tabs and columns, the sheets the team keeps, the projects and the team). Explain what each tab is for from its name and columns, how to fill a row in it, and when. Do not invent rules, numbers, people, salaries or policies that are not in the facts.
-Format: Markdown with these sections – "Welcome to <department>", "What the department does", "Your first week", "Your day, step by step", "Your daily tasks explained", "The sheets you will use" (one short paragraph per tab: what it is for, what to write in each column, how often), "Projects you will hear about", "Who to ask". Use short paragraphs and numbered steps. No emojis. Never include phone numbers, emails or customer names.`;
+Summarise – never repeat a point, never list individual people's sheets one by one: describe each kind of sheet once (teamSheets with the same tab name are the same kind). Keep it to about 400-600 words.
+Format: Markdown with these sections – "What the department does" (2-3 sentences), "Your first week" (4-6 numbered steps), "Your day" (numbered steps), "Your daily tasks" (one line each, what it means in practice), "Where the work is kept" (one line per kind of sheet: what it is for and what goes in it), "Projects you will hear about" (counts by stage and a few names), "Who to ask". Short lines, numbered steps. No emojis. Never include phone numbers, emails or customer names.`;
 
 async function writeWithAi(m) {
   if (!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)) throw Object.assign(new Error('The AI assistant is not set up on the server – the plain guide is shown instead.'), { status: 400 });
@@ -83,4 +90,4 @@ async function writeWithAi(m) {
   return text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
 }
 
-module.exports = { plain, facts, writeWithAi, PURPOSE, DAY, cut };
+module.exports = { parts, plain, facts, writeWithAi, PURPOSE, DAY, cut };
