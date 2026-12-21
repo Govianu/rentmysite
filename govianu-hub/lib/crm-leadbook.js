@@ -15,7 +15,9 @@ const NOT = /not\s*-?\s*interest|no\s*interest|uninterest|dis\s*interest|not\s*p
 const isPotential = (status) => Boolean(status && POTENTIAL.test(status) && !NOT.test(status));
 
 const SENSITIVE = /credential|password|passwd|secret|login|otp|\bbank|social\s*media|\bpin\b/i;
-const POT_TAB = /potential/i;
+const POT_TAB = /potential|^\s*sales\s*p\.?\s*$/i; // "Sales P" = sales potentials
+// a tab with nothing under its heading row is skipped (an empty "JV Potential listing" must not hide the real one)
+const hasData = (rows) => (rows || []).filter((r) => (r || []).some((c) => String(c == null ? '' : c).trim())).length >= 2;
 // which tabs to read: the potential-leads tab(s) if there are any, else every other tab (never sensitive ones)
 function pickTabs(names) {
   const ok = names.filter((n) => !SENSITIVE.test(n));
@@ -106,6 +108,7 @@ function fixYears(leads, today = new Date().toLocaleDateString('en-CA', { timeZo
 
 // the chosen tabs of a file → this person's lead book
 function save(uid, tabs, from) {
+  tabs = tabs.filter((t) => hasData(t.rows));
   const pick = pickTabs(tabs.map((t) => t.name || ''));
   const use = tabs.filter((t) => pick.tabs.includes(t.name || ''));
   const map = {}, statuses = {}, cols = [], byDate = {};
@@ -167,10 +170,18 @@ async function readGoogle(sheetId) {
     // an Excel file kept in Drive (the link ends in rtpof=true): the Sheets API cannot open it, so download it from Drive
     if (/not supported for this document|must not be an Office file|FAILED_PRECONDITION/i.test(e.message + ' ' + JSON.stringify(e.response?.data || ''))) return fromDrive(c, sheetId);
     throw Object.assign(new Error(/403|permission/i.test(e.message) ? `Share the sheet with ${serviceEmail() || 'the hub'} (as a Viewer), then press Sync` : /404/.test(e.message) ? 'That sheet was not found – check the link' : 'Could not read the sheet: ' + e.message), { status: 400 }); }
-  const out = [];
-  for (const t of pickTabs(titles).tabs) {
-    const r = await c.request({ url: `${base}/values/${encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:Z6000`)}` });
-    out.push({ name: t, rows: r.data.values || [] });
+  // the chosen tabs; when they are all empty, choose again without them (a few rounds at most)
+  const out = [], empty = new Set();
+  for (let round = 0; round < 3; round++) {
+    const left = titles.filter((t) => !empty.has(t));
+    if (!left.length) break;
+    let got = false;
+    for (const t of pickTabs(left).tabs) {
+      const r = await c.request({ url: `${base}/values/${encodeURIComponent(`'${t.replace(/'/g, "''")}'!A1:Z6000`)}` });
+      const rows = r.data.values || [];
+      if (hasData(rows)) { out.push({ name: t, rows }); got = true; } else empty.add(t);
+    }
+    if (got) break;
   }
   return out;
 }
