@@ -276,7 +276,8 @@ async function opener(key = 'govianu') {
 }
 // site visits first, then enquiries; newest first
 const RETRY_WAIT = 3 * 24 * 3600_000; // Meta: a person held back for too many marketing messages can be tried again after a few days
-const RETRY_OK = /held it back|had a problem|was busy/i; // temporary refusals worth one more try
+const RETRY_OK = /held it back|had a problem|was busy/i;
+const NO_BALANCE = /insufficient\s*balance|low\s*balance|no\s*balance|recharge/i; // the account's wallet, not the person // temporary refusals worth one more try
 const ready = (x) => x.status === 'queued' && !(x.notBefore > now());
 const nextQueued = () => Object.values(st().rows).filter(ready).sort((a, b) => (/Visit/.test(b.kind || '') - /Visit/.test(a.kind || '')) || b.enquiryAt - a.enquiryAt)[0];
 function queueRetries() {
@@ -342,6 +343,18 @@ async function sendOne(r, snd = { key: 'govianu', number: MAIN_NUMBER() }, tpl =
     if (s.whyBy) delete s.whyBy[snd.key];
     logActivity(null, 'campaign', lead, `Re-approach WhatsApp sent from ${snd.number} (${r.kind === 'Visit' ? 'visited' : 'enquired'} ${new Date(r.enquiryAt).toLocaleDateString('en-IN')} – ${r.interest})`);
   } catch (e) {
+    // no money left on that number's WhatsApp account: the person was not messaged – they stay in the queue, and the
+    // number stops until it is recharged and ticked again
+    if (NO_BALANCE.test(e.message)) {
+      const set = settings(), why = 'MyOperator WhatsApp balance is empty for ' + snd.number + ' – recharge it, then tick the number again and press Save';
+      s.lastBy[snd.key] = now();
+      set.off = { ...(set.off || {}), [snd.key]: true }; set.pausedNumbers = { ...(set.pausedNumbers || {}), [snd.key]: why };
+      (s.whyBy ||= {})[snd.key] = { at: now(), text: why };
+      if (!senders().some((x) => x.on)) Object.assign(set, { on: false, pausedReason: 'No WhatsApp balance on any number' });
+      logActivity(null, 'campaign', null, 'Re-approach: ' + why);
+      save();
+      return r;
+    }
     Object.assign(r, { status: 'failed', error: String(e.message).slice(0, 120), from: snd.number, via: snd.key });
     s.lastSentAt = now(); s.lastBy[snd.key] = now();
     s.day.fail ||= {}; s.day.fail[snd.key] = (s.day.fail[snd.key] || 0) + 1; // shown next to the number
@@ -627,6 +640,13 @@ function start() {
   if (!st().widened12) {
     settings().months = Math.max(12, settings().months || 6); st().widened12 = now(); save();
     setTimeout(() => importLeads().then((r) => { console.log('[re-approach] now 12 months: ' + r.added + ' more people added'); return syncSheet(); }).catch((e) => console.error('[re-approach import]', e.message)), 30_000).unref();
+  }
+  // 21.12.2026: people who "failed" only because the number had no WhatsApp balance were never messaged – back in the queue
+  if (!st().balanceFix) {
+    let n = 0;
+    for (const r of Object.values(st().rows)) if (r.status === 'failed' && NO_BALANCE.test(r.error || '')) { r.status = 'queued'; delete r.error; delete r.from; delete r.via; n++; }
+    st().balanceFix = now(); save();
+    if (n) console.log('[re-approach] ' + n + ' people back in the queue (no balance on the number when they were tried)');
   }
   if (!st().retry1Done) { const n = queueRetries(); st().retry1Done = now(); save(); console.log('[re-approach] second try queued for ' + n + ' people'); }
   setInterval(() => sendTick().catch((e) => console.error('[re-approach]', e.message)), 60_000).unref();
