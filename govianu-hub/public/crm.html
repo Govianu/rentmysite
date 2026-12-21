@@ -649,6 +649,12 @@ label{color:#344054}
 .sheetchip .pill{font-size:.76rem}.sheetchip a,.sheetchip .linkbtn{font-size:.8rem;color:#0f766e;font-weight:600;text-decoration:none}
 .sheetchip a:hover,.sheetchip .linkbtn:hover{text-decoration:underline}
 @media (max-width:700px){.hrsep{display:none}.hrinfo{padding:.55rem}.hrchip{white-space:normal}}
+.ogsum>div[data-ogf]{cursor:pointer;transition:transform .12s,box-shadow .12s}
+.ogsum>div[data-ogf]:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(16,24,40,.08)}
+.ogsum>div[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:-2px}
+.ogsum>div[data-ogf]:focus-visible{outline:2px solid #0f766e;outline-offset:2px}
+.ogtap{display:block;font-size:.72rem;opacity:.7;margin-top:.1rem}
+.ogfbar{display:flex;align-items:center;gap:.6rem;margin:0 0 .7rem;font-size:.92rem}.ogfbar .linkbtn{color:#0f766e;font-weight:600}
 </style>
 </head>
 <body>
@@ -1955,14 +1961,23 @@ function ongoingTab(){
       var rows = d.rows, n = function(f){ return rows.filter(f).length; };
       var who = function(l){ return l.map(function(r){ return "<b>" + esc(r.name) + "</b>" + (r.phone ? ' <a href="tel:' + esc(r.phone) + '">call</a>' : ""); }).join(", "); };
       var alerts = (d.notIn.length ? '<div class="ogalert"><b>Not logged in (' + d.notIn.length + "):</b> " + who(d.notIn) + " – please check on them.</div>" : "") + (d.notAnswering.length ? '<div class="ogalert"><b>Not answering their 2-hour check (' + d.notAnswering.length + "):</b> " + who(d.notAnswering) + " – please check on them.</div>" : "");
-      var sum = '<div class="ogsum"><div><span class="meta">Working</span><b>' + n(function(r){ return r.flag === "ok"; }) + '</b></div><div><span class="meta">Not answering</span><b>' + d.notAnswering.length + '</b></div><div><span class="meta">Not logged in</span><b>' + d.notIn.length + '</b></div><div><span class="meta">Out of office</span><b>' + n(function(r){ return /^Out/.test(r.status); }) + '</b></div><div><span class="meta">On leave</span><b>' + n(function(r){ return r.status === "On leave"; }) + "</b></div></div>";
+      // the five boxes: tap one to list only those people (tap again for everyone)
+      var OGF = {ok: ["Working", function(r){ return r.flag === "ok"; }], noans: ["Not answering", function(r){ return r.noAnswer; }], notin: ["Not logged in", function(r){ return r.status === "Not logged in"; }], out: ["Out of office", function(r){ return /^Out/.test(r.status); }], leave: ["On leave", function(r){ return r.status === "On leave"; }]};
+      var fk = OGF[S.ogF] ? S.ogF : null;
+      var sum = '<div class="ogsum">' + Object.keys(OGF).map(function(k){ return '<div role="button" tabindex="0" data-ogf="' + k + '" aria-pressed="' + (fk === k) + '" title="' + (fk === k ? "Show everyone" : "Show who") + '"><span class="meta">' + OGF[k][0] + "</span><b>" + n(OGF[k][1]) + '</b><span class="ogtap">' + (fk === k ? "Showing ✓" : "Tap to see who") + "</span></div>"; }).join("") + "</div>";
+      if (fk) rows = rows.filter(OGF[fk][1]);
       var cur = null, body = rows.map(function(r){
         var h = "";
         if (r.deptName !== cur) { cur = r.deptName; h = '<tr class="dh"><td colspan="5">' + esc(cur) + "</td></tr>"; }
         return h + "<tr><td><b>" + esc(r.name) + "</b>" + (r.inAt ? '<div class="meta">in ' + time(r.inAt) + "</div>" : "") + '</td><td class="st ' + r.flag + '">' + esc(r.status) + "</td><td>" + (r.lastNow ? esc(r.lastNow.text) + '<div class="meta">' + time(r.lastNow.at) + "</div>" : '<span class="meta">—</span>') + "</td><td><b>" + r.done + "</b>/" + r.total + (r.doneList.length ? '<div class="meta">' + esc(r.doneList.slice(-2).join("; ")) + "</div>" : "") + "</td><td>" + (r.dueAt ? time(r.dueAt) : '<span class="meta">—</span>') + "</td></tr>";
       }).join("");
       var feed = d.feed.length ? d.feed.map(function(f){ return "<div><span class=\"meta\">" + time(f.at) + "</span> <b>" + esc(f.name) + "</b> " + (f.kind === "tick" ? "ticked <b>" + esc(f.title) + "</b>" : "is doing: " + esc(f.text)) + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
-      live.innerHTML = alerts + sum + '<section class="card ogfeed" style="margin-bottom:1rem"><h2>Today’s updates <span class="meta">' + d.feed.length + "</span></h2>" + '<div style="max-height:320px;overflow:auto">' + feed + "</div></section>" + '<section class="card"><div class="tw"><table class="ptable ogt"><thead><tr><th style="width:20%">Person</th><th style="width:18%">Status</th><th style="width:32%">Doing now (latest update)</th><th style="width:18%">Tasks done</th><th style="width:12%">Next check</th></tr></thead><tbody>' + (body || '<tr><td colspan="5" class="empty">No employees yet</td></tr>') + '</tbody></table></div></section>';
+      var fbar = fk ? '<div class="ogfbar"><b>' + OGF[fk][0] + " (" + rows.length + ")</b>" + (rows.length ? "" : " – nobody right now") + ' <button class="linkbtn" data-ogf="' + fk + '">Show everyone</button></div>' : "";
+      live.innerHTML = alerts + sum + '<section class="card ogfeed" style="margin-bottom:1rem"><h2>Today’s updates <span class="meta">' + d.feed.length + "</span></h2>" + '<div style="max-height:320px;overflow:auto">' + feed + "</div></section>" + '<section class="card" id="ogtable">' + fbar + '<div class="tw"><table class="ptable ogt"><thead><tr><th style="width:20%">Person</th><th style="width:18%">Status</th><th style="width:32%">Doing now (latest update)</th><th style="width:18%">Tasks done</th><th style="width:12%">Next check</th></tr></thead><tbody>' + (body || '<tr><td colspan="5" class="empty">' + (fk ? "Nobody in this list right now" : "No employees yet") + "</td></tr>") + '</tbody></table></div></section>';
+      live.querySelectorAll("[data-ogf]").forEach(function(b){
+        var go = function(){ S.ogF = S.ogF === b.dataset.ogf ? null : b.dataset.ogf; draw(); setTimeout(function(){ var t = document.getElementById("ogtable"); if (t && S.ogF) t.scrollIntoView({behavior: "smooth", block: "start"}); }, 250); };
+        b.onclick = go; b.onkeydown = function(e){ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+      });
       if (first) { first = false; ogSettings(d.settings); }
     }).catch(fail);
   };
