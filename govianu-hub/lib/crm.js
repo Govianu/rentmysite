@@ -1937,6 +1937,32 @@ async function eodReport(date = today()) {
     return found ? n : 0;
   };
   for (const p of sales) p.msgs = msgsOf(p);
+  // the other two sources: the boxes each person ticked today and their 2-hourly "what are you doing" updates
+  const wl = (db.worklog || []).filter((x) => x.date === date);
+  const ist = (ms) => new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+  const cut = (x, n) => { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : x; };
+  for (const p of everyone) {
+    let list = []; try { list = worktime.tasksFor(p.u); } catch { /* no list */ }
+    p.total = list.length;
+    p.ticks = wl.filter((x) => x.uid === p.u.id && x.kind === 'tick').sort((a, b) => a.task - b.task).map((x) => x.title || list[x.task]).filter(Boolean);
+    p.ups = wl.filter((x) => x.uid === p.u.id && x.kind === 'now').sort((a, b) => a.at - b.at);
+  }
+  // Sales: which projects each person worked on – the project picked on a DPR line, and any project code / name written in the DPR or the updates
+  const salesProj = db.depts.sales?.projects || [];
+  const projectsOf = (p) => {
+    const out = new Set();
+    for (const d of p.dprs) for (const i of d.items || []) { const n = projName(d, i); if (n) out.add(n); }
+    const text = [...p.dprs.map(dprText), ...p.ups.map((x) => x.text)].join(' \n ');
+    if (text.trim()) {
+      const low = text.toLowerCase();
+      for (const x of salesProj) if (x.name && x.name.length >= 4 && low.includes(x.name.toLowerCase())) out.add(x.name);
+      try { for (const c of teamLeads.projectsIn(text)) if (![...out].some((n) => n.toUpperCase().includes(c))) out.add(c); } catch { /* no project list */ }
+    }
+    return [...out];
+  };
+  for (const p of everyone) if (p.c || teamKey(p.u) === 'sales') p.projects = projectsOf(p);
+  const nTicks = everyone.reduce((n, p) => n + p.ticks.length, 0), nUps = everyone.reduce((n, p) => n + p.ups.length, 0), nDpr = cnt((p) => p.dprs.length);
+  L.push(`Today in numbers: ${cnt((p) => p.present)} logged in · ${nTicks} task${nTicks === 1 ? '' : 's'} ticked · ${nUps} 2-hourly update${nUps === 1 ? '' : 's'} · ${nDpr} DPR${nDpr === 1 ? '' : 's'}`);
   if (sales.length) L.push(`Sales today: ${st("calls")} call${st("calls") === 1 ? "" : "s"} (${st('connected')} connected, talk time ${mins(st('talkSec'))}) · ${sales.reduce((n, p) => n + (p.msgs || 0), 0)} messages sent · missed ${missedIds.size}, ${openIds.size} not called back · potential leads ${st('potential')}`);
   // every other team: one line for each person, from their own DPR
   const workOf = (t, p) => {
@@ -1953,13 +1979,36 @@ async function eodReport(date = today()) {
     const sum = others.length && !t.people.some((p) => p.c) && others.filter((p) => p.dprs.length).length < 2 ? null : summaryOf(t.name);
     if (sum) for (const x of sum.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 3)) L.push('  ' + x.replace(/^[-•*]\s*/, ''));
     else if (sum !== null) L.push('  No DPRs today.');
+    // how many people did each of the team's tasks today ("Professional network – 3 of 4")
+    const tally = new Map();
+    for (const p of t.people) for (const x of p.ticks) tally.set(x, (tally.get(x) || 0) + 1);
+    if (tally.size) {
+      L.push('', '  Tasks done today:');
+      for (const [x, n] of [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) L.push(`  • ${x} – ${n} of ${t.people.length}`);
+    }
     if (others.length) L.push(...(sum === null ? [] : ['', '  Work by person:']), ...others.map((p) => `  • ${p.u.name}: ${workOf(t, p)}`));
+    // each person: tasks ticked and what they said every 2 hours
+    const active = t.people.filter((p) => p.ticks.length || p.ups.length);
+    if (active.length) {
+      L.push('', '  Tasks and 2-hourly updates by person:');
+      for (const p of active) {
+        L.push(`  • ${p.u.name}: ${p.ticks.length}/${p.total || 10} tasks${p.ticks.length ? ' – ' + p.ticks.join(', ') : ''}`);
+        for (const x of p.ups.slice(-6)) L.push(`      ${ist(x.at)}  ${cut(x.text, 110)}`);
+      }
+    }
+    const wp = t.people.filter((p) => p.projects?.length);
+    if (wp.length) {
+      const by = new Map();
+      for (const p of wp) for (const x of p.projects) { if (!by.has(x)) by.set(x, []); by.get(x).push(p.u.name); }
+      L.push('', '  Projects worked on:');
+      for (const [x, names] of [...by].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) L.push(`  • ${x} – ${names.join(', ')}`);
+    }
     const sp = t.people.filter((p) => p.c);
     if (sp.length) {
       L.push('', '  Calls and messages by person:');
       for (const p of sp) {
         const x = p.c.totals, pots = p.c.potential.map((q) => q.name || q.phone);
-        L.push(`  • ${p.u.name}: ${x.calls} call${x.calls === 1 ? "" : "s"}, ${x.connected} connected, talk ${mins(x.talkSec)}, ${p.msgs == null ? 'no DPR' : p.msgs + ' messages'}${x.missedNotCalledBack ? `, ${x.missedNotCalledBack} missed not called back` : ''} · ${x.potential} potential lead${x.potential === 1 ? '' : 's'}${pots.length ? ' (' + pots.slice(0, 5).join(', ') + (pots.length > 5 ? ' …' : '') + ')' : ''}`);
+        L.push(`  • ${p.u.name}: ${x.calls} call${x.calls === 1 ? "" : "s"}, ${x.connected} connected, talk ${mins(x.talkSec)}, ${p.msgs == null ? 'no DPR' : p.msgs + ' messages'}${x.missedNotCalledBack ? `, ${x.missedNotCalledBack} missed not called back` : ''} · ${x.potential} potential lead${x.potential === 1 ? '' : 's'}${pots.length ? ' (' + pots.slice(0, 5).join(', ') + (pots.length > 5 ? ' …' : '') + ')' : ''}${p.projects?.length ? ' · projects: ' + p.projects.join(', ') : ''}`);
       }
     }
   }

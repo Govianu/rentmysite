@@ -630,6 +630,25 @@ label{color:#344054}
 .subtabs button[aria-selected=true]{background:#0f766e;color:#fff}
 .banner{border-radius:12px}
 @media(max-width:860px){aside.side{box-shadow:none}aside.side .navlbl{display:none}aside.side nav.tabs button{gap:.45rem}}
+
+/* overview header: date line + office info as tidy chips */
+.hrsub{margin:.3rem 0 0;color:#667085;font-size:.92rem}.hrsub span{color:#c0c5cf;margin:0 .2rem}
+.hrinfo{display:flex;align-items:center;justify-content:space-between;gap:.75rem 1rem;flex-wrap:wrap;background:#fff;border:1px solid #e4e7ec;border-radius:14px;padding:.6rem .7rem;margin:-.2rem 0 1.1rem;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.hrchips{display:flex;flex-wrap:wrap;gap:.45rem}
+.hrchip{display:inline-flex;align-items:center;gap:.4rem;background:#f6f8fa;border:1px solid #eaecf0;border-radius:999px;padding:.3rem .7rem .3rem .55rem;font-size:.8rem;line-height:1.2;color:#475467;white-space:nowrap;max-width:100%}
+.hrchip svg{width:15px;height:15px;flex:none;fill:none;stroke:#0f766e;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hrchip .l{color:#667085}.hrchip b{color:#101828;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.hrinfo-r{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;font-size:.82rem}
+.hrsep{width:1px;height:20px;background:#e4e7ec}
+.holsw{display:inline-flex;align-items:center;gap:.45rem;cursor:pointer;color:#344054;font-weight:500;margin:0}
+.holsw input{appearance:none;-webkit-appearance:none;width:32px;height:18px;border-radius:99px;background:#d0d5dd;position:relative;margin:0;cursor:pointer;transition:background .15s;flex:none}
+.holsw input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .15s}
+.holsw input:checked{background:#0f766e}.holsw input:checked::after{left:16px}
+.holsw input:focus-visible{outline:2px solid #5eead4;outline-offset:2px}
+.sheetchip{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;color:#667085}
+.sheetchip .pill{font-size:.76rem}.sheetchip a,.sheetchip .linkbtn{font-size:.8rem;color:#0f766e;font-weight:600;text-decoration:none}
+.sheetchip a:hover,.sheetchip .linkbtn:hover{text-decoration:underline}
+@media (max-width:700px){.hrsep{display:none}.hrinfo{padding:.55rem}.hrchip{white-space:normal}}
 </style>
 </head>
 <body>
@@ -2761,6 +2780,8 @@ function todayPill(p){
   return '<span class="pill ' + (late || early ? "bad" : "ok") + '">' + txt + "</span>" + (f.late ? '<div class="meta" style="color:' + (late ? "var(--bad)" : "inherit") + '">' + f.late + " min late" + (f.lateOk ? " · allowed" : f.latePending ? " · asked" : "") + "</div>" : "") + (f.early ? '<div class="meta" style="color:' + (early ? "var(--bad)" : "inherit") + '">' + f.early + " min early" + (f.earlyOk ? " · allowed" : f.earlyPending ? " · asked" : "") + "</div>" : "");
 }
 
+var HR_IC = {clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', login: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5M15 12H3"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6 6 0 0 0-4-5.6"/>', doc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>'};
+function hrChip(ic, label, val, title){ return '<span class="hrchip"' + (title ? ' title="' + esc(title) + '"' : "") + '><svg viewBox="0 0 24 24" aria-hidden="true">' + HR_IC[ic] + '</svg><span class="l">' + label + '</span><b>' + val + "</b></span>"; }
 function hrHome(){
   var days = S.hrDays || 7;
   api("/hr?days=" + days).then(function(d){
@@ -2768,8 +2789,15 @@ function hrHome(){
     var k = d.kpi, hour = new Date().getHours(), hi = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
     var tile = function(label, val, sub, cls, go){ return '<button class="kpi' + (cls ? " " + cls : "") + '"' + (go ? ' data-go="' + go + '"' : "") + '><span class="meta">' + label + "</span><b>" + val + "</b>" + (sub ? '<span class="meta">' + sub + "</span>" : "") + "</button>"; };
     V().innerHTML =
-      '<div class="hrtop"><div><h1 class="hrh">' + hi + ", " + esc(S.me.me.name.replace(/\s*\(.*\)$/, "").split(" ")[0]) + '</h1><p class="meta">' + new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + " · what is happening across Govianu</p><p class=\"meta\" style=\"margin:.2rem 0 0\">Office " + esc(d.office.startTime || "9:00 AM") + " – " + esc(d.office.outTime) + " · log in by " + esc(d.office.inTime) + " (later is late) · not-logged-in emails at " + esc(d.office.noLoginAt) + (d.office.teams ? " · " + esc(d.office.teams) : "") + " · DPRs open until midnight" + ' · <label style="display:inline;font-weight:500"><input type="checkbox" class="lv" id="hol"' + (d.holiday ? " checked" : "") + '> Today is a holiday (no reminders)</label></p><p class="meta" id="sheetline" style="margin:.3rem 0 0"></p></div>' +
+      '<div class="hrtop"><div><h1 class="hrh">' + hi + ", " + esc(S.me.me.name.replace(/\s*\(.*\)$/, "").split(" ")[0]) + '</h1><p class="hrsub">' + new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + ' <span>·</span> what is happening across Govianu</p></div>' +
         '<div class="chips" role="tablist" aria-label="Period">' + [[1, "Today"], [7, "7 days"], [30, "30 days"]].map(function(x){ return '<button data-days="' + x[0] + '" aria-selected="' + (days === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div></div>" +
+      '<div class="hrinfo"><div class="hrchips">' +
+        hrChip("clock", "Office", esc(d.office.startTime || "9:00 AM") + " – " + esc(d.office.outTime)) +
+        hrChip("login", "Log in by", esc(d.office.inTime), "Later than this is marked late") +
+        hrChip("mail", "Not-logged-in email", esc(d.office.noLoginAt)) +
+        (d.office.teams ? hrChip("team", "Team timings", esc(d.office.teams)) : "") +
+        hrChip("doc", "DPRs", "open till midnight") +
+      '</div><div class="hrinfo-r"><label class="holsw" title="No reminders or late marks today"><input type="checkbox" id="hol"' + (d.holiday ? " checked" : "") + '><span>Holiday today</span></label><span class="hrsep"></span><div id="sheetline" class="sheetchip"></div></div></div>' +
       '<div class="kpis">' +
         tile("Present today", k.present + '<small> / ' + k.staff + "</small>", k.onLeave ? k.onLeave + " on leave" : "", "", "people") +
         tile("DPRs today", k.dprToday + '<small> / ' + k.staff + "</small>", k.staff - k.dprToday ? (k.staff - k.dprToday) + " not sent yet" : "all sent", "", "people") +
@@ -2784,7 +2812,7 @@ function hrHome(){
       '<dialog id="hd" class="pd" aria-label="Person"></dialog>';
     feedRender();
     sheetLine(document.getElementById("sheetline"), true);
-    var at = document.querySelector('[data-tab="approvals"]'); if (at) at.innerHTML = "Approvals" + (k.waiting ? ' <span class="badge">' + k.waiting + "</span>" : "");
+    var at = document.querySelector('[data-tab="approvals"]'); if (at) at.innerHTML = navIcon("approvals") + "<span>Approvals</span>" + (k.waiting ? ' <span class="badge">' + k.waiting + "</span>" : "");
     V().querySelectorAll("[data-days]").forEach(function(b){ b.onclick = function(){ S.hrDays = +b.dataset.days; hrHome(); }; });
     V().querySelectorAll("[data-go]").forEach(function(b){ b.onclick = function(){ var g = b.dataset.go; if (g === "approvals"){ S.tab = "approvals"; render(); return; } document.getElementById(g).scrollIntoView({behavior: "smooth", block: "start"}); }; });
     ["fd", "fp", "ft"].forEach(function(id){ document.getElementById(id).onchange = feedRender; });
