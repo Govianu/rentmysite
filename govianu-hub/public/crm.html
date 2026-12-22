@@ -2721,12 +2721,13 @@ function waBar(text, grp){
 }
 document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-wat]"); if (b) waOpen(b.dataset.wat, b.dataset.wag); });
 function waHead(title, m){ var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : ""; return title + "\n" + name + (dept ? " – " + dept : ""); }
-// where they logged in from: "about 500 m from the office – near 13th Cross Road, Sadashivnagar"
+// where they logged in from: "From 13th Cross Road, Sadashivnagar"
 function geoText(g){
   if (!g) return "";
   if (g.off) return g.off === "off" ? "Location was off" : "Location not found";
-  var d = g.dist, far = d == null ? "" : d <= 150 ? "At the office" : "About " + (d >= 1000 ? (d / 1000).toFixed(1) + " km" : (Math.round(d / 10) * 10) + " m") + " from the office";
-  return [far, g.place ? (far ? "near " : "Near ") + g.place : ""].filter(Boolean).join(" – ");
+  // where they logged in from: the road / area; only when that is not known, how far from the office
+  if (g.place) return "From " + g.place;
+  var d = g.dist; return d == null ? "" : "From about " + (d >= 1000 ? (d / 1000).toFixed(1) + " km" : (Math.round(d / 10) * 10) + " m") + " away from the office";
 }
 function waText(kind, m, x){
   var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : "";
