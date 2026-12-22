@@ -128,8 +128,10 @@ function geoCheck(u, body) {
   const c = cfg(), o = c.office;
   if (!o || u.role === 'admin' || (c.anywhere || []).includes(u.id)) return null;
   const lat = Number(body.lat), lng = Number(body.lng), acc = Math.max(0, Number(body.acc) || 0);
+  if (body.err === 'timeout' || body.err === 'unavailable') throw E(400, 'Your phone could not find its location just now. In a lift or a basement? Step out, near a window, and press “Log in for the day” again.');
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw E(400, 'Allow location for the dashboard – “Log in for the day” works only at the office.');
   const dist = metres(o, { lat, lng }), slack = Math.min(acc, 50);
+  if (dist > o.radius + slack && acc > 150) throw E(400, `Your phone’s location is not exact right now (only to about ${acc >= 1000 ? (acc / 1000).toFixed(1) + ' km' : Math.round(acc) + ' m'}). In a lift or a basement? Step out, near a window, wait a few seconds and press “Log in for the day” again.`);
   if (dist > o.radius + slack) throw E(400, `You are about ${dist >= 1000 ? (dist / 1000).toFixed(1) + ' km' : dist + ' m'} from the office. “Log in for the day” works only at the office (within ${o.radius} m). Out on work? Ask HR.`);
   return { lat, lng, acc: Math.round(acc), dist };
 }
@@ -184,7 +186,7 @@ function saveSettings(body, by) {
   }
   if (body.office === null) c.office = null;
   else if (body.office) {
-    const lat = Number(body.office.lat), lng = Number(body.office.lng), radius = num(body.office.radius, 5, 2000, 10);
+    const lat = Number(body.office.lat), lng = Number(body.office.lng), radius = num(body.office.radius, 5, 2000, 200);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw E(400, 'Office location is not valid');
     c.office = { lat, lng, radius, by, at: D.now() };
   }
@@ -321,4 +323,29 @@ function startTimer() {
   timer.unref?.();
 }
 
-module.exports = { tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, setSendPush: (fn) => { sendPush = fn; }, hm };
+// office location from a Google Maps link (short maps.app.goo.gl links are followed) or from "lat, lng" typed in
+const MAP_HOST = /(^|\.)(goo\.gl|google\.[a-z.]+|g\.co)$/i;
+function mapCoords(s) {
+  s = decodeURIComponent(String(s || ''));
+  const pats = [/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/, /[?&](?:q|ll|query|center|destination)=(-?\d{1,2}\.\d+)\s*,\s*\+?(-?\d{1,3}\.\d+)/, /@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/, /\/(?:place|search)\/(-?\d{1,2}\.\d+)\s*,\s*\+?(-?\d{1,3}\.\d+)/, /^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/];
+  for (const re of pats) { const m = s.match(re); if (m) { const lat = +m[1], lng = +m[2]; if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng }; } }
+  return null;
+}
+async function mapLink(raw) {
+  let url = String(raw || '').trim(), got = mapCoords(url);
+  if (got) return got;
+  for (let i = 0; i < 6; i++) {
+    let u; try { u = new URL(url); } catch (e) { throw E(400, 'Paste a Google Maps link, or the two numbers like 12.97, 77.59'); }
+    if (!/^https?:$/.test(u.protocol) || !MAP_HOST.test(u.hostname)) throw E(400, 'Only Google Maps links can be read');
+    const r = await fetch(u.href, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0', 'accept-language': 'en' }, signal: AbortSignal.timeout(10000) });
+    const next = r.headers.get('location');
+    if (next && r.status >= 300 && r.status < 400) { url = new URL(next, u.href).href; got = mapCoords(url); if (got) return got; continue; }
+    const html = (await r.text()).slice(0, 400000);
+    got = mapCoords(html.match(/https:\/\/www\.google\.[a-z.]+\/maps\/[^"'\s\\]+/)?.[0] || '') || mapCoords((html.match(/center=(-?\d+\.\d+)%2C(-?\d+\.\d+)/) || []).slice(1).join(',')) || mapCoords((html.match(/\[null,null,(-?\d{1,2}\.\d{4,}),(-?\d{1,3}\.\d{4,})\]/) || []).slice(1).join(','));
+    if (got) return got;
+    break;
+  }
+  throw E(400, 'Could not read the place from that link. In Google Maps, press and hold the office pin, copy the two numbers shown at the top and paste them here instead.');
+}
+
+module.exports = { mapLink, mapCoords, tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, setSendPush: (fn) => { sendPush = fn; }, hm };

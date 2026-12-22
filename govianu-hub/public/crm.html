@@ -947,7 +947,14 @@ function dayStrip(m){
 function wtWhere(cb){
   if (!navigator.geolocation) return cb(null);
   toast("Checking you are at the office…");
-  navigator.geolocation.getCurrentPosition(function(p){ cb({lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy}); }, function(){ cb(null); }, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
+  var best = null, done = false, id = null, t = null;
+  function end(x){ if (done) return; done = true; try { navigator.geolocation.clearWatch(id); } catch (e) {} clearTimeout(t); cb(x); }
+  t = setTimeout(function(){ end(best || {err: "timeout"}); }, 12000);
+  id = navigator.geolocation.watchPosition(function(p){
+    var l = {lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy};
+    if (!best || l.acc < best.acc) best = l;
+    if (best.acc <= 30) end(best);
+  }, function(e){ if (best) return end(best); end(e && e.code === 1 ? null : {err: e && e.code === 3 ? "timeout" : "unavailable"}); }, {enableHighAccuracy: true, timeout: 12000, maximumAge: 0});
 }
 function dayIn(after){
   var w = waPre();
@@ -2322,14 +2329,16 @@ function ogSettings(c){
   var o = c.office || {}, any = c.anywhere || [];
   el.innerHTML = '<details class="card" style="margin-top:1rem"' + (S.ogOpen ? " open" : "") + ' id="ogfold"><summary><b>Tasks, office location, check-ins and the 3-hour report</b> <span class="meta">· admin</span></summary>' +
     '<h3>Office location – “Log in for the day” works only here</h3><p class="meta">Stand in the office and press the button (on a phone works best). ' + (c.office ? "Set " + when(c.office.at) + " by " + esc(c.office.by || "") + "." : "<b>Not set yet – people can log in from anywhere.</b>") + ' Phones and laptops are often only accurate to 20–50 m indoors, so up to 50 m of the device’s reported accuracy is allowed on top of the distance.</p>' +
-    '<div class="row"><div style="flex:1 1 140px"><label for="wolat">Latitude</label><input id="wolat" value="' + esc(o.lat != null ? o.lat : "") + '"></div><div style="flex:1 1 140px"><label for="wolng">Longitude</label><input id="wolng" value="' + esc(o.lng != null ? o.lng : "") + '"></div><div style="flex:0 1 130px"><label for="worad">Distance (m)</label><input id="worad" type="number" min="5" max="2000" value="' + esc(o.radius || 10) + '"></div><div style="flex:0;align-self:flex-end;display:flex;gap:.5rem"><button class="btn ghost" id="wohere" type="button">Use where I am now</button>' + (c.office ? '<button class="btn bad" id="wooff" type="button">Turn off</button>' : "") + "</div></div>" +
+    '<div class="row"><div style="flex:1 1 140px"><label for="wolat">Latitude</label><input id="wolat" value="' + esc(o.lat != null ? o.lat : "") + '"></div><div style="flex:1 1 140px"><label for="wolng">Longitude</label><input id="wolng" value="' + esc(o.lng != null ? o.lng : "") + '"></div><div style="flex:0 1 130px"><label for="worad">Distance (m)</label><input id="worad" type="number" min="5" max="2000" value="' + esc(o.radius || 200) + '"></div><div style="flex:0;align-self:flex-end;display:flex;gap:.5rem"><button class="btn ghost" id="wohere" type="button">Use where I am now</button>' + (c.office ? '<button class="btn bad" id="wooff" type="button">Turn off</button>' : "") + "</div></div>" +
+    '<div class="row" style="margin-top:.5rem"><div style="flex:1 1 260px"><label for="womap">…or paste a Google Maps link of the office</label><input id="womap" placeholder="https://maps.app.goo.gl/…"></div><div style="flex:0;align-self:flex-end"><button class="btn ghost" id="womapgo" type="button" style="white-space:nowrap">Read the link</button></div></div>' +
     '<label>Can log in from anywhere (site / field work)</label><div style="columns:3 200px">' + c.people.map(function(p){ return '<label style="font-weight:400;margin:.2rem 0;display:flex;gap:.4rem;align-items:center"><input type="checkbox" style="width:auto" data-woany="' + p.id + '"' + (any.indexOf(p.id) >= 0 ? " checked" : "") + "> " + esc(p.name) + "</label>"; }).join("") + "</div>" +
     '<h3>10 tasks for each department</h3><p class="meta">One task per line. People tick them off on My day.</p><div class="grid g2">' + c.departments.map(function(x){ return '<div><label for="wtt_' + x.key + '">' + esc(x.name) + '</label><textarea id="wtt_' + x.key + '" data-wtt="' + x.key + '" rows="10">' + esc(c.tasks[x.key] || "") + "</textarea></div>"; }).join("") + "</div>" +
     '<h3>Check-ins and report</h3><div class="row"><div style="flex:1 1 160px"><label for="wtc">Ask “what are you doing?” every (minutes)</label><input id="wtc" type="number" min="30" max="480" value="' + c.checkEvery + '"></div><div style="flex:1 1 160px"><label for="wtn">Tell HR if no answer after (minutes)</label><input id="wtn" type="number" min="5" max="240" value="' + c.noAnswer + '"></div><div style="flex:1 1 160px"><label for="wtre">Email report every (minutes)</label><input id="wtre" type="number" min="60" max="600" value="' + c.reportEvery + '"></div></div>' +
     '<label for="wtto">Send the report to</label><input id="wtto" value="' + esc(c.reportTo || "") + '" placeholder="' + esc((c.defaultTo || []).join(", ") || "emails, separated by commas") + '"><p class="meta">Empty = all admins. To add support, write every address here, separated by commas (include the admins too).' + (c.lastReport ? " Last sent " + when(c.lastReport.at) + " to " + esc(c.lastReport.to) + "." : "") + (c.reportError ? ' <span style="color:var(--bad)">Last send failed: ' + esc(c.reportError) + "</span>" : "") + "</p>" +
     '<div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.8rem"><button class="btn" id="wtsave" type="button">Save</button><button class="btn ghost" id="wtprev" type="button">Preview the report</button><button class="btn ghost" id="wtsendr" type="button">Send the report now</button></div><pre id="wtpre" class="meta" style="white-space:pre-wrap;display:none;margin-top:.8rem"></pre></details>';
   document.getElementById("ogfold").ontoggle = function(){ S.ogOpen = this.open; };
-  document.getElementById("wohere").onclick = function(){ var b = this; b.disabled = true; wtWhere(function(l){ b.disabled = false; if (!l) { toast("Could not get the location – allow location for this site"); return; } document.getElementById("wolat").value = l.lat.toFixed(6); document.getElementById("wolng").value = l.lng.toFixed(6); toast("Got it (accurate to about " + Math.round(l.acc) + " m) – press Save"); }); };
+  document.getElementById("wohere").onclick = function(){ var b = this; b.disabled = true; wtWhere(function(l){ b.disabled = false; if (!l || l.err) { toast("Could not get the location – allow location for this site"); return; } document.getElementById("wolat").value = l.lat.toFixed(6); document.getElementById("wolng").value = l.lng.toFixed(6); toast("Got it (accurate to about " + Math.round(l.acc) + " m) – press Save"); }); };
+  document.getElementById("womapgo").onclick = function(){ var b = this, v = document.getElementById("womap").value.trim(); if (!v) { toast("Paste the link first"); return; } b.disabled = true; api("/worktime/maplink", {method: "POST", body: {url: v}}).then(function(l){ b.disabled = false; document.getElementById("wolat").value = (+l.lat).toFixed(6); document.getElementById("wolng").value = (+l.lng).toFixed(6); if (!+document.getElementById("worad").value || +document.getElementById("worad").value < 200) document.getElementById("worad").value = 200; toast("Office place read from the link – check the distance and press Save"); }).catch(function(e){ b.disabled = false; fail(e); }); };
   var off = document.getElementById("wooff"); if (off) off.onclick = function(){ api("/worktime/settings", {method: "POST", body: {office: null}}).then(function(r){ toast("Office check turned off"); S.ogOpen = true; ogSettings(r); }).catch(fail); };
   document.getElementById("wtsave").onclick = function(){
     var b = this, tasks = {}, anyw = [], lat = document.getElementById("wolat").value.trim(), lng = document.getElementById("wolng").value.trim();
@@ -2443,11 +2452,26 @@ function copyText(t){
 function waUrl(text){ return "https://wa.me/?text=" + encodeURIComponent(text); }
 function waTell(grp){ toast(waGroup(grp) ? "WhatsApp is opening with your message – choose “" + waGroup(grp) + "” and press Send" : "WhatsApp is opening with your message – choose the group and press Send"); }
 function waOpen(text, grp){ copyText(text); window.open(waUrl(text), "_blank"); waTell(grp); }
-// for Log in / Log out / Send POA / Send DPR: a tab is opened on the click itself (phones only allow that), then sent to
-// WhatsApp once the dashboard has saved it – or closed if saving failed
-function waPre(){ try { return window.open("", "_blank"); } catch (e) { return null; } }
-function waGo(w, text, grp){ if (!w || w.closed) return; copyText(text); try { w.location.href = waUrl(text); waTell(grp); } catch (e) {} }
-function waDrop(w){ try { if (w && !w.closed) w.close(); } catch (e) {} }
+// for Log in / Log out / Send POA / Send DPR: once the dashboard has saved it, WhatsApp is opened; if the phone blocks that,
+// a "Send on WhatsApp" bar shows – their tap on it always opens WhatsApp
+function waPre(){ return {}; }
+function waGo(w, text, grp){
+  copyText(text);
+  var t = null; try { t = window.open(waUrl(text), "_blank"); } catch (e) {}
+  if (t) { waTell(grp); return; }
+  waBar(text, grp);
+}
+function waDrop(w){}
+function waBar(text, grp){
+  var old = document.getElementById("wabar"); if (old) old.remove();
+  var d = document.createElement("div"); d.id = "wabar";
+  d.style.cssText = "position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);z-index:9999;background:#fff;color:#1b2033;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:.8rem 1rem;display:flex;gap:.7rem;align-items:center;max-width:94vw;flex-wrap:wrap";
+  d.innerHTML = '<span style="flex:1 1 180px">Saved. Now send it on WhatsApp' + (waGroup(grp) ? ' to “' + esc(waGroup(grp)) + '”' : "") + '.</span><a class="btn" id="wabgo" target="_blank" rel="noopener" style="background:#25d366;border-color:#25d366;color:#fff;text-decoration:none">Send on WhatsApp</a><button class="btn ghost sm" id="wabx" type="button">Later</button>';
+  document.body.appendChild(d);
+  d.querySelector("#wabgo").href = waUrl(text);
+  d.querySelector("#wabgo").onclick = function(){ setTimeout(function(){ d.remove(); }, 300); };
+  d.querySelector("#wabx").onclick = function(){ d.remove(); };
+}
 document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-wat]"); if (b) waOpen(b.dataset.wat, b.dataset.wag); });
 function waHead(title, m){ var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : ""; return title + "\n" + name + (dept ? " – " + dept : ""); }
 function waText(kind, m, x){

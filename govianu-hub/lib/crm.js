@@ -2288,6 +2288,7 @@ router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {}
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
 router.get('/api/worktime/ongoing', hrOrAdmin, h(() => worktime.ongoing()));
 router.post('/api/worktime/settings', admin, h((req) => worktime.saveSettings(req.body || {}, req.u.name)));
+router.post('/api/worktime/maplink', admin, h((req) => worktime.mapLink((req.body || {}).url)));
 router.get('/api/worktime/report', hrOrAdmin, h(() => worktime.reportText()));
 router.post('/api/worktime/report/send', admin, h(async () => worktime.sendReport(true)));
 router.get('/api/push/key', h(() => ({ key: worktime.pushKey() })));
