@@ -1800,7 +1800,7 @@ function reachPots(el){
     var calledCount = rows.length - notCalled - blank - rev;
     var hl = d.health || [], hbad = hl.filter(function(x){ return !x.phone || x.failing; });
     var health = hl.length ? '<details class="rpfold"><summary>WhatsApp alerts to ' + esc(hl.map(function(x){ return x.name; }).join(", ")) + (hbad.length ? ' <span class="pill bad">' + plural(hbad.length, "person", "people") + " not getting them</span>" : ' <span class="pill ok">getting through</span>') + "</summary>" +
-      '<p class="meta" style="margin:.5rem 0 0">Every MyOperator, re-approach and website-enquiry alert is also emailed to the person as the WhatsApp lead card, with a pop-up in their dashboard. Other alerts are emailed only if WhatsApp fails. <button class="linkbtn" type="button" id="failcsv">Download all lead alerts of yesterday and today (sheet)</button></p>' +
+      '<p class="meta" style="margin:.5rem 0 0">Every MyOperator, re-approach and website-enquiry alert is also emailed to the person as the WhatsApp lead card, with a pop-up in their dashboard. Other alerts are emailed only if WhatsApp fails. <button class="linkbtn" type="button" id="failcsv">Download all lead alerts of yesterday and today (sheet)</button></p><div id="potbox" style="margin-top:.7rem"></div>' +
       '<div class="tw" style="margin-top:.5rem"><table class="ptable"><thead><tr><th>Person</th><th>Last alert</th><th>Last one that arrived</th><th></th></tr></thead><tbody>' +
       hl.map(function(x){ return "<tr><td>" + esc(x.name) + "</td><td>" + (x.last ? when(x.last.at) + ' <span class="pill ' + (x.last.status === "failed" ? "bad" : /delivered|read/.test(x.last.status) ? "ok" : "") + '">' + esc(x.last.status === "resent" ? "sent again" : x.last.status || "sent") + "</span>" + (x.last.error ? '<div class="meta">' + esc(x.last.error) + "</div>" : "") : '<span class="meta">none yet</span>') + "</td><td>" + (x.lastOk ? when(x.lastOk) : '<span class="meta">—</span>') + '</td><td class="meta">' + (!x.phone ? '<span class="pill bad">no WhatsApp number on their profile</span>' : x.failing ? plural(x.failing, "alert") + " failed since – they go again by themselves every 10 minutes once WhatsApp works" : "") + (x.working ? "" : " · off today") + "</td></tr>"; }).join("") +
       "</tbody></table></div></details>" : "";
@@ -1824,6 +1824,7 @@ function reachPots(el){
     var again = function(){ reachPots(el); };
     wireMarks(el, again);
     var rset = document.getElementById("rpset"); if (rset) rset.ontoggle = function(){ S.rpSet = rset.open; };
+    potBox();
     document.getElementById("rprf").onclick = again;
     var sv = document.getElementById("rpsave"); if (sv) sv.onclick = function(){
       var leads = [].map.call(el.querySelectorAll("[data-rplead]:checked"), function(c){ return c.dataset.rplead; });
@@ -2273,6 +2274,19 @@ function hubFresh(){
 }
 setInterval(hubFresh, 30000);
 document.addEventListener("visibilitychange", hubFresh);
+// the Google Sheet every potential is written to (MyOperator calls, re-approach, website enquiries)
+function potBox(){
+  var el = document.getElementById("potbox"); if (!el) return;
+  api("/potsheet").then(function(p){
+    el.innerHTML = '<b>Potentials sheet</b><p class="meta" style="margin:.2rem 0 .4rem">Every MyOperator caller, re-approach potential and website enquiry is written to the <b>POTENTIALS</b> tab of this Google Sheet as the WhatsApp lead card (yesterday’s and today’s are added the first time). Share the sheet with <b>' + esc(p.email || "the dashboard’s Google account") + '</b> as an <b>Editor</b>, then paste its link.</p>' +
+      '<div class="row" style="gap:.4rem"><input id="potlink" value="' + esc(p.link) + '" placeholder="https://docs.google.com/spreadsheets/d/…" style="flex:1 1 260px"><button class="btn sm" type="button" id="potsave">' + (p.link ? "Save & write now" : "Save") + "</button></div>" +
+      (p.error ? '<p class="meta" style="color:var(--bad);margin:.3rem 0 0">' + esc(p.error) + "</p>" : p.at ? '<p class="meta" style="margin:.3rem 0 0">Working – ' + plural(p.total, "potential") + " written so far · last checked " + time(p.at) + "</p>" : "");
+    document.getElementById("potsave").onclick = function(){
+      var b = this; b.disabled = true; b.textContent = "Writing…";
+      api("/potsheet", {method: "POST", body: {link: document.getElementById("potlink").value}}).then(function(r){ toast(r.added ? plural(r.added, "potential") + " written to the sheet" : "Saved – nothing new to write"); potBox(); }).catch(function(x){ fail(x); potBox(); });
+    };
+  }).catch(function(){ el.innerHTML = ""; });
+}
 function alCheck(){
   if (!S.me || document.getElementById("aldlg") || Date.now() - (S.alAt || 0) < 50000) return; S.alAt = Date.now();
   api("/my-alerts").then(function(r){
@@ -2449,8 +2463,12 @@ function ivImport(){
   var dlg = document.getElementById("ivdlg"), last = S.iv && S.iv.sheet || "";
   dlg.innerHTML = '<div class="pd-head"><h2>Import from a sheet</h2><button class="btn ghost sm" type="button" data-x aria-label="Close">✕</button></div>' +
     '<p class="meta">Paste the Google Sheet link with your interview list. Every tab with a heading row such as <b>Name, Phone, Role, Date, Time, Status, Rating, Remarks</b> is read. The same person on the same day is not added twice, so you can import again after adding rows. Share the sheet with the dashboard’s Google account as a viewer first.</p>' +
-    '<form id="ivif"><label for="ivurl">Sheet link</label><input id="ivurl" required value="' + esc(last) + '" placeholder="https://docs.google.com/spreadsheets/d/…"><p class="err" id="ivie"></p><button class="btn" type="submit">Import</button></form>';
+    '<form id="ivif"><label for="ivurl">Sheet link</label><input id="ivurl" required value="' + esc(last) + '" placeholder="https://docs.google.com/spreadsheets/d/…"><p class="err" id="ivie"></p><button class="btn" type="submit">Import</button></form>' +
+    (S.iv && S.iv.imported ? '<p class="meta" style="margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem">Imported the wrong sheet? <button class="linkbtn" type="button" id="ivclr" style="color:var(--bad)">Remove the ' + plural(S.iv.imported, "candidate") + " you imported that are not rated or sent yet</button></p>" : "");
   dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+  var clr = document.getElementById("ivclr");
+  if (clr) clr.onclick = function(){ if (!confirm("Remove " + plural(S.iv.imported, "imported candidate") + "? Candidates you rated, sent or added by hand stay.")) return; clr.disabled = true;
+    api("/interviews/clear-import", {method: "POST"}).then(function(r){ dlg.close(); toast(plural(r.removed, "candidate") + " removed"); S.ivLoad(); }).catch(function(x){ clr.disabled = false; fail(x); }); };
   document.getElementById("ivif").onsubmit = function(e){
     e.preventDefault(); var b = e.target.querySelector("button"); b.disabled = true; b.textContent = "Reading the sheet…";
     api("/interviews/import", {method: "POST", body: {url: document.getElementById("ivurl").value}}).then(function(r){ dlg.close(); toast(plural(r.added, "candidate") + " added" + (r.skipped ? " · " + r.skipped + " already there" : "")); S.ivLoad(); })

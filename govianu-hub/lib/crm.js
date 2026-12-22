@@ -1195,28 +1195,39 @@ const ivFields = (b, x = {}) => {
   return out;
 };
 const admins = () => db.users.filter((u) => u.active !== false && u.role === 'admin');
+// whose candidate: the HR person who added or imported it (older rows: by their name)
+const ivMine = (x, u) => (x.byId ? x.byId === u.id : String(x.by || '').replace(/ \(import\)$/, '').trim().toLowerCase() === String(u.name || '').trim().toLowerCase());
+const ivSees = (x, u) => (u.role === 'admin' ? Boolean(x.sentAt) : ivMine(x, u));
+const ivGet = (id, u) => { const x = ivFind(id); if (!ivSees(x, u)) throw err(404, 'Candidate not found'); return x; };
 router.get('/api/interviews', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
   // the admin sees only the candidates HR has sent for their rating (and what came after)
-  const rows = ivList().filter((x) => req.u.role !== 'admin' || x.sentAt).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at).map(IV.view);
-  return { rows, statuses: IV.STATUS, decisions: IV.DECISION, steps: IV.STEPS, admin: req.u.role === 'admin', sheet: db.settings.interviewSheet || '', mailTo: db.settings.interviewMailTo || '', good: IV.GOOD, sendAt: '6:00 PM' };
+  const rows = ivList().filter((x) => ivSees(x, req.u)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at).map(IV.view);
+  return { rows, statuses: IV.STATUS, decisions: IV.DECISION, steps: IV.STEPS, admin: req.u.role === 'admin', sheet: (db.settings.interviewSheets || {})[req.u.id] || '', imported: ivList().filter((x) => ivMine(x, req.u) && / \(import\)$/.test(x.by || '') && !x.sentAt && !x.hrRating).length, mailTo: db.settings.interviewMailTo || '', good: IV.GOOD, sendAt: '6:00 PM' };
 }));
 router.post('/api/interviews', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const x = { id: uid(), status: 'scheduled', hrRating: 0, at: now(), by: req.u.name, ...ivFields({ name: '', ...req.body }) };
+  const x = { id: uid(), status: 'scheduled', hrRating: 0, at: now(), by: req.u.name, byId: req.u.id, ...ivFields({ name: '', ...req.body }) };
   ivList().push(x); save();
   return IV.view(x);
 }));
 router.patch('/api/interviews/:id', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const x = ivFind(req.params.id);
+  const x = ivGet(req.params.id, req.u);
   Object.assign(x, ivFields(req.body, x), { editedAt: now(), editedBy: req.u.name }); save();
   return IV.view(x);
 }));
 router.delete('/api/interviews/:id', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  ivFind(req.params.id); db.interviews = ivList().filter((y) => y.id !== req.params.id); save();
+  ivGet(req.params.id, req.u); db.interviews = ivList().filter((y) => y.id !== req.params.id); save();
   return { ok: true };
+}));
+// take out the candidates this person imported from a sheet that are not rated or sent yet (a wrong sheet)
+router.post('/api/interviews/clear-import', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const gone = (x) => ivMine(x, req.u) && / \(import\)$/.test(x.by || '') && !x.sentAt && !x.hrRating;
+  const n = ivList().filter(gone).length; db.interviews = ivList().filter((x) => !gone(x)); save();
+  return { removed: n };
 }));
 // HR pastes the interview message they write (Name : … / Over all Rating (Out of 5) - 3.5 …) → the form's fields
 router.post('/api/interviews/parse', h((req) => { if (!canAssign(req.u)) throw err(403, 'HR or admin only'); return IV.parseText((req.body || {}).text); }));
@@ -1255,7 +1266,7 @@ const noEmoji = (t) => String(t || '').replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{
 const tail10 = (p) => String(p || '').replace(/\D/g, '').slice(-10);
 // the WhatsApp rows that went to staff since a time, by phone
 function waIndex(since) {
-  const by = new Map(), M = db.messages || []; let old = 0;
+  const by = new Map(), M = hubDb().messages || []; let old = 0;
   for (let i = M.length - 1; i >= 0; i--) {
     const m = M[i];
     if (m.at < since) { if (++old > 500) break; continue; }
@@ -1280,7 +1291,7 @@ const waFailed = (m, u, n) => (m ? m.status === 'failed' : !(u && phonesOf(u).le
 const personText = (id) => { const u = id && userById(id); return u ? cut(`@${u.name}${u.designation ? ' ' + u.designation : ''}`, 80) : 'not assigned yet'; };
 // the alert as a WhatsApp lead card (the format the team uses in its WhatsApp group)
 function waCard(n, m) {
-  const raw = noEmoji(n.text), head = raw.split('\n')[0], kind = alertKind(n.text), lead = n.phone ? db.leads[n.phone] : null;
+  const raw = noEmoji(n.text), head = raw.split('\n')[0], kind = alertKind(n.text), lead = n.phone ? hubDb().leads[n.phone] : null;
   const open = (String(m?.text || '').match(/Open: (\S+)/) || [])[1] || 'https://hub.govianu.com/crm';
   if (/^Source: /m.test(raw)) return `${raw.replace(/\n*https?:\/\/\S+\s*$/, '')}\n\nOpen: ${open}`;
   let f;
@@ -1294,10 +1305,10 @@ function waCard(n, m) {
   } else f = { source: KIND_NAME[kind], name: 'Not given', mobile: n.phone ? phoneText(n.phone) : '-', date: ddmmyy(n.at), project: 'Not said yet', person: '-', details: cut(raw, 300), status: cut(head, 350) };
   return `${head}\n\n${cardText(f)}\n\nOpen: ${open}`;
 }
-const custName = (n) => cut((n.phone && (db.leads[n.phone]?.name || (db.webEnq || []).find((x) => tail10(x.phone) === tail10(n.phone))?.name)) || '', 60);
+const custName = (n) => cut((n.phone && (hubDb().leads[n.phone]?.name || (db.webEnq || []).find((x) => tail10(x.phone) === tail10(n.phone))?.name)) || '', 60);
 const istWhen = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 async function alertMailSweep() {
-  const since = now() - 24 * 3600e3, cutoff = now() - 60e3, byUser = new Map(), ns = db.notifications || [], idx = waIndex(since - 5 * 60e3);
+  const since = now() - 24 * 3600e3, cutoff = now() - 60e3, byUser = new Map(), ns = hubDb().notifications || [], idx = waIndex(since - 5 * 60e3);
   let touched = false;
   for (let i = ns.length - 1; i >= 0; i--) {
     const n = ns[i];
@@ -1312,7 +1323,8 @@ async function alertMailSweep() {
     n.mailedAt = now(); if (m) m.mailedAt = n.mailedAt; touched = true;
     (byUser.get(u) || byUser.set(u, []).get(u)).push({ n, m, kind, failed });
   }
-  if (!byUser.size) { if (touched) save(); return 0; }
+  if (touched) require('./store').save();
+  if (!byUser.size) return 0;
   db.alertInbox ||= {};
   for (const [u, list] of byUser) {
     list.reverse();
@@ -1325,7 +1337,7 @@ async function alertMailSweep() {
       items.map((x, i) => `── ${items.length > 1 ? `${i + 1} of ${items.length} · ` : ''}${KIND_NAME[x.kind]} · ${istWhen(x.at)}${x.failed ? ' · not delivered on WhatsApp' : ''} ──\n\n${x.text}`).join('\n\n\n') +
       '\n\nDashboard: https://hub.govianu.com/crm').catch((e) => console.error('[alert mail]', e.message));
   }
-  save();
+  save(); require('./store').save();
   return byUser.size;
 }
 setInterval(() => { alertMailSweep().catch((e) => console.error('[alert mail]', e.message)); }, 2 * 60e3).unref();
@@ -1334,11 +1346,68 @@ router.get('/api/alerts/sheet', mgr, h((req) => {
   const days = Math.min(30, Math.max(1, Number(req.query.days) || 2));
   const from = new Date(now() - (days - 1) * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const start = Date.parse(from + 'T00:00:00+05:30'), idx = waIndex(start - 5 * 60e3);
-  const rows = (db.notifications || []).filter((n) => n.at >= start && n.phone && String(n.employeeId || '').startsWith('crm:')).map((n) => {
+  const rows = (hubDb().notifications || []).filter((n) => n.at >= start && n.phone && String(n.employeeId || '').startsWith('crm:')).map((n) => {
     const u = userById(n.employeeId.slice(4)), m = waOf(n, u, idx), kind = alertKind(n.text);
     return { at: n.at, kind: KIND_NAME[kind], to: u?.name || '', name: custName(n), lead: phoneText(n.phone), wa: waStatus(m, u, n), emailed: Boolean(n.mailedAt || m?.mailedAt), text: waCard(n, m) };
   });
   return { from, rows };
+}));
+
+// ── Potentials sheet: every MyOperator caller, re-approach potential and website enquiry gets one row (per type) in a
+// Google Sheet (tab POTENTIALS, made if missing), in the WhatsApp lead-card format. The link is pasted by HR / admin in
+// the settings and the sheet is shared with the service account as an Editor. On the first run yesterday's and today's
+// potentials are written too. Every 3 minutes.
+const POT_TAB = 'POTENTIALS';
+const POT_HEAD = ['Date', 'Time', 'Type', 'Name', 'Mobile Number', 'Project', 'Ass to', 'Details', 'Current status', 'Lead card (WhatsApp format)', 'Open in dashboard'];
+const cardLine = (t, k) => ((String(t).match(new RegExp('^' + k + ': (.*)$', 'm')) || [])[1] || '').trim();
+function potRows(since) {
+  const H = hubDb(), st = db.settings.potSheetState, out = [], ns = H.notifications || [], idx = waIndex(since - 5 * 60e3);
+  for (let i = ns.length - 1; i >= 0 && ns[i].at >= since; i--) {
+    const n = ns[i];
+    if (!n.phone || !String(n.employeeId || '').startsWith('crm:')) continue;
+    const kind = alertKind(n.text); if (kind === 'other') continue;
+    const key = kind + '|' + tail10(n.phone);
+    if (st.done[key]) continue;
+    out.push({ key, n, kind });
+  }
+  // oldest first, one per lead and type
+  const seen = new Set();
+  return out.reverse().filter((x) => !seen.has(x.key) && seen.add(x.key)).map(({ key, n, kind }) => {
+    const card = waCard(n, waOf(n, userById(n.employeeId.slice(4)), idx)), body = card.slice(card.indexOf('Source: '));
+    const details = (body.split(/^Ass to: .*$/m)[1] || '').split(/^Current status: /m)[0].trim();
+    const d = new Date(n.at);
+    return { key, row: [d.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '.'), d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }), KIND_NAME[kind],
+      cardLine(body, 'Name'), cardLine(body, 'Mobile Number'), cardLine(body, 'Project'), cardLine(body, 'Ass to'), details, cardLine(body, 'Current status'), body.replace(/\n*Open: \S+\s*$/, ''), cardLine(card, 'Open')] };
+  });
+}
+async function potSheetTick() {
+  const id = require('./crm-sheet').sheetIdFrom(db.settings.potSheet || '');
+  if (!id) return { added: 0 };
+  const st = (db.settings.potSheetState ||= { done: {}, since: 0 });
+  if (!st.since) st.since = Date.parse(new Date(now() - 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) + 'T00:00:00+05:30');
+  for (const [k, t] of Object.entries(st.done)) if (now() - t > 45 * 864e5) delete st.done[k];
+  const rows = potRows(Math.max(st.since, now() - 3 * 864e5));
+  try {
+    const api = await require('./crm-sheet').sheetApi(id);
+    if (!api) throw new Error('Google access is not set up on the server');
+    if (!(await api.titles()).includes(POT_TAB)) { await api.addTab(POT_TAB); await api.append(`'${POT_TAB}'!A1`, [POT_HEAD]); }
+    if (rows.length) await api.append(`'${POT_TAB}'!A1`, rows.map((x) => x.row));
+    for (const x of rows) st.done[x.key] = now();
+    Object.assign(st, { at: now(), error: '', total: (st.total || 0) + rows.length }); save();
+    return { added: rows.length };
+  } catch (e) {
+    const msg = /403|permission/i.test(e.message) ? 'The sheet is not shared with ' + (require('./crm-sheet').serviceEmail() || 'the service account') + ' as an Editor' : /404|not found/i.test(e.message) ? 'That sheet was not found – check the link' : e.message;
+    Object.assign(st, { at: now(), error: String(msg).slice(0, 200) }); save();
+    throw err(400, msg);
+  }
+}
+setInterval(() => { potSheetTick().catch(() => {}); }, 3 * 60e3).unref();
+router.get('/api/potsheet', mgr, h(() => { const st = db.settings.potSheetState || {}; return { link: db.settings.potSheet || '', email: require('./crm-sheet').serviceEmail(), at: st.at || 0, error: st.error || '', total: st.total || 0 }; }));
+router.post('/api/potsheet', mgr, h(async (req) => {
+  const link = String(req.body.link || '').trim();
+  if (link && !require('./crm-sheet').sheetIdFrom(link)) throw err(400, 'Paste the Google Sheet link');
+  if (link !== (db.settings.potSheet || '')) { db.settings.potSheet = link; db.settings.potSheetState = { done: {}, since: 0 }; save(); }
+  return link ? potSheetTick() : { added: 0 };
 }));
 router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', items: (db.alertInbox?.[req.u.id] || []).filter((x) => !x.seenAt) })));
 router.post('/api/my-alerts/seen', h((req) => { for (const x of db.alertInbox?.[req.u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
@@ -1375,17 +1444,17 @@ router.post('/api/interviews/:id/rate', h((req) => {
 // import from a Google Sheet (or an .xlsx in Drive): every tab with a candidate heading row; the same person on the same day is skipped
 router.post('/api/interviews/import', h(async (req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const link = String(req.body.url || db.settings.interviewSheet || '').trim(), m = link.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
+  const link = String(req.body.url || (db.settings.interviewSheets || {})[req.u.id] || '').trim(), m = link.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
   if (!m) throw err(400, 'Paste the Google Sheet link');
   const raw = await userSheetFetch(m[1]);
-  const seen = new Set(ivList().map(IV.keyOf)); let added = 0, skipped = 0, tabs = 0;
+  const seen = new Set(ivList().filter((x) => ivMine(x, req.u)).map(IV.keyOf)); let added = 0, skipped = 0, tabs = 0;
   for (const t of raw.tabs || []) {
     if (SECRET_TAB.test(t.title)) continue;
     const list = IV.parse(t.values, t.title); if (list.length) tabs++;
-    for (const c of list) { const k = IV.keyOf(c); if (seen.has(k)) { skipped++; continue; } seen.add(k); ivList().push({ id: uid(), ...c, at: now(), by: req.u.name + ' (import)' }); added++; }
+    for (const c of list) { const k = IV.keyOf(c); if (seen.has(k)) { skipped++; continue; } seen.add(k); ivList().push({ id: uid(), ...c, at: now(), by: req.u.name + ' (import)', byId: req.u.id }); added++; }
   }
   if (!tabs) throw err(400, 'No tab with a candidate heading row (Name, Phone, Date, Role…) was found in that sheet');
-  db.settings.interviewSheet = link; save();
+  (db.settings.interviewSheets ||= {})[req.u.id] = link; save();
   return { added, skipped, tabs };
 }));
 router.patch('/api/tasks/:id', h((req) => {

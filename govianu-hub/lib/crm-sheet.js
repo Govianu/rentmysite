@@ -299,4 +299,4 @@ function sheetIdFrom(link) {
   return m ? m[1] : '';
 }
 
-module.exports = { createSync, setSheetsApi: (a) => { sheetsApi = a; }, serviceEmail, sheetIdFrom, TAB, HEAD };
+module.exports = { createSync, setSheetsApi: (a) => { sheetsApi = a; }, sheetApi: (id) => (sheetsApi ? sheetsApi(id) : realApi(id)), serviceEmail, sheetIdFrom, TAB, HEAD };
