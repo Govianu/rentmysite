@@ -370,6 +370,8 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .kstrip>div{padding:.8rem 1rem;border-left:1px solid var(--line)}.kstrip>div:first-child{border-left:0}
 .kstrip b{display:block;font-size:1.45rem;line-height:1.1;font-family:"Plus Jakarta Sans",Inter,sans-serif}
 .kstrip span{font-size:.8rem;color:var(--muted)}
+.kstrip>.kbtn{all:unset;box-sizing:border-box;padding:.8rem 1rem;border-left:1px solid var(--line);cursor:pointer;display:block}.kstrip>.kbtn:hover,.kstrip>.kbtn[aria-expanded=true]{background:var(--brand-soft,#e7f3f1)}.kstrip>.kbtn span{color:var(--brand)}
+.kdone{margin-bottom:1rem}.kdp{padding:.7rem 0;border-bottom:1px solid var(--line)}.kdp:last-child{border-bottom:0}.kdn{display:flex;gap:.6rem;align-items:baseline;margin-bottom:.3rem}.kdu{margin-top:.35rem;font-size:.88rem}.kdu div{padding:.15rem 0}
 .li{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:.8rem;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:.6rem 0;cursor:pointer;color:inherit}
 .li:hover .lt{color:var(--brand)}
 .li .ld{font-size:.82rem;color:var(--muted);font-weight:600}
@@ -2865,7 +2867,7 @@ function deptOverview(box, d, key){
     var own = wt && wt.own ? wt.own : [], ownDone = own.filter(function(t){ return t.doneAt; }).length;
     var tDone = rowsT.reduce(function(a, r){ return a + (r.done || 0); }, 0), tTot = rowsT.reduce(function(a, r){ return a + (r.total || 0); }, 0);
     var stats = (emp ? [["Tasks left today", wt ? (wt.total - wt.done) + (own.length - ownDone) + open.length : open.length], ["Done today", wt ? wt.done + ownDone : w.tasks.filter(function(t){ return t.doneAt && dayOfMs(t.doneAt) === m.today; }).length], ["My updates today", wt ? (wt.updates || []).length : 0], ["Done in the last 7 days", weekDone], ["Reports this month", dprM.length]]
-      : [["Logged in today", rowsT.filter(function(r){ return r.inAt; }).length + " / " + rowsT.length], ["Tasks done today", tDone + " / " + tTot], ["2-hour updates today", ups.length], ["Reports this month", dprM.length]])
+      : [["Logged in today", rowsT.filter(function(r){ return r.inAt; }).length + " / " + rowsT.length], ["Tasks done today", tDone], ["Reports this month", dprM.length]])
       .filter(function(x){ return x[1] !== 0 || /Done today|Tasks done/.test(x[0]); })
       .concat((d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).slice(0, 2).map(function(t){ return [t.label, t.total]; }));
     var team = emp ? '<p class="meta" style="margin:0">' + (d.members.map(function(x){ return esc(x.name); }).join(" · ") || "—") + "</p>"
@@ -2876,14 +2878,23 @@ function deptOverview(box, d, key){
           return "<tr><td><b>" + esc(x.name) + "</b></td><td>" + (r.status ? '<span class="pill ' + stc + '">' + esc(r.status) + "</span>" : '<span class="meta">—</span>') + "</td><td>" + (r.total ? "<b>" + r.done + "</b> / " + r.total : '<span class="meta">—</span>') + (mine(open).length ? ' <span class="meta">· ' + mine(open).length + " given</span>" : "") + "</td><td>" + (lu ? '<span class="meta">' + time(lu.at) + "</span> " + esc(lu.text) : '<span class="meta">No update yet</span>') + "</td><td>" + (dp.some(function(y){ return y.date === m.today; }) ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>";
         }).join("") + "</tbody></table></div>";
     var upCard = emp ? "" : '<section class="card" style="margin-bottom:1rem"><div class="sechead"><h2>Today’s 2-hour updates <span class="meta">' + ups.length + '</span></h2></div>' + (ups.length ? '<div class="ogfeed">' + ups.slice(0, 30).map(function(u){ return '<div><span class="meta">' + time(u.at) + "</span> <b>" + esc(u.name) + "</b> " + esc(u.text) + "</div>"; }).join("") + "</div>" : '<p class="empty">No updates yet today.</p>') + "</section>";
-    box.innerHTML = '<div class="kstrip">' + stats.map(function(x){ return "<div><b>" + x[1] + '</b><span>' + esc(x[0]) + "</span></div>"; }).join("") + "</div>" +
-      '<div class="board"><div>' + assignCard() + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>" + upCard) +
+    // managers: tap "Tasks done today" to see, per person, the tasks they finished and the updates they gave
+    var donePane = emp ? "" : '<section class="card kdone" id="kdone"' + (S.kDone ? "" : " hidden") + '><div class="sechead"><h2>Done today</h2><button class="linkbtn" id="kdx" type="button">Close</button></div>' + (rowsT.length ? rowsT.map(function(r){
+        var dl = r.doneList || [], ul = (r.updates || []).slice().reverse();
+        return '<div class="kdp"><div class="kdn"><b>' + esc(r.name) + '</b><span class="meta">' + dl.length + " task" + (dl.length === 1 ? "" : "s") + " done · " + ul.length + " update" + (ul.length === 1 ? "" : "s") + "</span></div>" +
+          (dl.length ? '<ul class="donelist">' + dl.map(function(t){ return "<li><span>" + esc(t) + "</span></li>"; }).join("") + "</ul>" : '<p class="meta" style="margin:.2rem 0">No tasks ticked yet.</p>') +
+          (ul.length ? '<div class="kdu">' + ul.map(function(u){ return '<div><span class="meta">' + time(u.at) + "</span> " + esc(u.text) + "</div>"; }).join("") + "</div>" : "") + "</div>";
+      }).join("") : '<p class="empty">Nothing yet today.</p>') + "</section>";
+    box.innerHTML = '<div class="kstrip">' + stats.map(function(x){ var tap = !emp && x[0] === "Tasks done today"; return (tap ? '<button type="button" class="kbtn" id="kdo" aria-expanded="' + Boolean(S.kDone) + '">' : "<div>") + "<b>" + x[1] + '</b><span>' + esc(x[0]) + (tap ? " · tap to see" : "") + "</span>" + (tap ? "</button>" : "</div>"); }).join("") + "</div>" + donePane +
+      '<div class="board"><div>' + assignCard() + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>") +
         '<section class="card"><div class="sechead"><h2>' + (emp ? "Your latest reports" : "Latest reports") + '</h2><button class="linkbtn" data-goview="' + (emp ? "dprs" : "tasks") + '">See all</button></div>' + (w.dprs.slice(0, 6).map(dprRow).join("") || '<p class="empty">No reports yet.</p>') + "</section>" +
         '<section class="card" style="margin-top:1rem"><div class="sechead"><h2>' + (emp ? "Your open tasks" : "Open tasks") + '</h2><button class="linkbtn" data-goview="tasks">See all</button></div>' + (sheetOn && left.length ? '<div class="wtl">' + left.slice(0, 6).map(function(t){ return wtTask(t).replace(/<input[^>]*>/, '<span class="dot"></span>'); }).join("") + "</div>" + (left.length > 6 ? '<p class="meta">+' + (left.length - 6) + " more on My tasks</p>" : "") : "") +
           (open.slice(0, 6).map(taskRow).join("") || (sheetOn && left.length ? "" : '<p class="empty">Nothing open.</p>')) +
           (sheetOn && wt.sheetWeek && wt.sheetWeek.items.length ? '<h3 style="margin:1rem 0 .4rem;font-size:.95rem">Done this week</h3><ul class="donelist">' + wt.sheetWeek.items.map(function(x){ return "<li><span>" + esc(x.title) + '</span><span class="meta">' + esc(shortDate(x.date)) + "</span></li>"; }).join("") + "</ul>" : "") + "</section>" +
       "</div><aside>" + (emp ? '<section class="card" style="margin-bottom:1rem"><h2>Team</h2>' + team + "</section>" : "") + driveHtml(d) + "</aside></div>";
     box.querySelectorAll("[data-goview]").forEach(function(b){ b.onclick = function(){ S.deptView = b.dataset.goview; dept(); }; });
+    var kdo = document.getElementById("kdo"), kdp = document.getElementById("kdone");
+    if (kdo && kdp) { var kset = function(v){ S.kDone = v; kdp.hidden = !v; kdo.setAttribute("aria-expanded", v); if (v) kdp.scrollIntoView({behavior: "smooth", block: "nearest"}); }; kdo.onclick = function(){ kset(!S.kDone); }; document.getElementById("kdx").onclick = function(){ kset(false); }; }
     box.querySelectorAll("[data-dpr]").forEach(function(b){ b.onclick = function(){ openDpr(w.dprs.filter(function(x){ return x.id === b.dataset.dpr; })[0]); }; });
     wireTasks(function(){ deptOverview(box, d, key); });
     assignWire();
