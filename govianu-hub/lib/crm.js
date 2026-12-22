@@ -610,6 +610,7 @@ const h = (fn) => async (req, res) => {
 };
 router.get('/', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, '..', 'public', 'crm.html')));
 // the "How the dashboard works" video, served next to the page (whatever the hub's base path is)
+router.get('/govianu-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'govianu-works.mp4'), (e) => { if (e && !res.headersSent) res.status(404).end(); }));
 router.get('/how-it-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.mp4')));
 router.get('/privacy', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'privacy.html')));
 // the dashboard's icon (browser tab, bookmarks, phone home screen)
@@ -1296,10 +1297,10 @@ const waStatus = (m, u, n) => !m ? (u && phonesOf(u).length ? (now() - n.at > 10
 const waFailed = (m, u, n) => (m ? m.status === 'failed' : !(u && phonesOf(u).length) || now() - n.at > 10 * 60e3);
 const personText = (id) => { const u = id && userById(id); return u ? cut(`@${u.name}${u.designation ? ' ' + u.designation : ''}`, 80) : 'not assigned yet'; };
 // the alert as a WhatsApp lead card (the format the team uses in its WhatsApp group)
-function waCard(n, m) {
-  const raw = noEmoji(n.text), head = raw.split('\n')[0], kind = alertKind(n.text), lead = n.phone ? hubDb().leads[n.phone] : null;
-  const open = (String(m?.text || '').match(/Open: (\S+)/) || [])[1] || 'https://hub.govianu.com/crm';
-  if (/^Source: /m.test(raw)) return `${raw.replace(/\n*https?:\/\/\S+\s*$/, '')}\n\nOpen: ${open}`;
+// the lead card for an alert's text: { text } when the alert already carries one (re-approach), else { fields, text }
+function cardFor(raw0, phone, at) {
+  const raw = noEmoji(raw0), head = raw.split('\n')[0], kind = alertKind(raw0), lead = phone ? hubDb().leads[phone] : null, n = { phone, at };
+  if (/^Source: /m.test(raw)) { const s = raw.slice(raw.indexOf('Source: ')), m = s.match(/^[\s\S]*?^Current status: .*$/m); return { text: (m ? m[0] : s).trim() }; }
   let f;
   if (kind === 'web') {
     const e = (db.webEnq || []).filter((x) => tail10(x.phone) === tail10(n.phone)).sort((x, y) => Math.abs(x.at - n.at) - Math.abs(y.at - n.at))[0];
@@ -1309,8 +1310,15 @@ function waCard(n, m) {
     f = reachFields(lead);
     if (kind !== 'reach') Object.assign(f, { source: kind === 'mo' ? 'MyOperator call' : 'WhatsApp', date: ddmmyy(n.at), person: personText(lead.salesId), details: cut(lead.aiSummary, 300) || head, status: cut(head, 350) });
   } else f = { source: KIND_NAME[kind], name: 'Not given', mobile: n.phone ? phoneText(n.phone) : '-', date: ddmmyy(n.at), project: 'Not said yet', person: '-', details: cut(raw, 300), status: cut(head, 350) };
-  return `${head}\n\n${cardText(f)}\n\nOpen: ${open}`;
+  return { fields: f, text: cardText(f) };
 }
+// the card plus the dashboard link (the potentials sheet)
+function waCard(n, m) {
+  const open = (String(m?.text || '').match(/Open: (\S+)/) || [])[1] || 'https://hub.govianu.com/crm';
+  return `${cardFor(n.text, n.phone, n.at).text}\n\nOpen: ${open}`;
+}
+// engine.alertEmployee: a MyOperator / website / re-approach alert without a card goes as the lead card too
+const alertCard = (raw, phone) => { if (!phone || /^Source: /m.test(noEmoji(raw)) || alertKind(raw) === 'other') return null; const c = cardFor(raw, phone, now()); return c.fields ? c : null; };
 const custName = (n) => cut((n.phone && (hubDb().leads[n.phone]?.name || (db.webEnq || []).find((x) => tail10(x.phone) === tail10(n.phone))?.name)) || '', 60);
 const istWhen = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 async function alertMailSweep() {
@@ -1334,14 +1342,13 @@ async function alertMailSweep() {
   db.alertInbox ||= {};
   for (const [u, list] of byUser) {
     list.reverse();
-    const items = list.map(({ n, m, kind, failed }) => ({ id: n.id, at: n.at, kind, failed, title: `${KIND_NAME[kind]}${custName(n) ? ' – ' + custName(n) : n.phone ? ' – ' + phoneText(n.phone) : ''}`, text: waCard(n, m).slice(0, 3000) }));
+    const items = list.map(({ n, m, kind, failed }) => ({ id: n.id, at: n.at, kind, failed, title: `${KIND_NAME[kind]}${custName(n) ? ' – ' + custName(n) : n.phone ? ' – ' + phoneText(n.phone) : ''}`, text: cardFor(n.text, n.phone, n.at).text.slice(0, 3000) }));
     const bad = items.filter((x) => x.failed).length;
     db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((x) => now() - x.at < 3 * 864e5), ...items].slice(-30);
     worktime.pushTo(u.id, { title: items.length === 1 ? items[0].title : `${items.length} lead alerts`, body: `Emailed to you${u.email ? ' (' + u.email + ')' : ''}${bad ? ` – WhatsApp could not deliver ${bad === items.length ? (bad === 1 ? 'it' : 'them') : bad + ' of them'}` : ''}.`, tag: 'alert-mail', url: './' }).catch(() => null);
     if (u.email) deliver(u.email, items.length === 1 ? `Govianu alert: ${items[0].title}` : `${items.length} Govianu lead alerts`,
-      (bad ? `WhatsApp could not deliver ${bad === items.length ? (items.length === 1 ? 'this alert' : 'these alerts') : bad + ' of these alerts'} to you, so ${items.length === 1 ? 'here it is' : 'here they are'} by email.\n\n` : `A copy of your WhatsApp alert${items.length === 1 ? '' : 's'}.\n\n`) +
-      items.map((x, i) => `── ${items.length > 1 ? `${i + 1} of ${items.length} · ` : ''}${KIND_NAME[x.kind]} · ${istWhen(x.at)}${x.failed ? ' · not delivered on WhatsApp' : ''} ──\n\n${x.text}`).join('\n\n\n') +
-      '\n\nDashboard: https://hub.govianu.com/crm').catch((e) => console.error('[alert mail]', e.message));
+      items.map((x) => x.text).join('\n\n──────────────────────\n\n') +
+      `\n\n\n${bad ? `(WhatsApp could not deliver ${bad === items.length ? (items.length === 1 ? 'this' : 'these') : bad + ' of these'} – sent by email.) ` : ''}Dashboard: https://hub.govianu.com/crm`).catch((e) => console.error('[alert mail]', e.message));
   }
   save(); require('./store').save();
   return byUser.size;
@@ -3369,4 +3376,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };
+module.exports = { alertCard, webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };

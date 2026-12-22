@@ -152,6 +152,8 @@ async function alertEmployee(emp, text, phone, { email = false, card = null, aga
   if (!emp) return;
   if (phone && marks.muted(phone)) return; // marked for review or deleted: nobody is alerted or reminded
   const note = again ? null : notify(emp.id, text, phone);
+  // a CRM team member's lead alert (MyOperator call, website enquiry, re-approach) goes as the lead card
+  if (!card && !again && phone && String(emp.id || '').startsWith('crm:')) { try { const c = require('./crm').alertCard(text, phone); if (c) { card = c; text = c.text; } } catch (e) { console.error('[alert] card', e.message); } }
   const alert = { to: emp.name, raw: text, lead: phone || '', tries: again ? (again.tries || 0) : 0, ...(note ? { nid: note.id } : {}) }; // kept so a failed alert can be sent again
   // On the phone the alert opens the lead itself (or the "waiting for reply" list for a reminder about several)
   text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;

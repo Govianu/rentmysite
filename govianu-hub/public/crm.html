@@ -370,6 +370,10 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .kstrip>div{padding:.8rem 1rem;border-left:1px solid var(--line)}.kstrip>div:first-child{border-left:0}
 .kstrip b{display:block;font-size:1.45rem;line-height:1.1;font-family:"Plus Jakarta Sans",Inter,sans-serif}
 .kstrip span{font-size:.8rem;color:var(--muted)}
+.albigwrap{background:rgba(17,24,39,.72)!important}.albig{max-width:min(720px,calc(100vw - 20px))!important;padding:0!important;overflow:hidden;max-height:calc(100vh - 20px);display:flex;flex-direction:column}
+.albh{background:#1d4ed8;color:#fff;text-align:center;padding:1.4rem 1.2rem 1.2rem;font-size:clamp(1.5rem,4.6vw,2.4rem);font-weight:800;line-height:1.15;text-transform:uppercase;letter-spacing:.02em}.albh small{display:block;font-size:clamp(.85rem,2.4vw,1rem);font-weight:500;text-transform:none;letter-spacing:0;opacity:.92;margin-top:.45rem}
+.alcards{padding:1rem 1.3rem;overflow:auto;display:flex;flex-direction:column;gap:.8rem}.alcard{border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:.7rem .9rem;background:#f8fafc}.alcard pre{white-space:pre-wrap;font:inherit;font-size:.95rem;line-height:1.45;margin:.35rem 0 0}
+.albf{padding:0 1.3rem 1.2rem}.albf .btn{font-size:1.05rem;padding:.7rem 1.6rem}
 .aldlg{position:fixed;inset:0;background:rgba(15,20,35,.45);z-index:9998;display:flex;align-items:center;justify-content:center;padding:1rem}.alc{background:#fff;border-radius:14px;max-width:460px;width:100%;padding:1.2rem 1.3rem;box-shadow:0 20px 50px rgba(0,0,0,.3)}.alc h2{margin:0 0 .5rem}.all{background:var(--wash,#f3f5f8);border-radius:8px;padding:.5rem .7rem;margin:.6rem 0 1rem;font-size:.88rem}.all div{padding:.2rem 0}
 .ul2{display:flex;flex-direction:column;gap:.45rem;margin:.55rem 0 .2rem}.ulr{background:var(--wash,#f3f5f8);border-radius:8px;padding:.55rem .75rem;font-size:.85rem;min-width:0}.ulr dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .8rem;margin:.35rem 0 0}.ulr dt{color:var(--muted)}.ulr dd{margin:0;overflow-wrap:anywhere}
 .kstrip>.kbtn{all:unset;box-sizing:border-box;padding:.8rem 1rem;border-left:1px solid var(--line);cursor:pointer;display:block}.kstrip>.kbtn:hover,.kstrip>.kbtn[aria-expanded=true]{background:var(--brand-soft,#e7f3f1)}.kstrip>.kbtn span{color:var(--brand)}
@@ -938,9 +942,9 @@ var NAV_IC = {
 NAV_IC.activity = NAV_IC.ongoing; NAV_IC.mycalls = NAV_IC.calls; NAV_IC.mysheet = NAV_IC.reports; NAV_IC.team = NAV_IC.hr;
 function navIcon(k){ return '<svg class="nic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (NAV_IC[k] || '<circle cx="12" cy="12" r="3"/>') + "</svg>"; }
 function tabsFor(){
-  var t = [["today", "My day"], ["dept", "Department"], ["projects", "Projects"], ["mydrive", "My drive"], ["leave", "Leave & permission"], ["attendance", "My attendance"], ["help", "How the dashboard works"]];
+  var t = [["today", "My day"], ["dept", "Department"], ["projects", "Projects"], ["mydrive", "My drive"], ["leave", "Leave & permission"], ["attendance", "My attendance"], ["help", "Guidance"]];
   // HR follows the office rules too, so HR keeps My day (attendance, DPR, tasks); admins only manage
-  if (S.me.manager) t = [["hr", "Overview"], ["ongoing", "Ongoing tasks"], ["calls", "Sales calls"], ["reach", "Re-approach"], ["leads", "All leads"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "How the dashboard works"]]);
+  if (S.me.manager) t = [["hr", "Overview"], ["ongoing", "Ongoing tasks"], ["calls", "Sales calls"], ["reach", "Re-approach"], ["leads", "All leads"], ["approvals", "Approvals"], ["register", "Attendance"], ["dept", "Departments"], ["projects", "Projects"], ["people", "Employees"]].concat(S.me.me.role === "admin" ? [] : [["today", "My day"], ["mydrive", "My drive"], ["leave", "Leave"]], [["help", "Guidance"]]);
   // Sales calls, Re-approach and All leads are for admins; HR sees the HR tabs only
   if (S.me.manager && S.me.me.role !== "admin") t = t.filter(function(x){ return ["calls", "reach", "leads"].indexOf(x[0]) < 0; });
   if (!S.me.manager) t.splice(2, 0, ["leads", "All leads"]);
@@ -2303,9 +2307,10 @@ function alCheck(){
     if (!r.items || !r.items.length || document.getElementById("aldlg")) return;
     var d = document.createElement("div"); d.id = "aldlg"; d.className = "aldlg";
     var bad = r.items.filter(function(x){ return x.failed; }).length, n = r.items.length;
-    d.innerHTML = '<div class="alc" role="dialog" aria-modal="true" aria-labelledby="alh"><h2 id="alh">📧 Check your email</h2><p>' + (n === 1 ? "A new lead alert has" : n + " new lead alerts have") + " been emailed to you" + (r.email ? " at <b>" + esc(r.email) + "</b>" : "") + "." + (bad ? " WhatsApp could not deliver " + (bad === n ? (n === 1 ? "it" : "them") : bad + " of them") + "." : "") + "</p>" +
-      '<div class="all">' + r.items.slice(-5).reverse().map(function(x){ return '<div><span class="meta">' + time(x.at) + "</span> " + esc(x.title || String(x.text).split("\n")[0]) + "</div>"; }).join("") + "</div>" +
-      '<button class="btn" type="button" id="alok">OK, I’ll check</button></div>';
+    d.className = "aldlg albigwrap";
+    d.innerHTML = '<div class="alc albig" role="dialog" aria-modal="true" aria-labelledby="alh"><div class="albh" id="alh">' + (n === 1 ? "New lead alert" : n + " new lead alerts") + "<small>Check your email" + (r.email ? " – " + esc(r.email) : "") + (bad ? " · WhatsApp could not deliver " + (bad === n ? (n === 1 ? "it" : "them") : bad + " of them") : "") + "</small></div>" +
+      '<div class="alcards">' + r.items.slice(-3).reverse().map(function(x){ return '<div class="alcard"><span class="meta">' + time(x.at) + (x.title ? " · " + esc(x.title) : "") + "</span><pre>" + esc(x.text) + "</pre></div>"; }).join("") + (n > 3 ? '<p class="meta">+ ' + (n - 3) + " more in your email</p>" : "") + "</div>" +
+      '<div class="albf"><button class="btn" type="button" id="alok">OK, I’ll call them</button></div></div>';
     document.body.appendChild(d); wtNotify("New lead alert emailed to you – please check it");
     document.getElementById("alok").onclick = function(){ d.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); };
   }).catch(function(){});
@@ -3602,7 +3607,28 @@ function helpPage(){
   // where each part of the training video starts (seconds)
   var chaps = [[0, "Welcome"], [7, "Your dashboard"], [15.5, "Log in & attendance"], [34, "Daily tasks"], [47.5, "Department"], [60.5, "Projects"], [80, "DPR"], [97, "Leave & permission"], [108, "My drive"], [114, "Password reset"], [123, "On your phone"], [134.5, "HR dashboard"], [153.5, "Recap"]];
   var mmss = function(s){ s = Math.floor(s); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); };
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">How the dashboard works</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div></div>' +
+  var gt = S.guideTab || "dash";
+  var gtabs = '<div class="chips" role="tablist" aria-label="Guidance" style="margin:.2rem 0 1rem">' + [["dash", "How the dashboard works"], ["gov", "How Govianu works"]].map(function(x){ return '<button type="button" role="tab" data-gt="' + x[0] + '" aria-selected="' + (gt === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div>";
+  var wire = function(){ V().querySelectorAll("[data-gt]").forEach(function(b){ b.onclick = function(){ S.guideTab = b.dataset.gt; helpPage(); }; }); };
+  if (gt === "gov") {
+    V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Guidance</h1><p class="meta">Who we are, how we work, and what to expect – for everyone at Govianu.</p></div></div>' + gtabs +
+      '<section class="card vidcard"><div class="vhead"><b>How Govianu works – employee onboarding</b><span>3 min · with sound</span></div>' +
+      '<div class="vbox"><video id="gvid" controls preload="metadata" playsinline src="' + base + '/govianu-works.mp4?v=1"></video><p class="meta" id="gvmiss" hidden style="padding:1rem">The video is being added – check back soon.</p></div></section>' +
+      '<div class="grid g2" style="margin-top:1rem"><section class="card"><h2>Your first days</h2>' +
+        step("#", "Meet your team", "Your department head and HR take you through your role, your tasks and the people you work with.") +
+        step("#", "Learn the dashboard", "Open <b>How the dashboard works</b> (the other tab) and watch the three-minute video. Everything you do each day is in the dashboard.") +
+        step("#", "Know the projects", "Open <b>Projects</b> to see every Govianu project, where it stands and who looks after it.") +
+        step("#", "Ask when you are stuck", "Ask your team or HR – nobody expects you to know everything in the first week.") +
+      '</section><section class="card"><h2>How we work</h2>' +
+        step("", "On time, every day", "Log in for the day when you reach the office, send your POA in the morning and your DPR before you leave.") +
+        step("", "Every lead gets a call", "When a lead alert comes on WhatsApp or email, call the person the same day and mark how it went in the dashboard.") +
+        step("", "Update every 3 hours", "Answer the 3-hour check: what you did and what you will do next. It goes to HR.") +
+        step("", "Leave and permission on the dashboard", "Ask under <b>Leave & permission</b>, not on WhatsApp.") +
+      "</section></div>";
+    var gv = document.getElementById("gvid"); gv.onerror = function(){ gv.hidden = true; document.getElementById("gvmiss").hidden = false; };
+    wire(); return;
+  }
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Guidance</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div></div>' + gtabs +
     '<section class="card vidcard"><div class="vhead"><b>Govianu CRM – employee training</b><span>3 min · with sound</span></div>' +
       '<div class="vbox"><video id="hvid" controls preload="metadata" playsinline poster="' + base + '/how-it-works.jpg?v=7" src="' + base + '/how-it-works.mp4?v=7"></video></div>' +
       '<div class="chaps" role="list">' + chaps.map(function(c, i){ return '<button type="button" role="listitem" data-ch="' + i + '">' + esc(c[1]) + " <span>" + mmss(c[0]) + "</span></button>"; }).join("") + "</div></section>" +
@@ -3629,6 +3655,7 @@ function helpPage(){
   var v = document.getElementById("hvid"), btns = V().querySelectorAll("[data-ch]");
   btns.forEach(function(b){ b.onclick = function(){ v.currentTime = chaps[+b.dataset.ch][0]; v.play(); v.scrollIntoView({behavior: "smooth", block: "center"}); }; });
   v.ontimeupdate = function(){ var cur = 0; chaps.forEach(function(c, i){ if (v.currentTime >= c[0]) cur = i; }); btns.forEach(function(b, i){ b.classList.toggle("on", i === cur && v.currentTime > 0); }); };
+  wire();
 }
 
 /* ───────── leave and comp-off ───────── */
