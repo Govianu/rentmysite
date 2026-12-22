@@ -1541,17 +1541,21 @@ async function ivSyncOne(id) {
   let raw;
   try { raw = await userSheetFetch(src.id); } catch (e) { Object.assign(src, { at: now(), error: e.message }); save(); throw e; }
   const mine = ivList().filter((x) => ivMine(x, u)), byKey = new Map(mine.map((x) => [IV.keyOf(x), x]));
-  let added = 0, updated = 0; const tabs = {};
+  let added = 0, updated = 0; const tabs = {}, seen = new Set(), meets = [];
   for (const t of raw.tabs || []) {
     if (SECRET_TAB.test(t.title)) continue;
+    meets.push(...IV.meetings(t.values, t.title));
     const p = IV.parseRows(t.values, t.title);
-    if (!p.items.length) continue;
-    tabs[t.title] = { hi: p.hi, map: p.map };
+    if (p.hi < 0) continue;
+    tabs[t.title] = { hi: p.hi, map: p.map, calls: Boolean(p.calls) };
+    // a calling log goes back months: only its last 45 days become interview cards (the whole sheet is under My sheet)
+    const cut = p.calls ? new Date(Date.now() - 45 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) : '';
     for (const { row, filled, c } of p.items) {
+      if (cut && (c.date || '') < cut) continue;
       const k = IV.keyOf(c), at = { sheet: src.id, tab: t.title, row };
       let x = byKey.get(k) || mine.find((y) => y.src && y.src.sheet === src.id && y.src.tab === t.title && y.src.row === row && y.name.toLowerCase() === c.name.toLowerCase());
-      if (!x) { x = { id: uid(), ...c, at: now(), by: u.name + ' (import)', byId: u.id, src: at }; ivList().push(x); mine.push(x); byKey.set(k, x); added++; continue; }
-      x.src = at;
+      if (!x) { x = { id: uid(), ...c, at: now(), by: u.name + ' (import)', byId: u.id, src: at }; ivList().push(x); mine.push(x); byKey.set(k, x); seen.add(x.id); added++; continue; }
+      x.src = at; seen.add(x.id);
       if (x.sheetDirty) continue; // a dashboard change not in the sheet yet: the dashboard's stays
       let ch = false;
       for (const [f, col] of Object.entries(IV.SHEET_KEY)) {
@@ -1561,15 +1565,48 @@ async function ivSyncOne(id) {
       if (ch) { x.syncedAt = now(); updated++; }
     }
   }
-  Object.assign(src, { at: now(), error: '', title: raw.title || src.title || '', tabs });
+  // rows that came from this sheet before but are no longer interviews there (an older import read every call, or an
+  // email list, as an interview): gone, unless someone has worked on them in the dashboard
+  const before = ivList().length;
+  db.interviews = ivList().filter((x) => !(x.byId === u.id && x.src?.sheet === src.id && / \(import\)$/.test(x.by || '') && !seen.has(x.id) && !x.sentAt && !x.decision && !x.hrRating && !x.sheetDirty && !x.editedAt));
+  const removed = before - ivList().length;
+  // what is scheduled: interviews still to happen (from the candidate tabs) and meetings (a Meetings tab)
+  const from = new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const ivs = ivList().filter((x) => ivMine(x, u) && x.src?.sheet === src.id && x.status === 'scheduled' && x.date >= from)
+    .map((x) => ({ kind: 'interview', date: x.date, time: x.time || '', title: x.name, detail: [x.role, x.phone && '+' + x.phone].filter(Boolean).join(' · '), tab: x.src.tab, row: x.src.row }));
+  const sched = [...ivs, ...meets.filter((m) => m.date >= from)].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 300);
+  Object.assign(src, { at: now(), error: '', title: raw.title || src.title || '', tabs, sched, office: Boolean(raw.office) });
   save();
-  return { added, updated, tabs: Object.keys(tabs).length };
+  schedMail(u, sched).catch((e) => console.error('[sched mail]', e.message));
+  return { added, updated, removed, tabs: Object.keys(tabs).length, meetings: meets.length, scheduled: sched.filter((x) => x.date >= today()).length };
+}
+// ── Scheduled interviews and meetings → one email (to db.settings.schedMailTo, else the interview list, else the admins)
+// as soon as they appear in the person's sheet – only ones today or later, each once.
+const schedKey = (uid, x) => [uid, x.kind, String(x.title).toLowerCase().replace(/\s+/g, ' '), x.date].join('|');
+async function schedMail(u, sched) {
+  const sent = (db.settings.schedMailed ||= {}), t = today();
+  for (const [k, at] of Object.entries(sent)) if (now() - at > 40 * 864e5) delete sent[k];
+  const fresh = sched.filter((x) => x.date >= t && !sent[schedKey(u.id, x)]);
+  if (!fresh.length) return 0;
+  const to = db.settings.schedMailTo || db.settings.interviewMailTo || admins().map((a) => a.email).filter(Boolean).join(', ');
+  for (const x of fresh) sent[schedKey(u.id, x)] = now();
+  save();
+  if (!to) return 0;
+  const nI = fresh.filter((x) => x.kind === 'interview').length, nM = fresh.length - nI;
+  const what = [nI && `${nI} interview${nI === 1 ? '' : 's'}`, nM && `${nM} meeting${nM === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+  const dayText = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const L = [`${u.name} has scheduled ${what}:`, ''];
+  for (const x of fresh) L.push(`• ${dayText(x.date)}${x.time ? ' ' + x.time : ''} – ${x.kind === 'interview' ? 'Interview: ' : 'Meeting: '}${x.title}${x.detail ? ' (' + x.detail + ')' : ''}`);
+  L.push('', `From ${u.name}'s sheet. Today's list is on the dashboard (My day): https://hub.govianu.com/crm`);
+  await deliver(to, `${u.name}: ${what} scheduled`, L.join('\n'));
+  return fresh.length;
 }
 // a change made in the dashboard → the candidate's row in the sheet
 async function ivPush(x, fields, oldName) {
   const s = x.src; if (!s) return '';
   const src = Object.values(ivSrc()).find((v) => v.id === s.sheet), t = src?.tabs?.[s.tab];
   if (!t) return '';
+  if (t.calls) return ''; // a calling log: its Status / Feedback columns are call notes – not overwritten from here
   const keys = fields.filter((f) => IV.SHEET_KEY[f] && t.map[IV.SHEET_KEY[f]] !== undefined);
   if (!keys.length) return '';
   try {
@@ -1584,33 +1621,76 @@ async function ivPush(x, fields, oldName) {
   } catch (e) { x.sheetDirty = true; return ivSheetErr(e); }
 }
 setInterval(() => { (async () => { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); })(); }, 10 * 60e3).unref();
+// whose sheet: your own – or, for the admin, an HR person's (?uid= / body.uid)
+const ivWho = (req) => {
+  const id = String(req.body?.uid || req.query?.uid || '');
+  if (!id || id === req.u.id) return req.u;
+  const u = req.u.role === 'admin' && userById(id);
+  if (!u || !canAssign(u)) throw err(403, 'Only the admin can do this for someone else');
+  return u;
+};
 router.post('/api/interviews/import', h(async (req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const link = String(req.body.url || ivSrc()[req.u.id]?.link || (db.settings.interviewSheets || {})[req.u.id] || '').trim(), m = link.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
+  const who = ivWho(req);
+  const link = String(req.body.url || ivSrc()[who.id]?.link || (db.settings.interviewSheets || {})[who.id] || '').trim(), m = link.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
   if (!m) throw err(400, 'Paste the Google Sheet link');
-  const before = ivSrc()[req.u.id];
-  ivSrc()[req.u.id] = { ...(before?.id === m[1] ? before : {}), id: m[1], link };
+  const before = ivSrc()[who.id];
+  ivSrc()[who.id] = { ...(before?.id === m[1] ? before : {}), id: m[1], link };
   let r;
-  try { r = await ivSyncOne(req.u.id); } catch (e) { if (before) ivSrc()[req.u.id] = before; else delete ivSrc()[req.u.id]; save(); throw e; }
-  if (!r.tabs) { if (before) ivSrc()[req.u.id] = before; else delete ivSrc()[req.u.id]; save(); throw err(400, 'No tab with a candidate heading row (Name, Phone, Date, Role…) was found in that sheet'); }
-  (db.settings.interviewSheets ||= {})[req.u.id] = link; save();
-  return { added: r.added, skipped: r.updated, updated: r.updated, tabs: r.tabs };
+  try { r = await ivSyncOne(who.id); } catch (e) { if (before) ivSrc()[who.id] = before; else delete ivSrc()[who.id]; save(); throw e; }
+  if (!r.tabs && !r.meetings) { if (before) ivSrc()[who.id] = before; else delete ivSrc()[who.id]; save(); throw err(400, 'No interview tab (Name with Position or Status) or Meetings tab (Date and Meeting details) was found in that sheet'); }
+  (db.settings.interviewSheets ||= {})[who.id] = link; save();
+  return { added: r.added, skipped: r.updated, updated: r.updated, removed: r.removed, tabs: r.tabs, meetings: r.meetings, scheduled: r.scheduled };
+}));
+// the admin: every HR person and their linked sheet
+router.get('/api/interviews/sheets', h((req) => {
+  if (req.u.role !== 'admin') throw err(403, 'Admin only');
+  return { people: db.users.filter((u) => u.active !== false && u.role === 'hr').map((u) => { const s = ivSrc()[u.id]; return { id: u.id, name: u.name, sheet: s ? { title: s.title || '', link: s.link, at: s.at || 0, error: s.error || '', office: Boolean(s.office), scheduled: (s.sched || []).filter((x) => x.date >= today()).length } : null }; }), mailTo: db.settings.schedMailTo || '' };
+}));
+// today's (and coming) interviews and meetings from the sheets: your own – the admin sees everyone's
+router.get('/api/schedule', h((req) => {
+  const t = today(), all = req.u.role === 'admin';
+  const people = Object.entries(ivSrc()).filter(([id]) => all || id === req.u.id).map(([id, s]) => ({ id, name: userById(id)?.name || '', items: (s.sched || []).filter((x) => x.date >= t).slice(0, 60) })).filter((p) => p.name && p.items.length);
+  return { today: t, people, all };
+}));
+router.post('/api/schedule/settings', h((req) => {
+  if (req.u.role !== 'admin') throw err(403, 'Admin only');
+  const list = String(req.body?.mailTo || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (list.some((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) throw err(400, 'Check the email address');
+  db.settings.schedMailTo = list.join(', '); save();
+  return { mailTo: db.settings.schedMailTo };
 }));
 router.post('/api/interviews/sync', h(async (req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  if (!ivSrc()[req.u.id]) throw err(400, 'Import your sheet first');
-  return ivSyncOne(req.u.id);
+  const who = ivWho(req);
+  if (!ivSrc()[who.id]) throw err(400, 'Import the sheet first');
+  return ivSyncOne(who.id);
 }));
 // the sheet as it is (every tab), to show and edit like Google Sheets
 router.get('/api/interviews/sheetview', h(async (req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const src = ivSrc()[req.u.id]; if (!src) throw err(400, 'Import your sheet first');
+  const who = ivWho(req), src = ivSrc()[who.id]; if (!src) throw err(400, 'Import the sheet first');
   const raw = await userSheetFetch(src.id);
-  return { title: raw.title || src.title || '', link: src.link, tabs: (raw.tabs || []).filter((t) => !SECRET_TAB.test(t.title)).map((t) => ({ title: t.title, values: (t.values || []).slice(0, 1000).map((r) => (r || []).slice(0, 40).map((c) => (c == null ? '' : String(c)))) })) };
+  const tabs = (raw.tabs || []).filter((t) => !SECRET_TAB.test(t.title)).map((t) => {
+    let last = '';
+    const all = (t.values || []).slice(0, 3000).map((r) => (r || []).slice(0, 40).map((c) => IV.cellText(c).trim()));
+    const head = all[0] || [], rows = [];
+    all.forEach((r, i) => {
+      while (r.length && !r[r.length - 1]) r.pop();
+      if (!r.length) return;
+      const isHead = i > 0 && head.length && r.length > 2 && r.every((c, j) => !c || c.toLowerCase() === String(head[j] || '').toLowerCase());
+      rows.push({ n: i + 1, v: r, head: i === 0 || isHead });
+      for (const c of r.slice(0, 4)) { const d = /\d{4}|[a-z]{3}/i.test(c) ? IV.day(c) : ''; if (d && d <= today() && d > last) last = d; }
+    });
+    return { title: t.title, rows: rows.slice(0, 1500), cols: Math.min(40, Math.max(1, ...rows.map((r) => r.v.length))), last };
+  }).filter((t) => t.rows.length);
+  // open on the tab with the newest dates (this month's) – else the first
+  const latest = tabs.reduce((b, t, i) => (t.last > (tabs[b]?.last || '') ? i : b), 0);
+  return { who: who.name, title: raw.title || src.title || '', link: src.link, office: Boolean(raw.office), latest, tabs: tabs.map(({ last, ...t }) => t) };
 }));
 router.post('/api/interviews/sheetcell', h(async (req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const src = ivSrc()[req.u.id]; if (!src) throw err(400, 'Import your sheet first');
+  const src = ivSrc()[ivWho(req).id]; if (!src) throw err(400, 'Import the sheet first');
   const tab = String(req.body.tab || ''), row = Math.floor(Number(req.body.row)), col = Math.floor(Number(req.body.col)), value = String(req.body.value ?? '').slice(0, 2000);
   if (!tab || SECRET_TAB.test(tab) || !(row >= 1 && row <= 5000) || !(col >= 0 && col < 200)) throw err(400, 'That cell cannot be changed');
   try {
@@ -1618,7 +1698,7 @@ router.post('/api/interviews/sheetcell', h(async (req) => {
     if (!api) throw new Error('Google access is not set up on the server');
     await api.update([{ range: `${qTab(tab)}!${colA(col)}${row}`, values: [[value]] }]);
   } catch (e) { throw err(400, ivSheetErr(e).replace(/^Saved in the dashboard, but the sheet was not changed[ –:]*/, 'Not saved – ').replace(/^Saved in the dashboard\. /, 'Not saved. ')); }
-  const r = await ivSyncOne(req.u.id).catch(() => null);
+  const r = await ivSyncOne(ivWho(req).id).catch(() => null);
   return { ok: true, ...(r || {}) };
 }));
 router.patch('/api/tasks/:id', h((req) => {
@@ -2800,7 +2880,7 @@ async function officeFetch(c, id) {
   const buf = Buffer.from(r.data);
   if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw err(400, 'This Drive file is not an .xlsx sheet – add a Google Sheet instead');
   const tabs = require('./xlsx').readXlsxSheets(buf).filter((t) => !SECRET_TAB.test(t.name)).slice(0, 30).map((t) => ({ title: t.name, values: (t.rows || []).slice(0, 3000) }));
-  return { title: name.replace(/\.xlsx?$/i, ''), tabs };
+  return { title: name.replace(/\.xlsx?$/i, ''), tabs, office: true };
 }
 const userSheetReader = async (id, fresh) => {
   const hit = userSheetCache.get(id);

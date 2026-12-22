@@ -54,29 +54,100 @@ function headMap(head) {
   });
   return map;
 }
-// rows of a sheet tab → candidates. The heading row is the first row (of the first 6) that names a candidate column.
-// with the sheet row of each candidate (1-based), the heading row and which column is which – for the two-way sync
+// a cell as people see it: Excel numbers come as 1.0 / 7.679373061E9 – show 1 / 7679373061
+function cellText(v) {
+  let t = v == null ? '' : String(v);
+  if (/^-?\d+\.0+$/.test(t)) t = t.replace(/\.0+$/, '');
+  else if (/^\d(\.\d+)?e\+?\d+$/i.test(t)) { const n = Number(t); if (Number.isSafeInteger(n)) t = String(n); }
+  return t;
+}
+// a heading row: names the candidate column and at least one of phone / date / position
+const isHead = (m) => m.name !== undefined && (m.phone !== undefined || m.date !== undefined || m.role !== undefined);
+// a call outcome (a calling log, not an interview list): RNR, interested, call back, not interested …
+const CALL_RE = /^(rnr|r\.n\.r|in?tre?st|interest|call\s*back|not\s*(in?tre?st|interest|reach|pick)|switch|busy|no\s*response|wrong|hold|ringing)/i;
+// text that says an interview is (or was) on
+const IV_RE = /(will|to|shall|going\s*to)\s+(attend|come)|interview|attended|selected|joined|join\s*on|schedul/i;
+const NOT_IV = /already\s*done\s*with|not\s*(in?tre?st|interest)/i;
+const WD = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+// the interview day from a call note: "today", "tomorrow", "Tuesday", "24/12" – else the day of the call
+function ivDay(base, text) {
+  if (!base) return '';
+  const t = String(text || '').toLowerCase(), d = new Date(base + 'T12:00:00Z');
+  const m = t.match(/\b(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?\b/);
+  if (m) { const y = m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : base.slice(0, 4); const r = `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; if (!isNaN(Date.parse(r))) return r; }
+  if (/tomorrow|tmrw|tommorow|tomorow/.test(t)) d.setUTCDate(d.getUTCDate() + 1);
+  else if (!/today/.test(t)) { const w = t.match(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*day\b/); if (w) d.setUTCDate(d.getUTCDate() + ((WD[w[1]] - d.getUTCDay() + 7) % 7)); }
+  return d.toISOString().slice(0, 10);
+}
+// rows of a sheet tab → candidates. The heading row is the first row (of the first 6) that names a candidate column
+// and a position or status column (so an email list with names is not read as interviews). A tab that is a calling
+// log (most statuses are call outcomes) gives only the rows that say an interview is on. Repeated heading rows
+// (a new block each day) are skipped. With the sheet row of each candidate (1-based) – for the two-way sync.
 function parseRows(values, tab = '') {
-  const rows = (values || []).map((r) => (r || []).map((c) => (c == null ? '' : String(c))));
+  const rows = (values || []).map((r) => (r || []).map((c) => cellText(c)));
   let hi = -1, map = {};
-  for (let i = 0; i < Math.min(6, rows.length); i++) { const m = headMap(rows[i]); if (m.name !== undefined && (m.phone !== undefined || m.date !== undefined || m.role !== undefined)) { hi = i; map = m; break; } }
+  for (let i = 0; i < Math.min(6, rows.length); i++) { const m = headMap(rows[i]); if (isHead(m) && (m.role !== undefined || m.status !== undefined || m.time !== undefined || m.interviewer !== undefined || (/interview/i.test(tab) && !/e-?mail|mail\s*id/i.test(tab)))) { hi = i; map = m; break; } }
   if (hi < 0) return { hi, map, items: [] };
-  const items = [];
+  const headName = clean(rows[hi][map.name]).toLowerCase(), last = Math.max(...Object.values(map));
+  const items = [], heads = [];
+  let cur = '';
   rows.forEach((r, j) => {
     if (j <= hi) return;
     const g = (k) => (map[k] === undefined ? '' : clean(r[map[k]]));
     const name = g('name');
-    if (!name || /^(total|name|candidate)$/i.test(name)) return;
+    if (name && name.toLowerCase() === headName) { heads.push(j + 1); return; }
+    if (!name || /^(total|name|candidate|candidate name|sl\.?\s*no)$/i.test(name)) return;
+    const d = day(g('date')); if (d) cur = d;
     const st = g('status').toLowerCase();
     const filled = Object.keys(map).filter((k) => g(k));
-    items.push({ row: j + 1, filled, c: {
-      name, phone: digits(g('phone')), email: g('email').toLowerCase(), role: g('role'), dept: g('dept'), date: day(g('date')), time: g('time'), mode: g('mode'),
+    // the status column onwards (feedback, remarks and the unnamed columns after them)
+    const said = r.slice(map.status !== undefined ? map.status : last + 1).map((c) => clean(c)).filter(Boolean).join(' · ');
+    items.push({ row: j + 1, filled, said, c: {
+      name, phone: digits(g('phone')), email: g('email').toLowerCase(), role: g('role'), dept: g('dept'), date: d || cur, time: g('time'), mode: g('mode'),
       interviewer: g('interviewer'), notes: g('notes', 600), source: g('source') || (tab ? 'Sheet: ' + tab : 'Sheet'),
       status: /not\s*(come|attend)|no\s*show|absent/.test(st) ? 'noshow' : /resched/.test(st) ? 'resched' : /cancel/.test(st) ? 'cancelled' : /attend|done|taken|complet|select|reject|hold/.test(st) ? 'done' : 'scheduled',
       hrRating: score(g('rating')),
     } });
   });
-  return { hi, map, items };
+  const calls = items.length >= 5 && !/interview/i.test(tab) && map.status !== undefined && items.filter((x) => CALL_RE.test(g0(x, map, rows))).length >= Math.max(3, 0.3 * items.filter((x) => g0(x, map, rows)).length);
+  if (calls) {
+    const keep = [];
+    for (const x of items) {
+      if (!IV_RE.test(x.said) || NOT_IV.test(x.said)) continue;
+      const t = x.said.toLowerCase();
+      x.c.status = /not\s*(come|attend)|did\s*n.?t\s*come|no\s*show/.test(t) ? 'noshow' : /attended|selected|joined|reject|taken/.test(t) ? 'done' : 'scheduled';
+      x.c.date = ivDay(x.c.date, x.said);
+      x.c.notes = clean(x.said, 600);
+      x.filled = x.filled.filter((k) => k !== 'status' && k !== 'notes');
+      keep.push(x);
+    }
+    return { hi, map, items: keep, calls: true, heads, total: items.length };
+  }
+  return { hi, map, items, heads };
+}
+const g0 = (x, map, rows) => clean((rows[x.row - 1] || [])[map.status]);
+// meetings someone keeps in their sheet (a tab named Meetings / Schedule with a date and a details column)
+function meetings(values, tab = '') {
+  if (!/meet|schedul|appoint|visit/i.test(tab)) return [];
+  const rows = (values || []).map((r) => (r || []).map((c) => cellText(c)));
+  let hi = -1, m = {};
+  for (let i = 0; i < Math.min(6, rows.length); i++) {
+    const r = rows[i].map((c) => clean(c, 60));
+    const f = (re) => r.findIndex((c) => re.test(c));
+    const o = { date: r.findIndex((c) => /date|day/i.test(c) && !/month|birth/i.test(c)), what: f(/meeting|detail|agenda|subject|purpose|with|client|party|title/i), status: f(/status/i), time: f(/time|slot/i), where: f(/venue|place|location|where/i), note: f(/remark|note|out\s*come/i) };
+    if (o.date >= 0 && o.what >= 0) { hi = i; m = o; break; }
+  }
+  if (hi < 0) return [];
+  const out = [];
+  rows.forEach((r, j) => {
+    if (j <= hi) return;
+    const g = (k) => (m[k] >= 0 ? clean(r[m[k]], 300) : '');
+    const what = g('what'), d = day(g('date')), st = g('status');
+    if (!what || !d || /^(meeting|details)/i.test(what)) return;
+    if (/taken|done|complet|cancel|closed|over|held/i.test(st)) return;
+    out.push({ kind: 'meeting', date: d, time: g('time'), title: what, detail: [g('where'), st].filter(Boolean).join(' · '), tab, row: j + 1 });
+  });
+  return out;
 }
 function parse(values, tab = '') { return parseRows(values, tab).items.map((x) => x.c); }
 // a CRM field → its sheet column (headMap key), and the value written back to the sheet
@@ -139,4 +210,4 @@ function view(x) {
   const steps = x.onboarding || {};
   return { ...x, statusText: STATUS[x.status] || x.status, decisionText: x.decision ? DECISION[x.decision] : '', stage: x.decision === 'select' ? (steps.joined ? 'joined' : 'onboarding') : x.decision ? 'decided' : x.sentAt ? 'waiting' : 'calls' };
 }
-module.exports = { parseRows, SHEET_KEY, sheetValue, STATUS, DECISION, STEPS, SCORES, GOOD, parse, parseText, score, overall, summary, day, digits, keyOf, view, clean };
+module.exports = { cellText, meetings, ivDay, parseRows, SHEET_KEY, sheetValue, STATUS, DECISION, STEPS, SCORES, GOOD, parse, parseText, score, overall, summary, day, digits, keyOf, view, clean };
