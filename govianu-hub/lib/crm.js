@@ -818,6 +818,45 @@ router.post('/api/webhooks/wa-sim', express.json({ limit: '2mb' }), (req, res) =
   res.json({ ok: true, counted: n });
 });
 
+// ───────── Govianu pop-up helper (Windows tray program, public/govianu-helper.ps1). Each laptop gets its own key when
+// the person downloads the setup file from My day; only a hash of the key is kept (db.helpers). The helper asks
+// /api/helper/state every minute and shows the 3-hour check (red) and new lead alerts (blue) on top of every app.
+const helperHash = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
+function helperUser(req) {
+  const k = String(req.get('x-helper-key') || '');
+  const d = k.length > 20 && (db.helpers || []).find((x) => x.hash === helperHash(k));
+  const u = d && userById(d.uid);
+  if (!u || u.active === false) { const e = new Error('This laptop is switched off – get the helper again from the dashboard'); e.status = 401; throw e; }
+  if (now() - (d.seen || 0) > 600_000) { d.seen = now(); save(); }
+  return u;
+}
+// pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
+function myAlerts(u) {
+  const s = u.role === 'admin' ? null : worktime.state(u);
+  return (db.alertInbox?.[u.id] || []).filter((x) => !x.seenAt && (!s || (s.working && x.at >= s.inAt)));
+}
+// the setup file: a plain, readable Windows batch file – writes this laptop's key, fetches the installer and runs it
+function helperSetup(base, key) {
+  return ['@echo off', 'echo Setting up Govianu pop-ups on this laptop...', 'set "D=%LOCALAPPDATA%\\GovianuHelper"', 'if not exist "%D%" mkdir "%D%"',
+    `>"%D%\\config.txt" echo ${base}`, `>>"%D%\\config.txt" echo ${key}`,
+    `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol='Tls12'; Invoke-WebRequest -UseBasicParsing -Uri '${base}/helper-install.ps1' -OutFile (Join-Path $env:LOCALAPPDATA 'GovianuHelper\\install.ps1')"`,
+    'if errorlevel 1 goto bad',
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%D%\\install.ps1"',
+    'if errorlevel 1 goto bad',
+    'echo.', 'echo Done! A green G appears near the clock in a few seconds.', 'echo The 3-hour check and new lead alerts will now pop up on top of your screen.', 'echo You can close this window.', 'timeout /t 15 >nul', 'exit /b 0',
+    ':bad', 'echo.', 'echo Something went wrong - check the internet, then send a screenshot of this window to the admin.', 'pause', 'exit /b 1', ''].join('\r\n');
+}
+const T12 = (ms) => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+router.get('/helper.ps1', (req, res) => res.set('Cache-Control', 'no-store').type('text/plain; charset=utf-8').sendFile(path.join(__dirname, '..', 'public', 'govianu-helper.ps1')));
+router.get('/helper-install.ps1', (req, res) => res.set('Cache-Control', 'no-store').type('text/plain; charset=utf-8').sendFile(path.join(__dirname, '..', 'public', 'govianu-helper-install.ps1')));
+router.get('/api/helper/state', h((req) => {
+  const u = helperUser(req), s = worktime.state(u);
+  const line = s.loggedOut ? 'logged out for the day' : !s.working ? 'not logged in for the day' : s.checkDue ? '3-hour check due' : s.dueAt ? 'next check ' + T12(s.dueAt) : 'on';
+  return { name: u.name, email: u.email || '', working: s.working, loggedOut: s.loggedOut, checkDue: Boolean(s.checkDue), checkEvery: s.checkEvery || 180, dueAt: s.dueAt, line, alerts: myAlerts(u).slice(-10).map((x) => ({ id: x.id, at: x.at, title: x.title, text: x.text })) };
+}));
+router.post('/api/helper/now', express.json(), h((req) => { const u = helperUser(req); worktime.checkIn(u, { did: req.body?.did, next: req.body?.next }); return { ok: true }; }));
+router.post('/api/helper/seen', h((req) => { const u = helperUser(req); for (const x of db.alertInbox?.[u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
+
 // Everything below needs a signed-in employee
 // the page's version: changes when crm.html changes (an update + restart) – open pages reload themselves
 const HUB_BUILD = (() => { try { return String(Math.round(fs.statSync(path.join(__dirname, '..', 'public', 'crm.html')).mtimeMs)); } catch { return String(Date.now()); } })();
@@ -1442,10 +1481,18 @@ router.post('/api/potsheet', mgr, h(async (req) => {
   return link ? potSheetTick() : { added: 0 };
 }));
 // pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
-router.get('/api/my-alerts', h((req) => {
-  const s = req.u.role === 'admin' ? null : worktime.state(req.u);
-  return { email: req.u.email || '', items: (db.alertInbox?.[req.u.id] || []).filter((x) => !x.seenAt && (!s || (s.working && x.at >= s.inAt))) };
+router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', items: myAlerts(req.u) })));
+// the pop-up helper's setup file for this person: a .cmd that writes the key, fetches the helper and starts it with Windows
+router.post('/api/helper/new', h((req, res) => {
+  const key = 'gh_' + crypto.randomBytes(24).toString('hex');
+  db.helpers = [...(db.helpers || []).filter((x) => userById(x.uid)), { id: crypto.randomBytes(6).toString('hex'), uid: req.u.id, hash: helperHash(key), at: now() }];
+  save();
+  const host = req.get('host') || 'hub.govianu.com';
+  const base = `${/^(localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}${req.baseUrl}`;
+  res.type('text/plain').send(helperSetup(base, key));
 }));
+router.get('/api/helper/mine', h((req) => ({ devices: (db.helpers || []).filter((x) => x.uid === req.u.id).map((x) => ({ id: x.id, at: x.at, seen: x.seen || null })) })));
+router.post('/api/helper/off', h((req) => { db.helpers = (db.helpers || []).filter((x) => x.uid !== req.u.id); save(); return { ok: true }; }));
 router.post('/api/my-alerts/seen', h((req) => { for (const x of db.alertInbox?.[req.u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 router.post('/api/interviews/send-good', h(async (req) => { if (!canAssign(req.u)) throw err(403, 'HR or admin only'); return ivSendGood(req.u.name + ' (rated 3.5+)', req.u.id); }));
 setInterval(() => {

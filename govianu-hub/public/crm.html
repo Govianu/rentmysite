@@ -375,6 +375,7 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .gst td{border:1px solid #e1e3e6;padding:.25rem .45rem;min-width:7rem;max-width:22rem;white-space:pre-wrap;vertical-align:top;outline:none}.gst td.gh{font-weight:600;background:#f1f5f2}
 .gst td:focus{box-shadow:inset 0 0 0 2px #1a73e8;background:#fff}.gst td.saving{background:#fff8e1}.gst td.saved{background:#e6f4ea}
 .gtabs{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.5rem}.gtabs button{border:1px solid #dadce0;background:#fff;border-radius:4px 4px 8px 8px;padding:.3rem .8rem;font-size:.82rem;cursor:pointer}.gtabs button.on{background:#e8f0fe;color:#1a73e8;border-color:#1a73e8;font-weight:600}
+.ghdlg{max-width:540px;border:0;border-radius:14px;padding:1.4rem 1.6rem;box-shadow:0 20px 60px rgba(0,0,0,.3)}.ghdlg h3{margin:0 0 .5rem}.ghdlg ol{padding-left:1.2rem;line-height:1.6}.ghdlg .ghbtns{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem}.ghdlg::backdrop{background:rgba(10,20,40,.45)}
 .pipbtn{position:fixed;right:16px;bottom:16px;z-index:900;background:#14203a;color:#fff;border:0;border-radius:999px;padding:.6rem 1rem;font-weight:600;font-size:.9rem;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer}.pipbtn:hover{background:#1f2f52}
 @media (max-width:800px){.pipbtn{display:none}}
 .albigwrap{background:rgba(17,24,39,.72)!important}.albig{max-width:min(720px,calc(100vw - 20px))!important;padding:0!important;overflow:hidden;max-height:calc(100vh - 20px);display:flex;flex-direction:column}
@@ -2241,13 +2242,36 @@ var PIP_CSS = "body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans
   "pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.4;margin:0;background:#f5f7fa;border-radius:8px;padding:8px 10px}";
 function pipClose(){ var w = PIP; PIP = null; S.pipState = "idle"; try { if (w) w.close(); } catch (e) {} ["aldlg"].forEach(function(id){ var x = document.getElementById(id); if (x) x.remove(); }); var d = document.getElementById("wtdlg"); if (d && d.open) d.close(); wtBlink(false); pipBtn(); }
 function pipOk(){ return "documentPictureInPicture" in window; }
+// "Get pop-ups on this laptop": the Govianu pop-up helper for Windows (public/govianu-helper.ps1). The button shows on
+// Windows computers until the setup file has been downloaded on this browser.
+function ghKey(){ return "gh_done_" + (S.me && S.me.me ? S.me.me.id : ""); }
 function pipBtn(){
-  var b = document.getElementById("pipbtn");
-  if (!S.me || !pipOk() || PIP) { if (b) b.remove(); return; }
+  var b = document.getElementById("pipbtn"), win = /Windows/.test(navigator.userAgent) && !/Mobile|Android/.test(navigator.userAgent), done = false;
+  try { done = !!localStorage.getItem(ghKey()); } catch (e) {}
+  if (!S.me || !win || done) { if (b) b.remove(); return; }
   if (b) return;
-  b = document.createElement("button"); b.id = "pipbtn"; b.type = "button"; b.className = "pipbtn"; b.textContent = "📌 Keep Govianu on top";
-  b.title = "Opens a small window that stays above all your apps – the 3-hour check and new lead alerts pop up there";
-  b.onclick = pipOpen; document.body.appendChild(b);
+  b = document.createElement("button"); b.id = "pipbtn"; b.type = "button"; b.className = "pipbtn"; b.textContent = "🔔 Get pop-ups on this laptop";
+  b.title = "A small Govianu helper: the 3-hour check and new lead alerts pop up on top of every app – nothing to keep open";
+  b.onclick = ghOpen; document.body.appendChild(b);
+}
+function ghOpen(){
+  var d = document.getElementById("ghdlg");
+  if (!d) { d = document.createElement("dialog"); d.id = "ghdlg"; d.className = "ghdlg"; document.body.appendChild(d); }
+  d.innerHTML = '<h3>Pop-ups on this laptop</h3><p>A small Govianu helper runs quietly near the clock. When your 3-hour check is due a big red box appears on top of every app – fill it in right there. New lead alerts appear in blue. Nothing pops up before you log in for the day or after you log out. Nothing to keep open.</p>' +
+    '<ol><li>Click <b>Download</b> – a file <b>Govianu-popups-setup.cmd</b> is saved.</li><li>Open it from your Downloads. If Windows says <i>“Windows protected your PC”</i>, click <b>More info</b> → <b>Run anyway</b>.</li><li>A green <b>G</b> appears near the clock. Done – it starts by itself every time the laptop starts.</li></ol>' +
+    '<p class="muted">Windows only. Do it on your own laptop – the file is your personal key, don’t share it. Right-click the G for options.</p>' +
+    '<div class="ghbtns"><button class="btn" type="button" id="ghdl">Download</button><button class="btn ghost" type="button" id="ghoff">Switch off on all my laptops</button><button class="btn ghost" type="button" id="ghx">Close</button></div>';
+  d.querySelector("#ghx").onclick = function(){ d.close(); };
+  d.querySelector("#ghoff").onclick = function(){ api("/helper/off", {method: "POST"}).then(function(){ try { localStorage.removeItem(ghKey()); } catch (e) {} toast("Switched off – the pop-ups stop within a minute"); d.close(); pipBtn(); }).catch(fail); };
+  d.querySelector("#ghdl").onclick = function(){
+    var btn = this, hd = {}, as = tabAs(); if (as) hd["x-crm-as"] = as; btn.disabled = true;
+    fetch(API + "/helper/new", {method: "POST", headers: hd, credentials: "same-origin"}).then(function(r){ if (!r.ok) throw new Error("Could not make the file – please try again"); return r.text(); }).then(function(t){
+      var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], {type: "application/octet-stream"})); a.download = "Govianu-popups-setup.cmd"; document.body.appendChild(a); a.click(); a.remove();
+      try { localStorage.setItem(ghKey(), String(Date.now())); } catch (e) {}
+      btn.disabled = false; toast("Downloaded – now open Govianu-popups-setup.cmd from your Downloads"); pipBtn();
+    }).catch(function(e){ btn.disabled = false; fail(e); });
+  };
+  d.showModal();
 }
 function pipOpen(){
   if (!pipOk()) { toast("Use Chrome or Edge on a computer for this"); return; }
@@ -3752,7 +3776,7 @@ function helpPage(){
     var gv = document.getElementById("gvid"); gv.onerror = function(){ gv.hidden = true; document.getElementById("gvmiss").hidden = false; };
     wire(); return;
   }
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Guidance</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div></div>' + gtabs +
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Guidance</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div>' + (/Windows/.test(navigator.userAgent) ? '<button class="btn" type="button" onclick="ghOpen()">🔔 Pop-ups on this laptop</button>' : '') + '</div>' + gtabs +
     '<section class="card vidcard"><div class="vhead"><b>Govianu CRM – employee training</b><span>3 min · with sound</span></div>' +
       '<div class="vbox"><video id="hvid" controls preload="metadata" playsinline poster="' + base + '/how-it-works.jpg?v=7" src="' + base + '/how-it-works.mp4?v=7"></video></div>' +
       '<div class="chaps" role="list">' + chaps.map(function(c, i){ return '<button type="button" role="listitem" data-ch="' + i + '">' + esc(c[1]) + " <span>" + mmss(c[0]) + "</span></button>"; }).join("") + "</div></section>" +
