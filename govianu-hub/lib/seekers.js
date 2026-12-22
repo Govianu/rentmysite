@@ -56,12 +56,22 @@ const kindOf = (text) => KINDS.find((k) => k.test(String(text || ''))) || null;
 // in a question. {{line}} carries it (no line breaks inside a variable).
 const HELLO = 'pmb_seeker_hello_v3';
 const HELLO_TEXT = 'Hi {{centre}}, {{line}}\n\nThis is PartnerMyBusiness, Bengaluru. Reply STOP if you\'d rather not get these.';
+// event VENDORS (performers, decorators …) don't book venues – they want gigs: we offer to suggest them to the families
+// and companies who book halls through us (and, for performers who can teach, a hall to run a kids' class)
+const VENDORS = [
+  ['magician', /magic|illusion/i], ['puppet show artist', /puppet/i], ['comedian', /comed|stand.?up/i], ['DJ', /\bdj\b|disc jockey/i],
+  ['anchor', /\banchor|emcee|\bmc\b|host for/i], ['live band', /\bband\b|live music|singer/i], ['caricature artist', /caricatur/i],
+  ['tattoo and face-painting artist', /tattoo|face.?paint/i], ['mehendi artist', /mehendi|mehndi|henna/i], ['bubble show artist', /bubble/i],
+  ['photographer', /photograph|videograph|candid/i], ['balloon decorator', /balloon/i], ['decorator', /decor|florist/i],
+  ['entertainer', /entertain|perform|artist|game|clown|kids show|tambola/i],
+];
+const vendorOf = (lead) => { if (lead?.kind && lead.kind !== 'events') return ''; const s = `${lead?.name || ''} ${lead?.category || ''} ${lead?.remarks || ''}`; return (VENDORS.find(([, re]) => re.test(s)) || [''])[0]; };
 const LINES = {
   events: [
-    [/wedding|mandap|bridal|sangeet|marriage/i, 'got a couple of banquet halls and lawns available around {area} for upcoming weddings and sangeets. Want me to send a few?'],
-    [/birthday|kid|party|baby/i, 'have a few party halls and clubhouses available around {area} for your next birthday or party booking. Interested?'],
-    [/corporate|mice|conference|launch|exhibit|flea|pop.?up/i, 'got some halls and rooftops available around {area} for your next corporate event or launch. Interested?'],
-    [/./, 'I have a few venues available around {area} for your next event, banquet halls, rooftops, lawns. Interested?'],
+    [/wedding|mandap|bridal|sangeet|marriage/i, 'when your clients need a banquet hall or lawn around {area}, book it through us and earn a share on every booking. Want me to send the options?'],
+    [/birthday|kid|party|baby/i, 'when your clients need a party hall or clubhouse around {area}, book it through us and earn a share on every booking. Want me to send the options?'],
+    [/corporate|mice|conference|launch|exhibit|flea|pop.?up/i, 'when your clients need a hall or rooftop around {area} for an event or launch, book it through us and earn a share on every booking. Want the options?'],
+    [/./, 'when your clients need a venue around {area}, banquet halls, rooftops, lawns, book it through us and earn a share on every booking. Want me to send the options?'],
   ],
   corporate: [
     [/offsite|outing|team.?building|resort|retreat/i, 'planning a team offsite soon? Got resorts and farmhouses near Bengaluru open on weekdays. Interested?'],
@@ -84,7 +94,11 @@ function lineFor(lead) {
   const list = LINES[lead.kind] || LINES.events;
   const about = `${lead.category || ''} ${lead.name || ''} ${lead.remarks || ''}`;
   const area = one(lead.area || '').slice(0, 40);
-  const line = (list.find(([re]) => re.test(about)) || list[list.length - 1])[1];
+  const v = (!lead.kind || lead.kind === 'events') && vendorOf(lead);
+  const line = v ? (/decorator|photographer/.test(v)
+      ? `families book party halls around {area} through us, and they need a good ${v}. Can we add you to the ones we suggest? A few photos and your rates is all we need.`
+      : `families book party halls around {area} through us, and we'd like a good ${v} to suggest to them. Can we add you to our list? Just send your rates.`)
+    : (list.find(([re]) => re.test(about)) || list[list.length - 1])[1];
   return area ? line.replace('{area}', area) : line.replace(' around {area}', ' near you').replace('{area}', 'Bengaluru');
 }
 // for someone who filled the Need a space form without talking to us first
@@ -266,5 +280,5 @@ async function sendThanks(lead) {
   return 'sent';
 }
 
-module.exports = { lineFor, KINDS, KIND, kindOf, TEMPLATES, HELLO, THANKS, FORM_URL, isSeeker, firstMessage, formLink, approvedNow, templateStatus, createTemplates,
+module.exports = { vendorOf, lineFor, KINDS, KIND, kindOf, TEMPLATES, HELLO, THANKS, FORM_URL, isSeeker, firstMessage, formLink, approvedNow, templateStatus, createTemplates,
   importRows, importList, importSheet, stage, STAGES, stats, list, queue, unqueue, formFilled, sendThanks };
