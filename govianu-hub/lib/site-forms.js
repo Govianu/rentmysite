@@ -100,6 +100,15 @@ function createSiteForms(opts = {}) {
     } catch (e) {
       console.error('[site-forms] email failed:', e.message); // the enquiry is still saved in site-enquiries.jsonl
     }
+    // the visitor gets the brochure by email too (the new tab with the PDF is easy to miss or blocked on phones)
+    if (brochure && okEmail) {
+      const what = project || brochure.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      const link = DRIVE_ID.test(fileId) ? `https://drive.google.com/file/d/${fileId}/view` : '';
+      const phoneTxt = env.SITE_PHONE_TXT || '+91 80883 30330';
+      const body = `Hi ${name},\n\nThank you for your interest in ${what}.\n\n` + (link ? `Here is the brochure:\n${link}\n\n` : 'Our team will send you the brochure shortly.\n\n') +
+        `Our team will also call you to answer any questions or to plan a site visit. You can call us any time on ${phoneTxt}.\n\nGovianu\n${origin}`;
+      sendMail(email, `Your Govianu brochure – ${what}`, body, { brand: 'crm', replyTo: inbox(), fromName: 'Govianu' }).catch((e) => console.error('[site-forms] brochure email to the visitor failed:', e.message));
+    }
     if (brochure && DRIVE_ID.test(fileId)) return res.redirect(303, `https://drive.google.com/file/d/${fileId}/view`);
     return go('#enquiry-sent');
   });

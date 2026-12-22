@@ -1240,6 +1240,34 @@ async function ivSendGood(by = 'Auto (rated 3.5+)', byId = '') {
   if (to) await deliver(to, `Interviews: ${list.length} candidate${list.length === 1 ? '' : 's'} rated ${IV.GOOD}+ for your rating`, `These candidates were rated ${IV.GOOD} or more by HR and are waiting for your rating on the Govianu dashboard (Interviews → Waiting for your rating).\n\n` + list.map((x, i) => `${i + 1}. ${IV.summary(x)}`).join('\n\n') + '\n\nDashboard: https://hub.govianu.com/crm').catch((e) => console.error('[interviews mail]', e.message));
   return { sent: list.length, to };
 }
+// ── WhatsApp alerts that did not reach a team member (Meta held them back, the 24-hour rule …): every 2 minutes the
+// new failures are emailed to that person (one email per person), and their dashboard shows a pop-up until they press OK
+async function alertMailSweep() {
+  const since = now() - 24 * 3600e3, cutoff = now() - 2 * 60e3, byUser = new Map();
+  for (const m of db.messages || []) {
+    if (!m.alert || m.status !== 'failed' || m.mailedAt || m.at < since || m.at > cutoff) continue;
+    const p = m.phone, u = db.users.find((x) => x.active !== false && (x.name === m.alert.to || phonesOf(x).includes(p)));
+    m.mailedAt = now();
+    if (!u) continue;
+    (byUser.get(u) || byUser.set(u, []).get(u)).push(m);
+  }
+  if (!byUser.size) return 0;
+  db.alertInbox ||= {};
+  for (const [u, list] of byUser) {
+    const items = list.map((m) => ({ id: m.id, at: m.at, text: String(m.alert.raw || m.text || '').slice(0, 600), lead: m.alert.lead || '' }));
+    db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((x) => now() - x.at < 3 * 864e5), ...items].slice(-30);
+    worktime.pushTo(u.id, { title: 'WhatsApp alert sent to your email', body: `WhatsApp could not deliver ${items.length === 1 ? 'an alert' : items.length + ' alerts'} – check your email (${u.email || 'dashboard'}).`, tag: 'alert-mail', url: './' }).catch(() => null);
+    if (u.email) deliver(u.email, items.length === 1 ? 'Govianu alert (WhatsApp could not deliver it)' : `${items.length} Govianu alerts (WhatsApp could not deliver them)`,
+      `WhatsApp could not deliver ${items.length === 1 ? 'this alert' : 'these alerts'} to you, so here ${items.length === 1 ? 'it is' : 'they are'} by email.\n\n` +
+      items.map((x, i) => `${items.length > 1 ? (i + 1) + '. ' : ''}${new Date(x.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}\n${x.text}${x.lead ? '\nCustomer: +' + x.lead : ''}`).join('\n\n') +
+      '\n\nOpen the dashboard: https://hub.govianu.com/crm').catch((e) => console.error('[alert mail]', e.message));
+  }
+  save();
+  return byUser.size;
+}
+setInterval(() => { alertMailSweep().catch((e) => console.error('[alert mail]', e.message)); }, 2 * 60e3).unref();
+router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', items: (db.alertInbox?.[req.u.id] || []).filter((x) => !x.seenAt) })));
+router.post('/api/my-alerts/seen', h((req) => { for (const x of db.alertInbox?.[req.u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 router.post('/api/interviews/send-good', h(async (req) => { if (!canAssign(req.u)) throw err(403, 'HR or admin only'); return ivSendGood(req.u.name + ' (rated 3.5+)', req.u.id); }));
 setInterval(() => {
   const d = today();

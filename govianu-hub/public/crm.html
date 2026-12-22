@@ -370,6 +370,7 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .kstrip>div{padding:.8rem 1rem;border-left:1px solid var(--line)}.kstrip>div:first-child{border-left:0}
 .kstrip b{display:block;font-size:1.45rem;line-height:1.1;font-family:"Plus Jakarta Sans",Inter,sans-serif}
 .kstrip span{font-size:.8rem;color:var(--muted)}
+.aldlg{position:fixed;inset:0;background:rgba(15,20,35,.45);z-index:9998;display:flex;align-items:center;justify-content:center;padding:1rem}.alc{background:#fff;border-radius:14px;max-width:460px;width:100%;padding:1.2rem 1.3rem;box-shadow:0 20px 50px rgba(0,0,0,.3)}.alc h2{margin:0 0 .5rem}.all{background:var(--wash,#f3f5f8);border-radius:8px;padding:.5rem .7rem;margin:.6rem 0 1rem;font-size:.88rem}.all div{padding:.2rem 0}
 .ul2{display:flex;flex-direction:column;gap:.45rem;margin:.55rem 0 .2rem}.ulr{background:var(--wash,#f3f5f8);border-radius:8px;padding:.55rem .75rem;font-size:.85rem;min-width:0}.ulr dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .8rem;margin:.35rem 0 0}.ulr dt{color:var(--muted)}.ulr dd{margin:0;overflow-wrap:anywhere}
 .kstrip>.kbtn{all:unset;box-sizing:border-box;padding:.8rem 1rem;border-left:1px solid var(--line);cursor:pointer;display:block}.kstrip>.kbtn:hover,.kstrip>.kbtn[aria-expanded=true]{background:var(--brand-soft,#e7f3f1)}.kstrip>.kbtn span{color:var(--brand)}
 .kdone{margin-bottom:1rem}.kdp{padding:.7rem 0;border-bottom:1px solid var(--line)}.kdp:last-child{border-bottom:0}.kdn{display:flex;gap:.6rem;align-items:baseline;margin-bottom:.3rem}.kdu{margin-top:.35rem;font-size:.88rem}.kdu div{padding:.15rem 0}
@@ -2197,6 +2198,7 @@ function wtNotify(text){
   try { if ("Notification" in window && Notification.permission === "granted" && (document.hidden || !document.hasFocus())) { var n = new Notification("Govianu", {body: text, icon: API.replace(/\/api$/, "") + "/icon-180.png", tag: "wt-now", requireInteraction: true}); n.onclick = function(){ window.focus(); n.close(); }; } } catch (e) {}
 }
 function wtWatch(){
+  if (S.me && !S.alT) { S.alT = setInterval(alCheck, 60000); setTimeout(alCheck, 2500); }
   if (!S.me || S.me.me.role === "admin") return;
   if (!S.wtT) { S.wtT = setInterval(wtCheck, 60000); wtPush(false); }
   setTimeout(wtCheck, 1500);
@@ -2209,7 +2211,21 @@ function wtBlink(on){
 }
 document.addEventListener("visibilitychange", function(){ if (!document.hidden) { if (S.me) wtCheck(); } });
 window.addEventListener("focus", function(){ if (S.me) wtCheck(); });
+// WhatsApp alerts that could not reach this person were emailed to them: say so in a pop-up until they press OK
+function alCheck(){
+  if (!S.me || document.getElementById("aldlg") || Date.now() - (S.alAt || 0) < 50000) return; S.alAt = Date.now();
+  api("/my-alerts").then(function(r){
+    if (!r.items || !r.items.length || document.getElementById("aldlg")) return;
+    var d = document.createElement("div"); d.id = "aldlg"; d.className = "aldlg";
+    d.innerHTML = '<div class="alc" role="dialog" aria-modal="true" aria-labelledby="alh"><h2 id="alh">📧 Check your email</h2><p>WhatsApp could not deliver ' + (r.items.length === 1 ? "an alert" : r.items.length + " alerts") + " to you, so we have emailed " + (r.items.length === 1 ? "it" : "them") + (r.email ? " to <b>" + esc(r.email) + "</b>" : "") + ".</p>" +
+      '<div class="all">' + r.items.slice(-5).reverse().map(function(x){ return '<div><span class="meta">' + time(x.at) + "</span> " + esc(String(x.text).split("\n")[0]) + "</div>"; }).join("") + "</div>" +
+      '<button class="btn" type="button" id="alok">OK, I’ll check</button></div>';
+    document.body.appendChild(d); wtNotify("WhatsApp alert sent to your email – please check it");
+    document.getElementById("alok").onclick = function(){ d.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); };
+  }).catch(function(){});
+}
 function wtCheck(){
+  alCheck();
   if (!S.me || S.me.me.role === "admin") return;
   var d = document.getElementById("wtdlg"); if (d && d.open) { if (!document.hidden && document.hasFocus()) wtBlink(false); return; }
   api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue) wtAsk(st); }).catch(function(){});
