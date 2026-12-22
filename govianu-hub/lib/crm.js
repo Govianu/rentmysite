@@ -1191,7 +1191,8 @@ const ivFields = (b, x = {}) => {
 const admins = () => db.users.filter((u) => u.active !== false && u.role === 'admin');
 router.get('/api/interviews', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const rows = ivList().slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at).map(IV.view);
+  // the admin sees only the candidates HR has sent for their rating (and what came after)
+  const rows = ivList().filter((x) => req.u.role !== 'admin' || x.sentAt).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at).map(IV.view);
   return { rows, statuses: IV.STATUS, decisions: IV.DECISION, steps: IV.STEPS, admin: req.u.role === 'admin', sheet: db.settings.interviewSheet || '' };
 }));
 router.post('/api/interviews', h((req) => {

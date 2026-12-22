@@ -2239,7 +2239,7 @@ function wtAsk(st, own){
 }
 /* ───────── HR → Interviews: interview calls, the admin's rating, onboarding ───────── */
 function interviewsTab(){
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Interviews</h1><p class="meta">Interview calls, the admin’s rating, and onboarding of the people selected.</p></div>' +
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Interviews</h1><p class="meta">' + (S.me.me.role === "admin" ? "Candidates HR has sent for your rating, and onboarding of the people you select." : "Interview calls, the admin’s rating, and onboarding of the people selected.") + '</p></div>' +
     '<div class="row" style="gap:.5rem;flex:0 0 auto"><button class="btn ghost" id="ivimp" type="button" style="white-space:nowrap">Import from sheet</button><button class="btn" id="ivadd" type="button">+ Add interview</button></div></div><div id="ivbox"><section class="card"><p class="meta">Loading…</p></section></div><dialog id="ivdlg" class="pd" aria-label="Interview"></dialog>';
   ivCss();
   var load = function(){ api("/interviews").then(function(d){ S.iv = d; ivDraw(); }).catch(function(e){ document.getElementById("ivbox").innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; }); };
@@ -2264,10 +2264,12 @@ function ivStars(n, attr, ro){
   return h + "</span>";
 }
 function ivDraw(){
-  var d = S.iv, rows = d.rows, pane = S.ivPane || (d.admin && rows.some(function(r){ return r.stage === "waiting"; }) ? "waiting" : "calls");
+  var d = S.iv, rows = d.rows, pane = S.ivPane || (d.admin ? "waiting" : "calls");
+  if (d.admin && pane === "calls") pane = "waiting";
+  var ia = document.getElementById("ivimp"), ib = document.getElementById("ivadd"); if (d.admin) { if (ia) ia.remove(); if (ib) ib.remove(); }
   var by = {calls: [], waiting: [], onboarding: [], all: rows};
   rows.forEach(function(r){ if (r.stage === "calls") by.calls.push(r); else if (r.stage === "waiting") by.waiting.push(r); else if (r.stage === "onboarding") by.onboarding.push(r); });
-  var panes = [["calls", "Interview calls"], ["waiting", "Waiting for admin"], ["onboarding", "Onboarding"], ["all", "All candidates"]];
+  var panes = d.admin ? [["waiting", "Waiting for your rating"], ["onboarding", "Onboarding"], ["all", "All sent to you"]] : [["calls", "Interview calls"], ["waiting", "Waiting for admin"], ["onboarding", "Onboarding"], ["all", "All candidates"]];
   var list = by[pane] || [], today = S.me.today;
   var card = function(r){
     var when = r.date ? (r.date === today ? "Today" : shortDate(r.date)) + (r.time ? " · " + esc(r.time) : "") : "No date";
@@ -2279,8 +2281,8 @@ function ivDraw(){
       (r.notes ? '<p class="meta">' + esc(r.notes) + "</p>" : "") + "</div>" +
       "<div><b>" + when + "</b>" + (r.interviewer ? '<p class="meta">With ' + esc(r.interviewer) + "</p>" : "") +
       '<p class="meta" style="display:flex;gap:.4rem;align-items:center">HR rating ' + ivStars(r.hrRating, 'data-ivhr="' + esc(r.id) + '"') + "</p>" + (r.hrNotes ? '<p class="meta">HR: ' + esc(r.hrNotes) + "</p>" : "") + "</div>" +
-      '<div class="ivacts">' + dec + st + (!r.sentAt || r.decision ? "" : "") + (!r.decision ? '<button class="btn sm" type="button" data-ivsend="' + esc(r.id) + '">' + (r.sentAt ? "Send again" : "Send to admin for rating") + "</button>" : "") +
-      '<button class="btn ghost sm" type="button" data-ivedit="' + esc(r.id) + '">Edit</button></div>';
+      '<div class="ivacts">' + dec + (d.admin ? "" : st + (!r.decision ? '<button class="btn sm" type="button" data-ivsend="' + esc(r.id) + '">' + (r.sentAt ? "Send again" : "Send to admin for rating") + "</button>" : "") +
+      '<button class="btn ghost sm" type="button" data-ivedit="' + esc(r.id) + '">Edit</button>') + "</div>";
     // admin: rate here
     if (d.admin && r.sentAt && !r.decision) h += '<div class="ivrate"><b>Your rating</b>' + ivStars(0, 'data-ivar="' + esc(r.id) + '"') + '<textarea placeholder="Notes (optional)" data-ivan="' + esc(r.id) + '"></textarea>' +
       '<button class="btn sm ok" type="button" data-ivdec="select" data-id="' + esc(r.id) + '">Select</button><button class="btn ghost sm" type="button" data-ivdec="hold" data-id="' + esc(r.id) + '">Hold</button><button class="btn ghost sm" type="button" data-ivdec="reject" data-id="' + esc(r.id) + '">Not selected</button></div>';
@@ -2290,7 +2292,7 @@ function ivDraw(){
         d.steps.map(function(s){ return '<label><input type="checkbox" data-ivstep="' + s[0] + '" data-id="' + esc(r.id) + '"' + (ob[s[0]] ? " checked" : "") + "> " + esc(s[1]) + "</label>"; }).join("") + "</div>"; }
     return h + "</div>";
   };
-  var empty = {calls: "No interview calls yet. Add one, or import them from your sheet.", waiting: "Nobody is waiting for the admin’s rating.", onboarding: "Nobody to onboard – selected candidates show here.", all: "No candidates yet."}[pane];
+  var empty = {calls: "No interview calls yet. Add one, or import them from your sheet.", waiting: d.admin ? "Nothing to rate – candidates HR sends you show here." : "Nobody is waiting for the admin’s rating.", onboarding: "Nobody to onboard – selected candidates show here.", all: d.admin ? "HR hasn’t sent you any candidates yet." : "No candidates yet."}[pane];
   document.getElementById("ivbox").innerHTML = '<section class="card"><div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + " <span>" + by[p[0]].length + "</span></button>"; }).join("") + "</div>" +
     '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div></section>";
   var box = document.getElementById("ivbox"), find = function(id){ return rows.filter(function(r){ return r.id === id; })[0]; };
@@ -3263,7 +3265,7 @@ function invView(box, fresh){
     };
     var stChip = function(k, label, n){ return '<button class="chip" type="button" data-ist="' + k + '" aria-pressed="' + (f.st === k) + '">' + esc(label) + "<i>" + n + "</i></button>"; };
     box.innerHTML = head +
-      '<div class="kpis"><div class="kpi"><b>' + t.units + '</b><span>units left to sell</span></div><div class="kpi"><b>' + t.projects + '</b><span>projects with stock</span></div><div class="kpi"><b>' + crText(t.value) + '</b><span>value left (as written)</span></div><div class="kpi"><b>' + t.visits + '</b><span>site visits</span></div><div class="kpi"><b>' + t.meetings + '</b><span>meetings · ' + pct(t.visits, t.meetings) + "% of visits</span></div></div>" +
+      '<div class="kpis"><div class="kpi"><b>' + t.units + '</b><span>units left to sell</span></div><div class="kpi"><b>' + t.projects + '</b><span>projects with stock</span></div><div class="kpi"><b>' + t.visits + '</b><span>site visits</span></div><div class="kpi"><b>' + t.meetings + '</b><span>meetings · ' + pct(t.visits, t.meetings) + "% of visits</span></div></div>" +
       '<div class="row" style="gap:.6rem;align-items:center;flex-wrap:wrap;margin:0 0 1rem"><div class="chips" style="flex:0 1 auto">' + stChip("", "All", all.length) + d.stages.map(function(s){ return stChip(s.key, s.name, s.projects.length); }).join("") + '</div><input id="iq" type="search" placeholder="Search a project, place or type" value="' + esc(f.q) + '" style="flex:1;min-width:180px"><select id="isort" style="width:auto;flex:0 0 auto">' + opt("units", "Most units left", f.sort) + opt("visits", "Most visits", f.sort) + opt("name", "Name", f.sort) + '</select></div><div class="pgrid" id="invgrid"></div>';
     box.querySelectorAll("[data-ist]").forEach(function(b){ b.onclick = function(){ f.st = b.dataset.ist; box.querySelectorAll("[data-ist]").forEach(function(x){ x.setAttribute("aria-pressed", String(x === b)); }); draw(); }; });
     document.getElementById("iq").oninput = function(e){ f.q = e.target.value; draw(); };
