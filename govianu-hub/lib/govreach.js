@@ -17,8 +17,10 @@ const TEMPLATE = {
   components: [{ type: 'BODY', format: 'TEXT', text: TEXT, example: { name: 'Ravi', interest: 'a 3BHK in Govianu Nakshatra' } }],
 };
 // the casual opener (used once approved; until then the one above)
-const HI_NAME = 'govianu_hi_v2', HI_OLD = 'govianu_hi_v1'; // v1 had an emoji: no longer sent
-const HI_TEXT = 'Hi {{name}}, it\'s Govianu here – how have you been?';
+// v3 drops "it's Govianu here"; v2 is still sent until v3 is approved (WhatsApp templates can't be edited, only replaced)
+const HI_NAME = 'govianu_hi_v3', HI_PREV = 'govianu_hi_v2', HI_OLD = 'govianu_hi_v1'; // v1 had an emoji: no longer sent
+const HI_TEXT = 'Hi {{name}}, how have you been?';
+const HI_PREV_TEXT = 'Hi {{name}}, it\'s Govianu here – how have you been?';
 const HI = { name: HI_NAME, language: 'en', category: 'marketing', type: 'template', components: [{ type: 'BODY', format: 'TEXT', text: HI_TEXT, example: { name: 'Ravi' } }] };
 const MAIN_NUMBER = () => String(process.env.GOVIANU_WA_NUMBER || '8069156374').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
 // project codes in the sheet → how we name them to the customer (the team can add more in the Projects tab)
@@ -266,11 +268,15 @@ async function createTemplate() {
 }
 const OFFICE = () => { const m = istMin(); return m >= 10 * 60 && m < 19 * 60; };
 let tplOk = {}; // per number: { at, use }
+const hiAsked = {};
 // which opener for this number: the casual "Hi" once approved in its account, until then the older one
 async function opener(key = 'govianu') {
   const c = tplOk[key];
   if (c && now() - c.at < 15 * 60_000) return c.use;
-  const use = (await templateStatus(HI_NAME, key)) === 'approved' ? HI_NAME : (await templateStatus(TEMPLATE_NAME, key)) === 'approved' ? TEMPLATE_NAME : '';
+  const st3 = await templateStatus(HI_NAME, key);
+  // the new Hi is sent to WhatsApp for approval by itself, once per account
+  if (st3 === 'not created' && !hiAsked[acctOf(key)]) { hiAsked[acctOf(key)] = now(); myop.createTemplate(HI, acctOf(key)).catch((e) => console.error('[govreach] new Hi template:', e.message)); }
+  const use = st3 === 'approved' ? HI_NAME : (await templateStatus(HI_PREV, key)) === 'approved' ? HI_PREV : (await templateStatus(TEMPLATE_NAME, key)) === 'approved' ? TEMPLATE_NAME : '';
   tplOk[key] = { at: now(), use };
   return use;
 }
@@ -330,13 +336,13 @@ async function sendOne(r, snd = { key: 'govianu', number: MAIN_NUMBER() }, tpl =
   if (require('./leadmark').muted(r.phone)) { r.status = 'skipped: marked for review / deleted'; save(); return r; }
   if (!lead) lead = require('./leads').upsertLead(r.phone, { name: r.name, source: 'Re-approach' }, { brand: gov.BRAND }).lead;
   else if (lead.brand !== gov.BRAND) gov.setActive(lead, true);
-  const casual = tpl === HI_NAME;
+  const casual = tpl === HI_NAME || tpl === HI_PREV;
   Object.assign(lead, { govReach: true, govEver: true, reachContext: r.context, reachInterest: r.interest, reachEnquiryAt: r.enquiryAt, reachVisited: /Visit/.test(r.kind || ''), reachCasual: casual, waVia: snd.key });
   if (!lead.name && r.name) lead.name = r.name;
   const name = firstName(lead.name || r.name);
   s.day.by ||= {}; s.lastBy ||= {};
   try {
-    if (casual) await engine.hubSend(null, r.phone, { template: HI_NAME, templateBody: { name }, shownText: HI_TEXT.replace('{{name}}', name), by: 'campaign' });
+    if (casual) await engine.hubSend(null, r.phone, { template: tpl, templateBody: { name }, shownText: (tpl === HI_NAME ? HI_TEXT : HI_PREV_TEXT).replace('{{name}}', name), by: 'campaign' });
     else await engine.hubSend(null, r.phone, { template: TEMPLATE_NAME, templateBody: { name, interest: r.interest }, shownText: TEXT.replace('{{name}}', name).replace('{{interest}}', r.interest), by: 'campaign' });
     Object.assign(r, { status: 'sent', sentAt: now(), from: snd.number, via: snd.key, template: tpl });
     s.lastSentAt = now(); s.day.n++; s.lastBy[snd.key] = now(); s.day.by[snd.key] = (s.day.by[snd.key] || 0) + 1;
@@ -411,7 +417,7 @@ function sheetStatus(r, text, lead) {
   return 'RNR';
 }
 function feedback(r, text, lastIn, lead) {
-  const parts = [`WhatsApp re-approach from ${r.from || MAIN_NUMBER()} on ${ddmmyyyy(r.sentAt)}${[HI_NAME, HI_OLD].includes(r.template) ? ' ("Hi")' : ''} – ${/Visit/.test(r.kind || '') ? 'visited' : 'enquired about'} ${r.interest || 'our projects'}.`];
+  const parts = [`WhatsApp re-approach from ${r.from || MAIN_NUMBER()} on ${ddmmyyyy(r.sentAt)}${[HI_NAME, HI_PREV, HI_OLD].includes(r.template) ? ' ("Hi")' : ''} – ${/Visit/.test(r.kind || '') ? 'visited' : 'enquired about'} ${r.interest || 'our projects'}.`];
   if (/^Failed/.test(text)) parts.push(`Not delivered – ${text.replace(/^Failed\s*[–:-]\s*/, '')}.`);
   else if (text === 'Sent') parts.push('Sent, not delivered yet.');
   else if (text === 'Delivered') parts.push('Delivered, no reply yet.');
