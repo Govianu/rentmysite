@@ -3210,7 +3210,7 @@ router.get('/api/overview', mgr, h((req) => {
     const rated = ts.filter((t) => t.doneAt && t.doneAt >= since).map(ratingFor);
     return {
       id: u.id, name: u.name, role: u.role, departments: (u.departments || []).map((k) => DEPT[k]?.name || k),
-      in: a?.in || null, out: a?.out || null, onLeave: onLeave(u.id, d),
+      in: a?.in || null, out: a?.out || null, geo: a?.geo || null, onLeave: onLeave(u.id, d),
       dprToday: db.dprs.some((x) => x.uid === u.id && x.date === d),
       open: ts.filter((t) => !t.doneAt).length, overdue: ts.filter((t) => !t.doneAt && now() > t.dueAt).length,
       doneMonth: ts.filter((t) => t.doneAt && new Date(t.doneAt).toISOString().startsWith(month)).length,
@@ -3252,7 +3252,7 @@ router.get('/api/hr', mgr, h((req) => {
     const handled = deptsOf(u).reduce((n, k) => n + (DEPT[k].own ? (db.depts[k]?.projects || []).filter((p) => handledBy(p, DEPT[k].own, u)).length : 0), 0);
     return {
       id: u.id, name: u.name, role: u.role, departments: deptsOf(u).map((k) => DEPT[k].name), deptKeys: deptsOf(u),
-      today: onLeave(u.id, d) ? 'leave' : a?.in ? (a.out ? 'out' : 'in') : 'absent', in: a?.in || null, out: a?.out || null,
+      today: onLeave(u.id, d) ? 'leave' : a?.in ? (a.out ? 'out' : 'in') : 'absent', in: a?.in || null, out: a?.out || null, geo: a?.geo || null,
       flags: a ? rules.flags(a) : {}, markedLeave: db.leaves.some((l) => l.uid === u.id && l.source === 'hr' && l.from === d), tasksToday: rules.tasksToday(u.id, d),
       dprToday: db.dprs.some((x) => x.uid === u.id && x.date === d), lastDpr: lastDpr?.date || null,
       open: ts.filter((t) => !t.doneAt).length, overdue: ts.filter((t) => !t.doneAt && now() > t.dueAt).length,
@@ -3306,7 +3306,7 @@ router.get('/api/hr/person/:id', mgr, h((req) => {
   const ts = db.tasks.filter((t) => t.uid === u.id).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || (b.doneAt || b.dueAt) - (a.doneAt || a.dueAt)).slice(0, req.query.all ? 300 : 40).map(taskOut);
   const many = req.query.all ? 60 : 10;
   const done = ts.filter((t) => t.doneAt);
-  const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day), f = a ? rules.flags(a) : {}; days.push({ date: day, in: a?.in || null, out: a?.out || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day), red: Boolean((f.late && !f.lateOk) || (f.early && !f.earlyOk)), off: !rules.workingFor(u.id, day) }); }
+  const days = []; for (let i = 13; i >= 0; i--) { const day = dayBefore(d, i), a = db.attendance.find((x) => x.uid === u.id && x.date === day), f = a ? rules.flags(a) : {}; days.push({ date: day, in: a?.in || null, out: a?.out || null, geo: a?.geo || null, leave: onLeave(u.id, day), dpr: db.dprs.some((x) => x.uid === u.id && x.date === day), red: Boolean((f.late && !f.lateOk) || (f.early && !f.earlyOk)), off: !rules.workingFor(u.id, day) }); }
   const projects = [];
   for (const k of Object.keys(db.depts)) {
     if (!DEPT[k]) continue;
