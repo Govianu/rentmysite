@@ -1364,7 +1364,7 @@ async function alertMailSweep() {
     const items = list.map(({ n, m, kind, failed }) => ({ id: n.id, at: n.at, kind, failed, title: `${KIND_NAME[kind]}${custName(n) ? ' – ' + custName(n) : n.phone ? ' – ' + phoneText(n.phone) : ''}`, text: cardFor(n.text, n.phone, n.at).text.slice(0, 3000) }));
     const bad = items.filter((x) => x.failed).length;
     db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((x) => now() - x.at < 3 * 864e5), ...items].slice(-30);
-    worktime.pushTo(u.id, { title: items.length === 1 ? items[0].title : `${items.length} lead alerts`, body: `Emailed to you${u.email ? ' (' + u.email + ')' : ''}${bad ? ` – WhatsApp could not deliver ${bad === items.length ? (bad === 1 ? 'it' : 'them') : bad + ' of them'}` : ''}.`, tag: 'alert-mail', url: './' }).catch(() => null);
+    // no phone/browser notification – the big pop-up on the dashboard (and the keep-on-top window) is the alert
     if (u.email) deliver(u.email, items.length === 1 ? `Govianu alert: ${items[0].title}` : `${items.length} Govianu lead alerts`,
       items.map((x) => x.text).join('\n\n──────────────────────\n\n') +
       `\n\n\n${bad ? `(WhatsApp could not deliver ${bad === items.length ? (items.length === 1 ? 'this' : 'these') : bad + ' of these'} – sent by email.) ` : ''}Dashboard: https://hub.govianu.com/crm`).catch((e) => console.error('[alert mail]', e.message));
@@ -1441,7 +1441,11 @@ router.post('/api/potsheet', mgr, h(async (req) => {
   if (link !== (db.settings.potSheet || '')) { db.settings.potSheet = link; db.settings.potSheetState = { done: {}, since: 0 }; save(); }
   return link ? potSheetTick() : { added: 0 };
 }));
-router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', items: (db.alertInbox?.[req.u.id] || []).filter((x) => !x.seenAt) })));
+// pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
+router.get('/api/my-alerts', h((req) => {
+  const s = req.u.role === 'admin' ? null : worktime.state(req.u);
+  return { email: req.u.email || '', items: (db.alertInbox?.[req.u.id] || []).filter((x) => !x.seenAt && (!s || (s.working && x.at >= s.inAt))) };
+}));
 router.post('/api/my-alerts/seen', h((req) => { for (const x of db.alertInbox?.[req.u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 router.post('/api/interviews/send-good', h(async (req) => { if (!canAssign(req.u)) throw err(403, 'HR or admin only'); return ivSendGood(req.u.name + ' (rated 3.5+)', req.u.id); }));
 setInterval(() => {

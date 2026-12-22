@@ -266,7 +266,7 @@ function pushTick(at = D.now()) {
     // (phone asleep, browser closed, alerts turned on only after it was due) gets another chance
     if (s.checkDue) {
       const k = Math.min(REPEATS - 1, Math.floor(s.lateBy / REPEAT_MIN));
-      if (once(`${d}|wtask|${u.id}|${s.dueAt}${k ? '|' + k : ''}`)) { changed = true; pushTo(u.id, { title: k ? `Reminder: your 3-hour update (${dur(s.lateBy)} late)` : 'Your 3-hour update', body: 'What did you do in the last 3 hours, and what will you do next? Tap to write it.', tag: 'wt-now' }); }
+      // no push notification for the 3-hour check – the big pop-up on the dashboard / keep-on-top window asks instead
     }
     if (s.noAnswer && once(`${d}|wtnoans|${u.id}|${s.dueAt}`)) {
       changed = true;

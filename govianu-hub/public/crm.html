@@ -798,9 +798,10 @@ function api(path, opts){
   return ask()
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){
       if (r.status === 409 && j.asGone) { tabAs(""); location.reload(); }
-      if (r.status === 401 && path !== "/login") { S.me = null; render(); }
+      if (r.status === 401 && path !== "/login") { S.me = null; pipClose(); render(); }
       if (!r.ok) throw new Error(j.error || r.statusText);
       if (path === "/login" || path === "/accounts/switch" || path === "/logout") tabAs(""); // the next /me sets the account this tab shows
+      if (path === "/logout") pipClose(); // signed out → the keep-on-top window and pop-ups go
       else if (path === "/me" && j.me && j.me.id) tabAs(j.me.id);
       return j; }); });
 }
@@ -2238,6 +2239,7 @@ var PIP_CSS = "body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans
   "label{font-weight:600;font-size:13px}textarea{width:100%;box-sizing:border-box;min-height:54px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid #c9ced6;border-radius:8px}" +
   "button{background:#14203a;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:600;cursor:pointer;align-self:flex-start}.err{color:#d92d20;font-size:13px;min-height:1em;margin:0}" +
   "pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.4;margin:0;background:#f5f7fa;border-radius:8px;padding:8px 10px}";
+function pipClose(){ var w = PIP; PIP = null; S.pipState = "idle"; try { if (w) w.close(); } catch (e) {} ["aldlg"].forEach(function(id){ var x = document.getElementById(id); if (x) x.remove(); }); var d = document.getElementById("wtdlg"); if (d && d.open) d.close(); wtBlink(false); pipBtn(); }
 function pipOk(){ return "documentPictureInPicture" in window; }
 function pipBtn(){
   var b = document.getElementById("pipbtn");
@@ -2287,7 +2289,7 @@ function pipShow(kind, data){
     return;
   }
   b.className = "";
-  b.innerHTML = '<div class="idle"><b>📌 Govianu</b><span>' + (S.wt && S.wt.dueAt && !S.wt.checkDue ? "Next 3-hour check at " + time(S.wt.dueAt) : "Watching for your 3-hour check and new lead alerts") + "</span><small>Keep this small window open – it pops up here, above everything, when something needs you.</small></div>";
+  b.innerHTML = '<div class="idle"><b>📌 Govianu</b><span>' + (S.wt && S.wt.loggedOut ? "You have logged out for the day – no pop-ups now" : S.wt && !S.wt.working ? "Log in for the day to get the 3-hour check and lead alerts" : S.wt && S.wt.dueAt && !S.wt.checkDue ? "Next 3-hour check at " + time(S.wt.dueAt) : "Watching for your 3-hour check and new lead alerts") + "</span><small>Keep this small window open – it pops up here, above everything, when something needs you.</small></div>";
 }
 function wtWatch(){
   pipBtn();
@@ -2381,7 +2383,7 @@ function alCheck(){
     d.innerHTML = '<div class="alc albig" role="dialog" aria-modal="true" aria-labelledby="alh"><div class="albh" id="alh">' + (n === 1 ? "New lead alert" : n + " new lead alerts") + "<small>Check your email" + (r.email ? " – " + esc(r.email) : "") + (bad ? " · WhatsApp could not deliver " + (bad === n ? (n === 1 ? "it" : "them") : bad + " of them") : "") + "</small></div>" +
       '<div class="alcards">' + r.items.slice(-3).reverse().map(function(x){ return '<div class="alcard"><span class="meta">' + time(x.at) + (x.title ? " · " + esc(x.title) : "") + "</span><pre>" + esc(x.text) + "</pre></div>"; }).join("") + (n > 3 ? '<p class="meta">+ ' + (n - 3) + " more in your email</p>" : "") + "</div>" +
       '<div class="albf"><button class="btn" type="button" id="alok">OK, I’ll call them</button></div></div>';
-    document.body.appendChild(d); wtNotify("New lead alert emailed to you – please check it"); pipShow("alert", r);
+    document.body.appendChild(d); wtBlink(true); pipShow("alert", r);
     document.getElementById("alok").onclick = function(){ d.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); if (S.pipState === "alert") pipShow("idle"); };
   }).catch(function(){});
 }
@@ -2389,7 +2391,7 @@ function wtCheck(){
   alCheck();
   if (!S.me || S.me.me.role === "admin") return;
   var d = document.getElementById("wtdlg"); if (d && d.open) { if (!document.hidden && document.hasFocus()) wtBlink(false); return; }
-  api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue) wtAsk(st); else if (S.pipState !== "alert") pipShow("idle"); }).catch(function(){});
+  api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue) wtAsk(st); else if (S.pipState !== "alert" || !st.working) pipShow("idle"); if (!st.working) { var a = document.getElementById("aldlg"); if (a) a.remove(); } }).catch(function(){});
 }
 function wtAsk(st, own){
   var d = document.getElementById("wtdlg");
@@ -2402,7 +2404,7 @@ function wtAsk(st, own){
     '<label for="wtdid">What did you do in the last ' + hrs + ' hours?</label><textarea id="wtdid" rows="3" maxlength="400" placeholder="e.g. Called 18 Kengeri leads, 4 interested, fixed 1 site visit"></textarea>' +
     '<label for="wtnext" style="margin-top:.6rem">What will you do next?</label><textarea id="wtnext" rows="2" maxlength="400" placeholder="e.g. Follow up the 4 interested leads on WhatsApp"></textarea>' +
     '<p class="meta" id="wterr" style="color:var(--bad);min-height:1em;margin:.3rem 0 0"></p><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div></div>";
-  if (!own) { wtNotify("Your " + hrs + "-hour update: what did you do, and what will you do next?"); if (document.hidden || !document.hasFocus()) wtBlink(true); if (S.pipState !== "check") pipShow("check", st); }
+  if (!own) { if (document.hidden || !document.hasFocus()) wtBlink(true); if (S.pipState !== "check") pipShow("check", st); }
   d.onclose = function(){ wtBlink(false); };
   var x = document.getElementById("wtx"); if (x) x.onclick = function(){ d.close(); };
   document.getElementById("wtsend").onclick = function(){
