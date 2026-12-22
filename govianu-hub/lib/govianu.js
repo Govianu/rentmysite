@@ -203,6 +203,25 @@ async function newReachPot(lead) {
   save();
   try { await crm().reachNewNotify(lead); } catch (e) { console.error('[govianu] re-approach alert', e.message); }
 }
+// A missed call on 8088 (or a new Govianu WhatsApp chat) is not given out by itself any more: like re-approach potentials
+// and website enquiries, the people who assign (Re-approach → Settings → Assigned by) are alerted, and one of them gives
+// it to someone in Sales (Sales calls → All missed calls). Each new missed call alerts them again until it is given.
+async function newMissedPot(lead, why) {
+  if (lead.missedPotTold && !(lead.govMissedAt && lead.missedPotTold < lead.govMissedAt)) return;
+  lead.missedPotTold = now();
+  const text = `${lead.govMissedAt ? 'Missed call' : 'WhatsApp enquiry'} – not assigned yet (waiting for someone to assign it)`;
+  lead.notes = [...(lead.notes || []), { at: now(), by: 'system', text }];
+  logActivity(null, 'note', lead, text);
+  save();
+  const d = today(), all = reachLeads(), on = all.filter((u) => working(u, d)), n = lead.govMissedCount || 0;
+  const msg = [`📞 New ${lead.govMissedAt ? 'missed call' : 'Govianu WhatsApp enquiry'} to assign: ${lead.name || '+' + lead.phone}`,
+    `Caller: ${lead.name || 'not known'} (+${lead.phone})`,
+    lead.govMissedAt ? `Called 8088 330 330: ${fmtWhen(lead.govMissedAt)}${n > 1 ? ` (${n} missed calls)` : ''}` : `Wrote to the Govianu WhatsApp (${why})`,
+    ...(lead.aiSummary ? ['About: ' + lead.aiSummary] : []),
+    'Current status: Not assigned yet. Please give it to someone in Sales – dashboard → Sales calls → All missed calls.'].join('\n');
+  const engine = require('./engine');
+  for (const u of on.length ? on : all) await engine.alertEmployee(asEmp(u), msg, lead.phone).catch((e) => console.error('[govianu] missed-call to assign', e.message));
+}
 // Once: potentials the hub had given out by itself (in turn, or to the one person they all went to) and nobody has called
 // yet go back to "not assigned". Ones a person gave to someone, and ones already called, stay. Who had it is kept in reachWas.
 function reachBlankOnce() {
@@ -271,6 +290,7 @@ async function assign(lead, { to, by = null, byId = '', why = 'missed call' } = 
   if (!isGov(lead)) return null;
   if (!to && salesOf(lead)) return salesOf(lead);
   if (!to && lead.govReach && !lead.govMissedAt) { await newReachPot(lead); return null; } // never given out by itself
+  if (!to && reachLeads().length) { await newMissedPot(lead, why); return null; } // the assigners give it out (no one set: in turn, as before)
   const u = to ? salesById(to) : pickSales();
   if (!u) { console.warn('[govianu] no one in the Sales team to give', lead.phone, 'to'); return null; }
   if (to) marks.clear(lead.phone, by || 'HR'); // given to someone by hand: a normal lead again
@@ -375,11 +395,12 @@ async function callbackTick() {
     if (alertList().length) to = alertList().filter((u) => working(u, d)); // the alert list: all of them, every reminder
     else if (desk().length) to = [...new Map([...to, ...desk().filter((u) => working(u, d))].map((u) => [u.id, u])).values()]; // the desk: all of them, every reminder
     else if (!to.length || n >= 3) to = [...new Map([...to, ...salesTeam().filter((u) => working(u, d))].map((u) => [u.id, u])).values()];
+    if (!own && reachLeads().length) to = reachLeads().filter((u) => working(u, d)); // not given to anyone yet: the assigners
     if (!to.length) continue; // nobody working today: from the next working morning
     Object.assign(lead, { govRemindAt: now(), govReminders: n });
     save();
     const when = new Date(lead.govMissedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    const text = `⏰ Reminder ${n}: ${lead.name || '+' + lead.phone} called 8088 330 330 (${when}) and has not been called back yet.${own ? ' Given to ' + own.name + '.' : ''}${lead.aiSummary ? '\n' + lead.aiSummary : ''}\nPlease call them now – reminders stop once someone calls.`;
+    const text = `⏰ Reminder ${n}: ${lead.name || '+' + lead.phone} called 8088 330 330 (${when}) and has not been called back yet.${own ? ' Given to ' + own.name + '.' : ' Not assigned yet – please give it to someone in Sales (Sales calls → All missed calls).'}${lead.aiSummary ? '\n' + lead.aiSummary : ''}\nPlease call them now – reminders stop once someone calls.`;
     for (const u of to) await engine.alertEmployee(asEmp(u), text, lead.phone).catch((e) => console.error('[govianu] reminder', e.message));
   }
 }
