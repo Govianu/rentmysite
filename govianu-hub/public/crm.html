@@ -370,6 +370,7 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .kstrip>div{padding:.8rem 1rem;border-left:1px solid var(--line)}.kstrip>div:first-child{border-left:0}
 .kstrip b{display:block;font-size:1.45rem;line-height:1.1;font-family:"Plus Jakarta Sans",Inter,sans-serif}
 .kstrip span{font-size:.8rem;color:var(--muted)}
+.ul2{display:flex;flex-direction:column;gap:.45rem;margin:.55rem 0 .2rem}.ulr{background:var(--wash,#f3f5f8);border-radius:8px;padding:.55rem .75rem;font-size:.85rem;min-width:0}.ulr dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .8rem;margin:.35rem 0 0}.ulr dt{color:var(--muted)}.ulr dd{margin:0;overflow-wrap:anywhere}
 .kstrip>.kbtn{all:unset;box-sizing:border-box;padding:.8rem 1rem;border-left:1px solid var(--line);cursor:pointer;display:block}.kstrip>.kbtn:hover,.kstrip>.kbtn[aria-expanded=true]{background:var(--brand-soft,#e7f3f1)}.kstrip>.kbtn span{color:var(--brand)}
 .kdone{margin-bottom:1rem}.kdp{padding:.7rem 0;border-bottom:1px solid var(--line)}.kdp:last-child{border-bottom:0}.kdn{display:flex;gap:.6rem;align-items:baseline;margin-bottom:.3rem}.kdu{margin-top:.35rem;font-size:.88rem}.kdu div{padding:.15rem 0}
 .li{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:.8rem;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:.6rem 0;cursor:pointer;color:inherit}
@@ -3258,7 +3259,10 @@ function invView(box, fresh){
         var c = stg(p.stage);
         var val = p.plain ? (p.value ? crText(p.value) : "—") : esc(p.valueText.join(" / "));
         return '<article class="pcard" style="--c:' + c[1] + ";--bg:" + c[2] + '"><div class="top"><div><div class="code">' + esc(p.code) + '</div><div class="loc">' + esc(p.location || "") + '</div></div><span class="stp">' + esc(p.stageName || c[0]) + "</span></div>" +
-          '<button type="button" class="units ubtn" data-ucard aria-expanded="false">' + (p.units ? "<b>" + p.units + '</b><span class="meta">' + (p.units === 1 ? "unit" : "units") + ' left to sell · <u>see which</u></span>' : '<b style="font-size:1.2rem">Sold out</b>') + '</button><div class="uopen" hidden>' + unitsTable(p) + "</div>" +
+          // "see which" only when the sheet lists the units in more than one line – otherwise it would repeat the card
+          ((p.list || []).filter(function(u){ return u.units > 0; }).length > 1
+            ? '<button type="button" class="units ubtn" data-ucard aria-expanded="false"><b>' + p.units + '</b><span class="meta">units left to sell · <u>see which</u></span></button><div class="uopen" hidden>' + unitsTable(p) + "</div>"
+            : '<div class="units ubtn" style="cursor:default">' + (p.units ? "<b>" + p.units + '</b><span class="meta">' + (p.units === 1 ? "unit" : "units") + " left to sell</span>" : '<b style="font-size:1.2rem">Sold out</b>') + "</div>") +
           "<dl>" + (p.configs.length ? "<dt>Type</dt><dd>" + esc(p.configs.join(", ")) + "</dd>" : "") + (p.areas.length ? "<dt>Area</dt><dd>" + esc(p.areas.join(", ")) + "</dd>" : "") + "<dt>Value</dt><dd>" + val + "</dd>" + (p.rate ? "<dt>Rate</dt><dd>₹" + esc(p.rate.replace(/^₹/, "")) + " / sq ft</dd>" : "") + "</dl>" + vmBar(p) + "</article>";
       }).join("") || '<p class="empty">No project matches.</p>';
       document.querySelectorAll("#invgrid [data-ucard]").forEach(function(b){ b.onclick = function(){ var o = b.nextElementSibling, on = o.hidden; o.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
@@ -3292,7 +3296,7 @@ function flowView(box){
         inv.stages.map(function(s){
           var c = stg(s.key), list = s.projects.slice().sort(function(a, b){ return b.units - a.units; }), more = S.flMore === s.key;
           return '<div style="--c:' + c[1] + ";--bg:" + c[2] + '"><div class="fl-node" style="width:100%"><b>' + s.units + " units</b><span>" + esc(s.name) + " · " + plural(s.projects.length, "project") + "</span></div>" +
-            '<div class="fl-open" style="margin-top:.6rem;padding:.4rem .8rem">' + (more ? list : list.slice(0, 5)).map(function(p){ return '<div class="prow"><span><b>' + esc(p.code) + '</b> <span class="meta">' + esc(p.location || "") + '</span></span><button type="button" class="u ubtn" data-urow aria-expanded="false">' + (p.units ? p.units + " left ▾" : "sold out") + "</button>" + vmBar(p) + '<div class="uopen" hidden>' + unitsTable(p) + "</div></div>"; }).join("") +
+            '<div class="fl-open" style="margin-top:.6rem;padding:.4rem .8rem">' + (more ? list : list.slice(0, 5)).map(function(p){ return '<div class="prow"><span><b>' + esc(p.code) + '</b> <span class="meta">' + esc(p.location || "") + '</span></span><button type="button" class="u ubtn" data-urow aria-expanded="false">' + (p.units ? p.units + " left ▾" : "sold out") + "</button>" + vmBar(p) + '<div class="uopen" hidden>' + unitsList(p) + "</div></div>"; }).join("") +
             (list.length > 5 ? '<button class="linkbtn" type="button" data-flmore="' + s.key + '" style="margin:.4rem 0">' + (more ? "Show fewer" : "Show all " + list.length) + "</button>" : "") + "</div></div>";
         }).join("") + "</div></div>" +
         '<div class="fl-sec">Visits to meetings</div><div class="funnel"><div style="background:#0f6e64;width:100%"><span>Site visits</span><span>' + t.visits + '</span></div><div style="background:#3b8f84;width:' + Math.max(28, pct(t.visits, t.meetings)) + '%"><span>Meetings</span><span>' + t.meetings + " · " + pct(t.visits, t.meetings) + "%</span></div></div>";
@@ -3304,6 +3308,17 @@ function flowView(box){
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
 }
 // the units still to sell in one project, from the inventory sheet's rows
+// the flowchart's narrow columns: each line of units as a small stacked card (a table would spill out of the box)
+function unitsList(p){
+  var l = (p.list || []).filter(function(u){ return u.units > 0; });
+  if (!l.length) return '<p class="meta" style="margin:.4rem 0 0">' + (p.units ? "The sheet does not list the units one by one." : "Nothing left – sold out.") + "</p>";
+  var rate = function(r){ if (!r) return ""; var n = Number(String(r).replace(/[₹,\s]/g, "")); return isFinite(n) && n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") + " / sq ft" : String(r); };
+  var val = function(v){ return /^\d+(\.\d+)?$/.test(v) ? "₹" + v + " Cr" : v || ""; };
+  return '<div class="ul2">' + l.map(function(u){
+    var f = [["Type", u.config], ["Area", u.area], ["Value", val(u.value)], ["Rate", rate(u.rate)]].filter(function(x){ return x[1]; });
+    return '<div class="ulr"><b>' + u.units + " " + (u.units === 1 ? "unit" : "units") + "</b><dl>" + f.map(function(x){ return "<dt>" + x[0] + "</dt><dd>" + esc(x[1]) + "</dd>"; }).join("") + "</dl></div>";
+  }).join("") + "</div>";
+}
 function unitsTable(p){
   var l = (p.list || []).filter(function(u){ return u.units > 0; });
   if (!l.length) return '<p class="meta" style="margin:.4rem 0 0">' + (p.units ? "The sheet does not list the units one by one." : "Nothing left – sold out.") + "</p>";
