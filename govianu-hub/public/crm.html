@@ -375,6 +375,8 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .gst td{border:1px solid #e1e3e6;padding:.25rem .45rem;min-width:7rem;max-width:22rem;white-space:pre-wrap;vertical-align:top;outline:none}.gst td.gh{font-weight:600;background:#f1f5f2}
 .gst td:focus{box-shadow:inset 0 0 0 2px #1a73e8;background:#fff}.gst td.saving{background:#fff8e1}.gst td.saved{background:#e6f4ea}
 .gtabs{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.5rem}.gtabs button{border:1px solid #dadce0;background:#fff;border-radius:4px 4px 8px 8px;padding:.3rem .8rem;font-size:.82rem;cursor:pointer}.gtabs button.on{background:#e8f0fe;color:#1a73e8;border-color:#1a73e8;font-weight:600}
+.pipbtn{position:fixed;right:16px;bottom:16px;z-index:900;background:#14203a;color:#fff;border:0;border-radius:999px;padding:.6rem 1rem;font-weight:600;font-size:.9rem;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer}.pipbtn:hover{background:#1f2f52}
+@media (max-width:800px){.pipbtn{display:none}}
 .albigwrap{background:rgba(17,24,39,.72)!important}.albig{max-width:min(720px,calc(100vw - 20px))!important;padding:0!important;overflow:hidden;max-height:calc(100vh - 20px);display:flex;flex-direction:column}
 .albh{background:#1d4ed8;color:#fff;text-align:center;padding:1.4rem 1.2rem 1.2rem;font-size:clamp(1.5rem,4.6vw,2.4rem);font-weight:800;line-height:1.15;text-transform:uppercase;letter-spacing:.02em}.albh small{display:block;font-size:clamp(.85rem,2.4vw,1rem);font-weight:500;text-transform:none;letter-spacing:0;opacity:.92;margin-top:.45rem}
 .alcards{padding:1rem 1.3rem;overflow:auto;display:flex;flex-direction:column;gap:.8rem}.alcard{border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:.7rem .9rem;background:#f8fafc}.alcard pre{white-space:pre-wrap;font:inherit;font-size:.95rem;line-height:1.45;margin:.35rem 0 0}
@@ -2225,7 +2227,70 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
 function wtNotify(text){
   try { if ("Notification" in window && Notification.permission === "granted" && (document.hidden || !document.hasFocus())) { var n = new Notification("Govianu", {body: text, icon: API.replace(/\/api$/, "") + "/icon-180.png", tag: "wt-now", requireInteraction: true}); n.onclick = function(){ window.focus(); n.close(); }; } } catch (e) {}
 }
+// ── "Keep Govianu on top": a small always-on-top window (Chrome / Edge on a computer – Document Picture-in-Picture).
+// It sits above every app and tab; when the 3-hour check is due it turns into the big red check (answer it right there),
+// and a new lead alert shows in it in blue. Opened once by the person (the browser needs a click), stays until closed.
+var PIP = null;
+var PIP_CSS = "body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0f1c33;color:#fff;height:100vh;display:flex;flex-direction:column}" +
+  ".idle{padding:14px 16px;display:flex;flex-direction:column;gap:6px}.idle b{font-size:16px}.idle span{font-size:14px;color:#cfe3ff}.idle small{font-size:12px;color:#9aa4b8}" +
+  "body.red{background:#d92d20}body.blue{background:#1d4ed8}.big{font-size:clamp(20px,7vw,34px);font-weight:800;text-transform:uppercase;text-align:center;line-height:1.1;padding:14px 12px 6px}" +
+  ".sub{text-align:center;font-size:13px;opacity:.92;padding:0 12px 10px}.form{background:#fff;color:#111;flex:1;padding:12px 14px;display:flex;flex-direction:column;gap:6px;overflow:auto}" +
+  "label{font-weight:600;font-size:13px}textarea{width:100%;box-sizing:border-box;min-height:54px;font:inherit;font-size:14px;padding:6px 8px;border:1px solid #c9ced6;border-radius:8px}" +
+  "button{background:#14203a;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:600;cursor:pointer;align-self:flex-start}.err{color:#d92d20;font-size:13px;min-height:1em;margin:0}" +
+  "pre{white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.4;margin:0;background:#f5f7fa;border-radius:8px;padding:8px 10px}";
+function pipOk(){ return "documentPictureInPicture" in window; }
+function pipBtn(){
+  var b = document.getElementById("pipbtn");
+  if (!S.me || !pipOk() || PIP) { if (b) b.remove(); return; }
+  if (b) return;
+  b = document.createElement("button"); b.id = "pipbtn"; b.type = "button"; b.className = "pipbtn"; b.textContent = "📌 Keep Govianu on top";
+  b.title = "Opens a small window that stays above all your apps – the 3-hour check and new lead alerts pop up there";
+  b.onclick = pipOpen; document.body.appendChild(b);
+}
+function pipOpen(){
+  if (!pipOk()) { toast("Use Chrome or Edge on a computer for this"); return; }
+  documentPictureInPicture.requestWindow({width: 440, height: 380}).then(function(w){
+    PIP = w; var st = w.document.createElement("style"); st.textContent = PIP_CSS; w.document.head.appendChild(st); w.document.title = "Govianu";
+    w.addEventListener("pagehide", function(){ PIP = null; pipBtn(); });
+    pipBtn(); pipShow(S.pipState || "idle", S.pipData);
+    toast("Done – keep that small window open (move it to a corner). The 3-hour check and lead alerts pop up there.");
+  }).catch(function(e){ fail(e); });
+}
+function pipBeep(){ try { var C = window.AudioContext || window.webkitAudioContext, a = new C(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); setTimeout(function(){ o.stop(); a.close(); }, 350); } catch (e) {} }
+function pipShow(kind, data){
+  S.pipState = kind; S.pipData = data;
+  if (!PIP) return;
+  var D = PIP.document, b = D.body, big = function(){ try { PIP.resizeTo(Math.max(PIP.outerWidth, 560), Math.max(PIP.outerHeight, 520)); } catch (e) {} };
+  if (kind === "check") {
+    var hrs = ((data && data.checkEvery) || 180) / 60;
+    b.className = "red";
+    b.innerHTML = '<div class="big">Go update your ' + hrs + '-hour check</div><div class="sub">Write what you did and what you will do next – it goes to HR.</div>' +
+      '<div class="form"><label for="pd">What did you do in the last ' + hrs + ' hours?</label><textarea id="pd" maxlength="400"></textarea><label for="pn">What will you do next?</label><textarea id="pn" maxlength="400"></textarea><p class="err" id="pe"></p><button id="ps" type="button">Send</button></div>';
+    big(); pipBeep();
+    D.getElementById("ps").onclick = function(){
+      var did = D.getElementById("pd").value.trim(), next = D.getElementById("pn").value.trim(), er = D.getElementById("pe"), btn = this;
+      if (did.length < 3) { er.textContent = "Write what you did."; return; }
+      if (next.length < 3) { er.textContent = "Write what you will do next."; return; }
+      btn.disabled = true;
+      api("/worktime/now", {method: "POST", body: {did: did, next: next}}).then(function(r){ S.wt = r; var d = document.getElementById("wtdlg"); if (d && d.open) d.close(); wtBlink(false); wtCard(r); toast("Thanks – sent to HR"); pipShow("idle"); })
+        .catch(function(e){ btn.disabled = false; er.textContent = e.message; });
+    };
+    return;
+  }
+  if (kind === "alert") {
+    var it = (data && data.items) || [], n = it.length;
+    b.className = "blue";
+    b.innerHTML = '<div class="big">' + (n === 1 ? "New lead alert" : n + " new lead alerts") + '</div><div class="sub">Check your email' + (data && data.email ? " – " + esc(data.email) : "") + '</div><div class="form">' +
+      it.slice(-3).reverse().map(function(x){ return "<pre>" + esc(x.text) + "</pre>"; }).join("") + '<button id="pok" type="button">OK, I’ll call them</button></div>';
+    big(); pipBeep();
+    D.getElementById("pok").onclick = function(){ var m = document.getElementById("aldlg"); if (m) m.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); pipShow((S.wt && S.wt.checkDue) ? "check" : "idle", S.wt); };
+    return;
+  }
+  b.className = "";
+  b.innerHTML = '<div class="idle"><b>📌 Govianu</b><span>' + (S.wt && S.wt.dueAt && !S.wt.checkDue ? "Next 3-hour check at " + time(S.wt.dueAt) : "Watching for your 3-hour check and new lead alerts") + "</span><small>Keep this small window open – it pops up here, above everything, when something needs you.</small></div>";
+}
 function wtWatch(){
+  pipBtn();
   if (S.me && !S.alT) { S.alT = setInterval(alCheck, 60000); setTimeout(alCheck, 2500); }
   if (!S.me || S.me.me.role === "admin") return;
   if (!S.wtT) { S.wtT = setInterval(wtCheck, 60000); wtPush(false); }
@@ -2316,15 +2381,15 @@ function alCheck(){
     d.innerHTML = '<div class="alc albig" role="dialog" aria-modal="true" aria-labelledby="alh"><div class="albh" id="alh">' + (n === 1 ? "New lead alert" : n + " new lead alerts") + "<small>Check your email" + (r.email ? " – " + esc(r.email) : "") + (bad ? " · WhatsApp could not deliver " + (bad === n ? (n === 1 ? "it" : "them") : bad + " of them") : "") + "</small></div>" +
       '<div class="alcards">' + r.items.slice(-3).reverse().map(function(x){ return '<div class="alcard"><span class="meta">' + time(x.at) + (x.title ? " · " + esc(x.title) : "") + "</span><pre>" + esc(x.text) + "</pre></div>"; }).join("") + (n > 3 ? '<p class="meta">+ ' + (n - 3) + " more in your email</p>" : "") + "</div>" +
       '<div class="albf"><button class="btn" type="button" id="alok">OK, I’ll call them</button></div></div>';
-    document.body.appendChild(d); wtNotify("New lead alert emailed to you – please check it");
-    document.getElementById("alok").onclick = function(){ d.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); };
+    document.body.appendChild(d); wtNotify("New lead alert emailed to you – please check it"); pipShow("alert", r);
+    document.getElementById("alok").onclick = function(){ d.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); if (S.pipState === "alert") pipShow("idle"); };
   }).catch(function(){});
 }
 function wtCheck(){
   alCheck();
   if (!S.me || S.me.me.role === "admin") return;
   var d = document.getElementById("wtdlg"); if (d && d.open) { if (!document.hidden && document.hasFocus()) wtBlink(false); return; }
-  api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue) wtAsk(st); }).catch(function(){});
+  api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue) wtAsk(st); else if (S.pipState !== "alert") pipShow("idle"); }).catch(function(){});
 }
 function wtAsk(st, own){
   var d = document.getElementById("wtdlg");
@@ -2337,7 +2402,7 @@ function wtAsk(st, own){
     '<label for="wtdid">What did you do in the last ' + hrs + ' hours?</label><textarea id="wtdid" rows="3" maxlength="400" placeholder="e.g. Called 18 Kengeri leads, 4 interested, fixed 1 site visit"></textarea>' +
     '<label for="wtnext" style="margin-top:.6rem">What will you do next?</label><textarea id="wtnext" rows="2" maxlength="400" placeholder="e.g. Follow up the 4 interested leads on WhatsApp"></textarea>' +
     '<p class="meta" id="wterr" style="color:var(--bad);min-height:1em;margin:.3rem 0 0"></p><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div></div>";
-  if (!own) { wtNotify("Your " + hrs + "-hour update: what did you do, and what will you do next?"); if (document.hidden || !document.hasFocus()) wtBlink(true); }
+  if (!own) { wtNotify("Your " + hrs + "-hour update: what did you do, and what will you do next?"); if (document.hidden || !document.hasFocus()) wtBlink(true); if (S.pipState !== "check") pipShow("check", st); }
   d.onclose = function(){ wtBlink(false); };
   var x = document.getElementById("wtx"); if (x) x.onclick = function(){ d.close(); };
   document.getElementById("wtsend").onclick = function(){
@@ -2345,7 +2410,7 @@ function wtAsk(st, own){
     if (did.length < 3) { er.textContent = "Write what you did in the last " + hrs + " hours."; document.getElementById("wtdid").focus(); return; }
     if (next.length < 3) { er.textContent = "Write what you will do next."; document.getElementById("wtnext").focus(); return; }
     er.textContent = ""; b.disabled = true;
-    api("/worktime/now", {method: "POST", body: {did: did, next: next}}).then(function(r){ S.wt = r; d.close(); toast("Thanks – sent to HR"); wtCard(r); }).catch(function(e){ b.disabled = false; er.textContent = e.message; });
+    api("/worktime/now", {method: "POST", body: {did: did, next: next}}).then(function(r){ S.wt = r; d.close(); toast("Thanks – sent to HR"); wtCard(r); if (S.pipState === "check") pipShow("idle"); }).catch(function(e){ b.disabled = false; er.textContent = e.message; });
   };
   if (!d.open) d.showModal();
   setTimeout(function(){ var t = document.getElementById("wtdid"); if (t) t.focus(); }, 50);
