@@ -708,6 +708,46 @@ dialog{border-radius:8px}
 .chip,.chips button{border-radius:5px}
 .tgt{display:flex;align-items:baseline;gap:.6rem;margin-top:1rem}.tgt b{font-size:2.6rem;color:#2ec4b6;line-height:1}.tgt span{font-size:1rem;opacity:.85}
 @media(max-width:860px){aside.side{flex-basis:auto}}
+/* My tasks today – one clean list */
+#wtbox h2{display:flex;align-items:baseline;gap:.6rem}
+#wtbox .wtg{margin:1rem 0 .35rem}
+#wtbox .wtl{gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff;margin:0}
+#wtbox .wtr{border:0;border-radius:0;border-bottom:1px solid var(--line);padding:.7rem .9rem;background:#fff}
+#wtbox .wtl>.wtr:last-child{border-bottom:0}
+#wtbox .wtr:hover{background:#f8fafc}
+#wtbox .wtr.done{opacity:1;background:#fbfcfd}
+#wtbox .wtr.done b{color:var(--muted)}
+#wtbox .wtt label{display:grid;grid-template-columns:22px 1fr;gap:.75rem;align-items:start;width:100%}
+#wtbox .wtx{display:grid;grid-template-columns:1fr auto;column-gap:1rem;row-gap:.2rem;align-items:start}
+#wtbox .wtx>b{grid-column:1;font-size:.95rem;line-height:1.35}
+#wtbox .wtd,#wtbox .wtd1{grid-column:1}
+#wtbox .wtc{grid-column:2;grid-row:1/span 2;justify-content:flex-end;flex-wrap:nowrap;gap:.35rem}
+#wtbox .wtd i{background:none;padding:0;font-size:.82rem}
+#wtbox .wtd i+i:before{content:"·";margin:0 .35rem;color:#c0c6cf}
+#wtbox .wtc .chip{font-size:.72rem;font-weight:600;padding:.12rem .5rem;border-radius:6px;border:0;background:#eef1f5;color:#4b5563;white-space:nowrap;line-height:1.5}
+#wtbox .wtc .chip.warn{background:#fff4e0;color:#9a5b00}
+#wtbox .wtc .chip.ok{background:#e5f5ec;color:#1b6b43}
+#wtbox .wtc .chip.bad{background:#fde7e3;color:#a3301e}
+#wtbox .wtc .chip.by{background:#e8eefc;color:#2d4fa3}
+#wtbox .wtr input[type=checkbox]{width:20px;height:20px;margin:.1rem 0 0}
+#wtbox .wtx .owx{grid-column:2;grid-row:1;background:none;border:0;color:#9aa3af;font-size:1.1rem;line-height:1;cursor:pointer;padding:0 .2rem}
+#wtbox .wtx .owx:hover{color:var(--bad)}
+#wtbox .owadd{display:flex;gap:.5rem;margin-top:.5rem}
+#wtbox .owadd input{flex:1;margin:0}
+#wtbox .wtact{display:flex;flex-wrap:wrap;gap:.4rem;margin:.7rem 0 0;font-size:.82rem;color:var(--muted)}
+#wtbox .wtact span{background:var(--wash);border-radius:6px;padding:.2rem .55rem}
+#wtbox .wtact b{color:var(--ink,#1b2033)}
+@media(max-width:640px){#wtbox .wtx{grid-template-columns:1fr}#wtbox .wtc{grid-column:1;grid-row:auto;justify-content:flex-start;flex-wrap:wrap}}
+/* who needs checking on – Ongoing */
+.ogalert2{border:1px solid #f5d0c8;background:#fff;border-left:4px solid var(--bad);border-radius:10px;padding:.75rem 1rem;margin:0 0 1rem}
+.ogalert2 .oh{display:flex;align-items:center;gap:.5rem;font-weight:700;color:#a3301e;margin-bottom:.55rem}
+.ogalert2 .oh i{font-style:normal;background:#fde7e3;color:#a3301e;border-radius:99px;padding:.05rem .55rem;font-size:.8rem}
+.ogalert2 .oh span{font-weight:400;color:var(--muted);font-size:.85rem;margin-left:auto}
+.ogppl{display:flex;flex-wrap:wrap;gap:.4rem}
+.ogp{display:inline-flex;align-items:center;gap:.45rem;border:1px solid var(--line);border-radius:8px;padding:.25rem .3rem .25rem .6rem;background:#fafbfc;font-size:.86rem;font-weight:600}
+.ogp a{display:inline-flex;align-items:center;gap:.25rem;background:#e7f3f1;color:var(--brand);border-radius:6px;padding:.12rem .45rem;font-size:.76rem;font-weight:600;text-decoration:none}
+.ogp a:hover{background:var(--brand);color:#fff}
+.ogp.nophone{padding-right:.6rem}
 </style>
 </head>
 <body>
@@ -2090,6 +2130,13 @@ function asgList(st){
       '<span class="wtc"><span class="chip by">From ' + esc(t.by || "management") + '</span><span class="chip ' + (t.doneAt ? "ok" : late ? "bad" : "warn") + '">' + (t.doneAt ? "Done " + time(t.doneAt) : (late ? "Overdue · " : "Due ") + (due === S.me.today ? "today" : shortDate(due))) + "</span></span></span></label></div>";
   }).join("") + "</div>";
 }
+function ownList(st){
+  var o = st.own || [], open = o.filter(function(t){ return !t.doneAt; }).length;
+  return '<div class="wtg"><span>My own tasks' + (o.length ? " · " + open + " open" : "") + '</span></div>' + (o.length ? '<div class="wtl">' + o.map(function(t){
+    return '<div class="wtr wtt' + (t.doneAt ? " done" : "") + '"><label><input type="checkbox" data-own="' + esc(t.id) + '"' + (t.doneAt ? " checked" : "") + '><span class="wtx"><b>' + esc(t.title) + "</b>" + (t.doneAt ? '<span class="wtc"><span class="chip ok">Done ' + time(t.doneAt) + "</span></span>" : '<button class="owx" type="button" data-owdel="' + esc(t.id) + '" title="Remove" aria-label="Remove">×</button>') + "</span></label></div>";
+  }).join("") + "</div>" : "") +
+    '<form class="owadd" id="owadd"><input id="owt" maxlength="300" placeholder="Add a task of your own – e.g. Call back Mr. Rao about the site visit" autocomplete="off"><button class="btn" type="submit">Add</button></form>';
+}
 function wtList(st){
   var todo = st.tasks.filter(function(t){ return !t.done; }), done = st.tasks.filter(function(t){ return t.done; });
   return (todo.length ? '<div class="wtg"><span>Still to do · ' + todo.length + '</span></div><div class="wtl">' + todo.map(wtTask).join("") + "</div>" : '<p class="meta" style="margin:.4rem 0">Nothing left for today 🎉</p>') +
@@ -2101,18 +2148,22 @@ function wtCard(st){
   var fromSheet = st.source === "sheet", tabs = {}; st.tasks.forEach(function(t){ if (t.tab) tabs[t.tab] = 1; });
   var srcLine = fromSheet ? '<p class="meta" style="margin:-.2rem 0 .6rem">From your sheet' + (Object.keys(tabs).length ? " (" + esc(Object.keys(tabs).join(", ")) + ")" : "") + " – a task is ticked when its status in the sheet says Done. Read " + (st.sheetAt ? time(st.sheetAt) : "just now") + ' · <button class="linkbtn" id="wtfresh" type="button">Refresh</button></p>'
     : '<p class="meta" style="margin:-.2rem 0 .6rem">' + (st.hasSheets ? "Your sheet has no open tasks for today (it needs a tab with a <b>Task</b> column and a <b>Status</b> column) – these are your department’s standard tasks. " + (st.sheetAt ? "Read " + time(st.sheetAt) + " · " : "") + '<button class="linkbtn" id="wtfresh" type="button">Refresh</button>' : "Your department’s standard tasks. Add your work sheet under <b>My sheets</b> below – then your tasks come from its Task tab and are ticked from its Status column.") + "</p>";
-  var actLine = st.activity && st.activity.length ? '<p class="meta" style="margin:.5rem 0 0">Today in your sheet: ' + st.activity.map(function(a){ return esc(a.tab) + " <b>" + a.n + "</b>"; }).join(" · ") + "</p>" : "";
+  var actLine = st.activity && st.activity.length ? '<div class="wtact">Today in your sheet: ' + st.activity.map(function(a){ return "<span>" + esc(a.tab) + " <b>" + a.n + "</b></span>"; }).join("") + "</div>" : "";
   var errLine = st.sheetError ? '<p class="err" style="margin:.4rem 0 0">' + esc(st.sheetError) + "</p>" : "";
-  var pct = st.total ? Math.round(st.done * 100 / st.total) : 0;
+  var own = st.own || [], tot = st.total + own.length, dn = st.done + own.filter(function(t){ return t.doneAt; }).length;
+  var pct = tot ? Math.round(dn * 100 / tot) : 0;
   var push = wtPushState();
-  box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + st.done + " of " + st.total + " done</span></h2>" +
+  box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + dn + " of " + tot + " done</span></h2>" +
     srcLine + '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
-    asgList(st) + wtList(st) + actLine + errLine +
+    asgList(st) + wtList(st) + ownList(st) + actLine + errLine +
     '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 2-hourly check.</p>') +
     '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
     (push === "off" ? '<div class="banner red" style="margin:.7rem 0 0"><span><b>Turn on alerts on this device</b> – the 2-hourly check comes as a notification even when the dashboard is closed.</span><button class="btn sm" id="wtalert" type="button">Turn on alerts</button></div>' : push === "blocked" ? '<p class="meta" style="margin-top:.7rem">Alerts are blocked for this site in your browser settings – allow notifications for the dashboard so the 2-hourly check reaches you.</p>' : push === "iphone" ? '<p class="meta" style="margin-top:.7rem">On iPhone: tap Share → <b>Add to Home Screen</b>, open the dashboard from there and turn on alerts – then the 2-hourly check reaches you.</p>' : "");
   box.querySelectorAll("[data-asg]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/tasks/" + c.dataset.asg, {method: "PATCH", body: {done: c.checked}}).then(function(){ toast(c.checked ? "Done – they have been told" : "Marked as not done"); wtCard(); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   box.querySelectorAll("[data-wtick]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/worktime/tick", {method: "POST", body: {task: /^s:/.test(c.dataset.wtick) ? c.dataset.wtick : +c.dataset.wtick, done: c.checked}}).then(function(r){ S.wt = r; wtCard(r); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
+  box.querySelectorAll("[data-own]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/tasks/" + c.dataset.own, {method: "PATCH", body: {done: c.checked}}).then(function(){ wtCard(); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
+  box.querySelectorAll("[data-owdel]").forEach(function(b){ b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); b.disabled = true; api("/tasks/" + b.dataset.owdel, {method: "DELETE"}).then(function(){ wtCard(); }).catch(function(x){ b.disabled = false; fail(x); }); }; });
+  document.getElementById("owadd").onsubmit = function(e){ e.preventDefault(); var i = document.getElementById("owt"), v = i.value.trim(), b = this.querySelector("button"); if (!v) { i.focus(); return; } b.disabled = true; api("/tasks", {method: "POST", body: {title: v}}).then(function(){ toast("Added"); wtCard(); setTimeout(function(){ var n = document.getElementById("owt"); if (n) n.focus(); }, 300); }).catch(function(x){ b.disabled = false; fail(x); }); };
   document.getElementById("wtupd").onclick = function(){ wtAsk(S.wt || st, true); };
   var wf = document.getElementById("wtfresh"); if (wf) wf.onclick = function(){ wf.disabled = true; wf.textContent = "Reading your sheet…"; wtCard("fresh"); };
   var al = document.getElementById("wtalert"); if (al) al.onclick = function(){ wtPush(true, function(){ wtCard(S.wt); }); };
@@ -2299,7 +2350,9 @@ function ongoingTab(){
       var live = document.getElementById("oglive"); if (!live) return;
       var rows = d.rows, n = function(f){ return rows.filter(f).length; };
       var who = function(l){ return l.map(function(r){ return "<b>" + esc(r.name) + "</b>" + (r.phone ? ' <a href="tel:' + esc(r.phone) + '">call</a>' : ""); }).join(", "); };
-      var alerts = (d.notIn.length ? '<div class="ogalert"><b>Not logged in (' + d.notIn.length + "):</b> " + who(d.notIn) + " – please check on them.</div>" : "") + (d.notAnswering.length ? '<div class="ogalert"><b>Not answering their 2-hour check (' + d.notAnswering.length + "):</b> " + who(d.notAnswering) + " – please check on them.</div>" : "");
+      var ppl = function(l){ return '<div class="ogppl">' + l.map(function(r){ return '<span class="ogp' + (r.phone ? "" : " nophone") + '">' + esc(r.name) + (r.phone ? '<a href="tel:' + esc(r.phone) + '">&#9742; Call</a>' : "") + "</span>"; }).join("") + "</div>"; };
+      var box2 = function(t, l, hint){ return l.length ? '<div class="ogalert2"><div class="oh">' + t + " <i>" + l.length + "</i><span>" + hint + "</span></div>" + ppl(l) + "</div>" : ""; };
+      var alerts = box2("Not logged in", d.notIn, "please check on them") + box2("Not answering their 2-hour check", d.notAnswering, "please check on them");
       // the five boxes: tap one to list only those people (tap again for everyone)
       var OGF = {ok: ["Working", function(r){ return r.flag === "ok"; }], noans: ["Not answering", function(r){ return r.noAnswer; }], notin: ["Not logged in", function(r){ return r.status === "Not logged in"; }], out: ["Out of office", function(r){ return /^Out/.test(r.status); }], leave: ["On leave", function(r){ return r.status === "On leave"; }]};
       var fk = OGF[S.ogF] ? S.ogF : null;

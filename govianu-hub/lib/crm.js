@@ -2282,7 +2282,9 @@ router.get('/api/worktime/me', h(async (req) => {
   const w = sheetWork.get(req.u.id);
   if (hasSources(req.u) && (req.query.fresh === '1' || !w || now() - w.at > 120_000)) await Promise.race([refreshSheetWork(req.u, req.query.fresh === '1').catch(() => null), new Promise((r) => setTimeout(r, 8000))]);
   const assigned = db.tasks.filter((t) => t.uid === req.u.id && t.assigned && (!t.doneAt || new Date(t.doneAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === today())).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || a.dueAt - b.dueAt).map(taskOut);
-  return { ...worktime.state(req.u), assigned, sheetError: sheetWork.get(req.u.id)?.error || '', hasSheets: hasSources(req.u), sheetWeek: sheetWork.get(req.u.id)?.week || null };
+  const doneToday = (t) => !t.doneAt || new Date(t.doneAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === today();
+  const own = db.tasks.filter((t) => t.uid === req.u.id && !t.assigned && doneToday(t)).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || a.createdAt - b.createdAt).map(taskOut);
+  return { ...worktime.state(req.u), assigned, own, sheetError: sheetWork.get(req.u.id)?.error || '', hasSheets: hasSources(req.u), sheetWeek: sheetWork.get(req.u.id)?.week || null };
 }));
 router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
