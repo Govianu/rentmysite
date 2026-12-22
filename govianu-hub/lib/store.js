@@ -156,8 +156,10 @@ function logActivity(employeeId, type, lead, text, extra = {}) {
 
 function notify(employeeId, text, phone) {
   if (phone && db.settings.leadMarks?.[String(phone).replace(/\D/g, '').slice(-10)]) return; // marked for review / deleted
-  db.notifications.push({ id: uid(), at: now(), employeeId, text, phone: phone || null, read: false });
+  const n = { id: uid(), at: now(), employeeId, text, phone: phone || null, read: false };
+  db.notifications.push(n);
   save();
+  return n;
 }
 
 module.exports = { db, save, saveBook, messagesOf, flush, normPhone, fill, uid, now, employee, logActivity, notify, BRANDS, STAGES, DATA_DIR };

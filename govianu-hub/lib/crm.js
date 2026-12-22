@@ -1240,40 +1240,100 @@ async function ivSendGood(by = 'Auto (rated 3.5+)', byId = '') {
   if (to) await deliver(to, `Interviews: ${list.length} candidate${list.length === 1 ? '' : 's'} rated ${IV.GOOD}+ for your rating`, `These candidates were rated ${IV.GOOD} or more by HR and are waiting for your rating on the Govianu dashboard (Interviews → Waiting for your rating).\n\n` + list.map((x, i) => `${i + 1}. ${IV.summary(x)}`).join('\n\n') + '\n\nDashboard: https://hub.govianu.com/crm').catch((e) => console.error('[interviews mail]', e.message));
   return { sent: list.length, to };
 }
-// ── WhatsApp alerts that did not reach a team member (Meta held them back, the 24-hour rule …): every 2 minutes the
-// new failures are emailed to that person (one email per person), and their dashboard shows a pop-up until they press OK
-async function alertMailSweep() {
-  const since = now() - 24 * 3600e3, cutoff = now() - 2 * 60e3, byUser = new Map();
-  for (const m of db.messages || []) {
-    if (!m.alert || m.status !== 'failed' || m.mailedAt || m.at < since || m.at > cutoff) continue;
-    const p = m.phone, u = db.users.find((x) => x.active !== false && (x.name === m.alert.to || phonesOf(x).includes(p)));
-    m.mailedAt = now();
-    if (!u) continue;
-    (byUser.get(u) || byUser.set(u, []).get(u)).push(m);
+// ── Lead alerts by email too. Every alert about a MyOperator call, a re-approach potential or a website enquiry is also
+// emailed to the person (one email per person every 2 minutes) in the WhatsApp lead-card format, and their dashboard
+// shows a pop-up until they press OK. Any other alert is emailed only when WhatsApp could not deliver it.
+// The source is the dashboard alert (db.notifications – every alert makes one, whatever WhatsApp does);
+// the WhatsApp row that went with it says whether it arrived.
+const ALERT_START = Date.now();
+const KIND_NAME = { mo: 'MyOperator call', reach: 'Re-approach', web: 'Website enquiry', other: 'Other alert' };
+const alertKind = (t) => { t = String(t || ''); return /website enquiry/i.test(t) ? 'web' : /re-approach|lead card|not called yet/i.test(t) ? 'reach' : /^\W*📞|missed call|not called back yet|govianu caller/iu.test(t) ? 'mo' : 'other'; };
+const noEmoji = (t) => String(t || '').replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').replace(/[ \t]+$/gm, '').replace(/^[ \t]+/gm, '').trim();
+const tail10 = (p) => String(p || '').replace(/\D/g, '').slice(-10);
+// the WhatsApp rows that went to staff since a time, by phone
+function waIndex(since) {
+  const by = new Map(), M = db.messages || []; let old = 0;
+  for (let i = M.length - 1; i >= 0; i--) {
+    const m = M[i];
+    if (m.at < since) { if (++old > 500) break; continue; }
+    if (m.internal && m.by === 'system' && m.dir === 'out') (by.get(m.phone) || by.set(m.phone, []).get(m.phone)).push(m);
   }
-  if (!byUser.size) return 0;
+  return by;
+}
+// the WhatsApp row for a dashboard alert: linked by id, or the same person within two minutes
+function waOf(n, u, idx) {
+  let best = null, bd = Infinity;
+  for (const p of u ? phonesOf(u) : []) for (const m of idx.get(p) || []) {
+    if (m.alert?.nid) { if (m.alert.nid === n.id) return m; continue; }
+    if (m.alert && (m.alert.lead || '') !== (n.phone || '')) continue;
+    const d = m.at - n.at; if (d < -5000 || d > 120000) continue;
+    if (Math.abs(d) < bd) { bd = Math.abs(d); best = m; }
+  }
+  return best;
+}
+const waStatus = (m, u, n) => !m ? (u && phonesOf(u).length ? (now() - n.at > 10 * 60e3 ? 'Not sent on WhatsApp' : 'Sending') : 'Not sent – no WhatsApp number on their profile')
+  : m.status === 'failed' ? 'Failed – ' + govOf().waError(m.error || '') : m.status === 'resent' ? 'Sent again later' : m.status === 'read' ? 'Read' : m.status === 'delivered' ? 'Delivered' : 'Sent (not confirmed yet)';
+const waFailed = (m, u, n) => (m ? m.status === 'failed' : !(u && phonesOf(u).length) || now() - n.at > 10 * 60e3);
+const personText = (id) => { const u = id && userById(id); return u ? cut(`@${u.name}${u.designation ? ' ' + u.designation : ''}`, 80) : 'not assigned yet'; };
+// the alert as a WhatsApp lead card (the format the team uses in its WhatsApp group)
+function waCard(n, m) {
+  const raw = noEmoji(n.text), head = raw.split('\n')[0], kind = alertKind(n.text), lead = n.phone ? db.leads[n.phone] : null;
+  const open = (String(m?.text || '').match(/Open: (\S+)/) || [])[1] || 'https://hub.govianu.com/crm';
+  if (/^Source: /m.test(raw)) return `${raw.replace(/\n*https?:\/\/\S+\s*$/, '')}\n\nOpen: ${open}`;
+  let f;
+  if (kind === 'web') {
+    const e = (db.webEnq || []).filter((x) => tail10(x.phone) === tail10(n.phone)).sort((x, y) => Math.abs(x.at - n.at) - Math.abs(y.at - n.at))[0];
+    f = { source: 'Website enquiry (govianu.com)', name: cut(e?.name || lead?.name, 60) || 'Not given', mobile: n.phone ? phoneText(n.phone) : '-', date: ddmmyy(e?.at || n.at), project: cut(e?.project, 80) || 'Not said yet', person: personText(e?.salesId),
+      details: [e?.msg && cut(e.msg, 300), e?.brochure && 'Asked for the brochure: ' + e.brochure, e?.email && 'Email: ' + e.email].filter(Boolean).join('\n') || 'Filled the enquiry form on the website.', status: e ? webenq.STATUS[e.status || ''] : 'Not called yet' };
+  } else if (lead) {
+    f = reachFields(lead);
+    if (kind !== 'reach') Object.assign(f, { source: kind === 'mo' ? 'MyOperator call' : 'WhatsApp', date: ddmmyy(n.at), person: personText(lead.salesId), details: cut(lead.aiSummary, 300) || head, status: cut(head, 350) });
+  } else f = { source: KIND_NAME[kind], name: 'Not given', mobile: n.phone ? phoneText(n.phone) : '-', date: ddmmyy(n.at), project: 'Not said yet', person: '-', details: cut(raw, 300), status: cut(head, 350) };
+  return `${head}\n\n${cardText(f)}\n\nOpen: ${open}`;
+}
+const custName = (n) => cut((n.phone && (db.leads[n.phone]?.name || (db.webEnq || []).find((x) => tail10(x.phone) === tail10(n.phone))?.name)) || '', 60);
+const istWhen = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+async function alertMailSweep() {
+  const since = now() - 24 * 3600e3, cutoff = now() - 60e3, byUser = new Map(), ns = db.notifications || [], idx = waIndex(since - 5 * 60e3);
+  let touched = false;
+  for (let i = ns.length - 1; i >= 0; i--) {
+    const n = ns[i];
+    if (n.at < since) break;
+    if (n.mailedAt || n.at > cutoff || !String(n.employeeId || '').startsWith('crm:')) continue;
+    const u = userById(n.employeeId.slice(4));
+    if (!u || u.active === false) { n.mailedAt = now(); touched = true; continue; }
+    const kind = alertKind(n.text), m = waOf(n, u, idx);
+    if (m?.mailedAt) { n.mailedAt = m.mailedAt; touched = true; continue; } // already emailed (earlier version)
+    const failed = waFailed(m, u, n);
+    if (kind === 'other' ? !failed : (n.at < ALERT_START && !failed)) continue; // other alerts: only when WhatsApp failed; no backlog of delivered ones
+    n.mailedAt = now(); if (m) m.mailedAt = n.mailedAt; touched = true;
+    (byUser.get(u) || byUser.set(u, []).get(u)).push({ n, m, kind, failed });
+  }
+  if (!byUser.size) { if (touched) save(); return 0; }
   db.alertInbox ||= {};
   for (const [u, list] of byUser) {
-    const items = list.map((m) => ({ id: m.id, at: m.at, text: String(m.text || m.alert.raw || '').slice(0, 1500), lead: m.alert.lead || '' }));
+    list.reverse();
+    const items = list.map(({ n, m, kind, failed }) => ({ id: n.id, at: n.at, kind, failed, title: `${KIND_NAME[kind]}${custName(n) ? ' – ' + custName(n) : n.phone ? ' – ' + phoneText(n.phone) : ''}`, text: waCard(n, m).slice(0, 3000) }));
+    const bad = items.filter((x) => x.failed).length;
     db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((x) => now() - x.at < 3 * 864e5), ...items].slice(-30);
-    worktime.pushTo(u.id, { title: 'WhatsApp alert sent to your email', body: `WhatsApp could not deliver ${items.length === 1 ? 'an alert' : items.length + ' alerts'} – check your email (${u.email || 'dashboard'}).`, tag: 'alert-mail', url: './' }).catch(() => null);
-    if (u.email) deliver(u.email, items.length === 1 ? 'Govianu alert (WhatsApp could not deliver it)' : `${items.length} Govianu alerts (WhatsApp could not deliver them)`,
-      `WhatsApp could not deliver ${items.length === 1 ? 'this alert' : 'these alerts'} to you, so here ${items.length === 1 ? 'it is' : 'they are'} by email.\n\n` +
-      items.map((x, i) => `${items.length > 1 ? `── ${i + 1} of ${items.length} ── ` : ''}${new Date(x.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}\n\n${x.text}`).join('\n\n') +
-      '\n\nOpen the dashboard: https://hub.govianu.com/crm').catch((e) => console.error('[alert mail]', e.message));
+    worktime.pushTo(u.id, { title: items.length === 1 ? items[0].title : `${items.length} lead alerts`, body: `Emailed to you${u.email ? ' (' + u.email + ')' : ''}${bad ? ` – WhatsApp could not deliver ${bad === items.length ? (bad === 1 ? 'it' : 'them') : bad + ' of them'}` : ''}.`, tag: 'alert-mail', url: './' }).catch(() => null);
+    if (u.email) deliver(u.email, items.length === 1 ? `Govianu alert: ${items[0].title}` : `${items.length} Govianu lead alerts`,
+      (bad ? `WhatsApp could not deliver ${bad === items.length ? (items.length === 1 ? 'this alert' : 'these alerts') : bad + ' of these alerts'} to you, so ${items.length === 1 ? 'here it is' : 'here they are'} by email.\n\n` : `A copy of your WhatsApp alert${items.length === 1 ? '' : 's'}.\n\n`) +
+      items.map((x, i) => `── ${items.length > 1 ? `${i + 1} of ${items.length} · ` : ''}${KIND_NAME[x.kind]} · ${istWhen(x.at)}${x.failed ? ' · not delivered on WhatsApp' : ''} ──\n\n${x.text}`).join('\n\n\n') +
+      '\n\nDashboard: https://hub.govianu.com/crm').catch((e) => console.error('[alert mail]', e.message));
   }
   save();
   return byUser.size;
 }
 setInterval(() => { alertMailSweep().catch((e) => console.error('[alert mail]', e.message)); }, 2 * 60e3).unref();
-// HR / admin: the alerts WhatsApp did not deliver (yesterday and today by default), for a sheet – the message as WhatsApp would show it
-router.get('/api/alerts/failed', mgr, h((req) => {
+// HR / admin: every lead alert of yesterday and today (by default), for a sheet – each as its WhatsApp lead card
+router.get('/api/alerts/sheet', mgr, h((req) => {
   const days = Math.min(30, Math.max(1, Number(req.query.days) || 2));
-  const from = new Date(Date.now() - (days - 1) * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const start = Date.parse(from + 'T00:00:00+05:30');
-  const rows = (db.messages || []).filter((m) => m.alert && m.status === 'failed' && m.at >= start).map((m) => {
-    const u = db.users.find((x) => x.name === m.alert.to || phonesOf(x).includes(m.phone));
-    return { at: m.at, to: m.alert.to || u?.name || '', staffPhone: m.phone || '', lead: m.alert.lead || '', name: (m.alert.lead && db.leads[m.alert.lead]?.name) || '', error: govOf().waError ? govOf().waError(m.error || '') : (m.error || ''), text: m.text || m.alert.raw || '', emailed: Boolean(m.mailedAt) };
+  const from = new Date(now() - (days - 1) * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const start = Date.parse(from + 'T00:00:00+05:30'), idx = waIndex(start - 5 * 60e3);
+  const rows = (db.notifications || []).filter((n) => n.at >= start && n.phone && String(n.employeeId || '').startsWith('crm:')).map((n) => {
+    const u = userById(n.employeeId.slice(4)), m = waOf(n, u, idx), kind = alertKind(n.text);
+    return { at: n.at, kind: KIND_NAME[kind], to: u?.name || '', name: custName(n), lead: phoneText(n.phone), wa: waStatus(m, u, n), emailed: Boolean(n.mailedAt || m?.mailedAt), text: waCard(n, m) };
   });
   return { from, rows };
 }));

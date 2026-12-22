@@ -151,13 +151,13 @@ Then mark "Group created" on the lead.`);
 async function alertEmployee(emp, text, phone, { email = false, card = null, again = null } = {}) {
   if (!emp) return;
   if (phone && marks.muted(phone)) return; // marked for review or deleted: nobody is alerted or reminded
-  if (!again) notify(emp.id, text, phone);
-  const alert = { to: emp.name, raw: text, lead: phone || '', tries: again ? (again.tries || 0) : 0 }; // kept so a failed alert can be sent again
+  const note = again ? null : notify(emp.id, text, phone);
+  const alert = { to: emp.name, raw: text, lead: phone || '', tries: again ? (again.tries || 0) : 0, ...(note ? { nid: note.id } : {}) }; // kept so a failed alert can be sent again
   // On the phone the alert opens the lead itself (or the "waiting for reply" list for a reminder about several)
   text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;
   text = plain(text); // WhatsApp goes without emojis
   const p = normPhone(emp.phone);
-  if (p && card && myop.configured() && await sendCard(p, emp, card)) return;
+  if (p && card && myop.configured() && await sendCard(p, emp, card, alert)) return;
   if (p && myop.configured()) {
     const { templateName, variable } = db.settings.staffAlert;
     const govLead = phone && gov.everGov(db.leads[phone]);
@@ -198,13 +198,13 @@ async function retryAlerts() {
 
 // A lead card from the Govianu number: a plain message when their chat with it is open (only the card, nothing else),
 // otherwise the approved card template. False = neither possible: the caller sends the one-line alert instead.
-async function sendCard(p, emp, card) {
+async function sendCard(p, emp, card, alert = null) {
   const open = (db.leads[p]?.govWindowUntil || 0) - now() > 5 * MIN, text = plain(card.text);
   const ways = [...(open ? ['text'] : []), ...((await gov.cardTemplateStatus().catch(() => '')) === 'approved' ? ['template'] : [])];
   for (const way of ways) {
     try {
       const r = way === 'text' ? await myop.sendText(p, text, gov.BRAND) : await myop.sendTemplate(p, gov.CARD_NAME, { body: Object.fromEntries(Object.entries(card.fields).map(([k, v]) => [k, plain(gov.flat(v)) || '-'])), brand: gov.BRAND });
-      db.messages.push({ id: uid(), myopId: r?.messageId, refId: r?.refId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: true, via: `Govianu number (lead card${way === 'template' ? ', template' : ''})` });
+      db.messages.push({ id: uid(), ...(alert ? { alert: { ...alert, card: true } } : {}), myopId: r?.messageId, refId: r?.refId, phone: p, dir: 'out', by: 'system', internal: true, text, at: now(), status: 'queued', gov: true, via: `Govianu number (lead card${way === 'template' ? ', template' : ''})` });
       return true;
     } catch (e) { console.error(`[alert] lead card to ${emp.name} (${way}) failed: ${e.message}`); }
   }
