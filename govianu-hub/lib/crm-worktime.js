@@ -294,11 +294,12 @@ function reportText(at = D.now()) {
   let cur = null;
   for (const r of o.rows) {
     if (r.deptName !== cur) { cur = r.deptName; L.push('', `== ${cur} ==`); }
-    L.push(`• ${r.name} – ${r.status} · tasks ${r.done}/${r.total}`);
-    const ups = log().filter((x) => x.uid === r.uid && x.date === d && x.at >= since && x.kind === 'now').map((x) => `${T(x.at)} ${x.text}`);
-    if (ups.length) L.push(`   Doing: ${ups.join(' | ')}`);
-    const ticks = log().filter((x) => x.uid === r.uid && x.date === d && x.at >= since && x.kind === 'tick').map((x) => x.title);
-    if (ticks.length) L.push(`   Ticked: ${ticks.join('; ')}`);
+    // what they wrote in their 3-hour updates (not task ticks – not everyone ticks): the ones since the last report,
+    // or else their latest of today
+    L.push(`• ${r.name} – ${r.status}`);
+    const today = log().filter((x) => x.uid === r.uid && x.date === d && x.kind === 'now'), recent = today.filter((x) => x.at >= since);
+    const show = recent.length ? recent : today.slice(-1);
+    for (const x of show) L.push(`   ${T(x.at)}${recent.length ? '' : ' (last update)'} – ${String(x.text || '').replace(/\s*\n+\s*/g, ' ')}`);
   }
   L.push('', `Live: ${process.env.CRM_URL || 'https://hub.govianu.com/crm'} → Ongoing tasks`);
   return { subject: `Govianu – what everyone is doing (${T(at)})`, text: L.join('\n') };
