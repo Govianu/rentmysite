@@ -2108,7 +2108,7 @@ function today(){
   refreshMe(todayDraw);
 }
 
-/* ───────── Daily tasks (10 per department, ticked), the 2-hourly "what are you doing now?", notifications, Team activity ───────── */
+/* ───────── Daily tasks (10 per department, ticked), the 3-hourly "what are you doing now?", notifications, Team activity ───────── */
 // one task as a small card: the task, a short detail (tap to read all), and chips for the status and the day
 function wtTask(t){
   var chips = [];
@@ -2158,9 +2158,9 @@ function wtCard(st){
   box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + dn + " of " + tot + " done</span></h2>" +
     srcLine + '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
     asgList(st) + wtList(st) + ownList(st) + actLine + errLine +
-    '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 2-hourly check.</p>') +
+    '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 3-hourly check.</p>') +
     '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
-    (push === "off" ? '<div class="banner red" style="margin:.7rem 0 0"><span><b>Turn on alerts on this device</b> – the 2-hourly check comes as a notification even when the dashboard is closed.</span><button class="btn sm" id="wtalert" type="button">Turn on alerts</button></div>' : push === "blocked" ? '<p class="meta" style="margin-top:.7rem">Alerts are blocked for this site in your browser settings – allow notifications for the dashboard so the 2-hourly check reaches you.</p>' : push === "iphone" ? '<p class="meta" style="margin-top:.7rem">On iPhone: tap Share → <b>Add to Home Screen</b>, open the dashboard from there and turn on alerts – then the 2-hourly check reaches you.</p>' : "");
+    (push === "off" ? '<div class="banner red" style="margin:.7rem 0 0"><span><b>Turn on alerts on this device</b> – the 3-hourly check comes as a notification even when the dashboard is closed.</span><button class="btn sm" id="wtalert" type="button">Turn on alerts</button></div>' : push === "blocked" ? '<p class="meta" style="margin-top:.7rem">Alerts are blocked for this site in your browser settings – allow notifications for the dashboard so the 3-hourly check reaches you.</p>' : push === "iphone" ? '<p class="meta" style="margin-top:.7rem">On iPhone: tap Share → <b>Add to Home Screen</b>, open the dashboard from there and turn on alerts – then the 3-hourly check reaches you.</p>' : "");
   box.querySelectorAll("[data-asg]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/tasks/" + c.dataset.asg, {method: "PATCH", body: {done: c.checked}}).then(function(){ toast(c.checked ? "Done – they have been told" : "Marked as not done"); wtCard(); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   box.querySelectorAll("[data-wtick]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/worktime/tick", {method: "POST", body: {task: /^s:/.test(c.dataset.wtick) ? c.dataset.wtick : +c.dataset.wtick, done: c.checked}}).then(function(r){ S.wt = r; wtCard(r); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   box.querySelectorAll("[data-own]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/tasks/" + c.dataset.own, {method: "PATCH", body: {done: c.checked}}).then(function(){ wtCard(); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
@@ -2344,7 +2344,7 @@ function ivImport(){
 }
 function ongoingTab(){
   var isAdmin = S.me.me.role === "admin";
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">' + (isAdmin ? "Ongoing tasks" : "Team activity") + '</h1><p class="meta">Who is in, what everyone is doing (their 2-hourly updates) and how many of their 10 tasks are done. Updates every minute.</p></div></div><div id="oglive"><p class="meta">Loading…</p></div><div id="ogset"></div>';
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">' + (isAdmin ? "Ongoing tasks" : "Team activity") + '</h1><p class="meta">Who is in, what everyone is doing (their 3-hourly updates) and how many of their 10 tasks are done. Updates every minute.</p></div></div><div id="oglive"><p class="meta">Loading…</p></div><div id="ogset"></div>';
   var first = true;
   var draw = function(){
     if (["ongoing", "activity"].indexOf(S.tab) < 0 || !document.getElementById("oglive")) { clearInterval(S.ogT); return; }
@@ -2354,7 +2354,7 @@ function ongoingTab(){
       var who = function(l){ return l.map(function(r){ return "<b>" + esc(r.name) + "</b>" + (r.phone ? ' <a href="tel:' + esc(r.phone) + '">call</a>' : ""); }).join(", "); };
       var ppl = function(l){ return '<div class="ogppl">' + l.map(function(r){ return '<span class="ogp' + (r.phone ? "" : " nophone") + '">' + esc(r.name) + (r.phone ? '<a href="tel:' + esc(r.phone) + '">&#9742; Call</a>' : "") + "</span>"; }).join("") + "</div>"; };
       var box2 = function(t, l, hint){ return l.length ? '<div class="ogalert2"><div class="oh">' + t + " <i>" + l.length + "</i><span>" + hint + "</span></div>" + ppl(l) + "</div>" : ""; };
-      var alerts = box2("Not logged in", d.notIn, "please check on them") + box2("Not answering their 2-hour check", d.notAnswering, "please check on them");
+      var alerts = box2("Not logged in", d.notIn, "please check on them") + box2("Not answering their 3-hour check", d.notAnswering, "please check on them");
       // the five boxes: tap one to list only those people (tap again for everyone)
       var OGF = {ok: ["Working", function(r){ return r.flag === "ok"; }], noans: ["Not answering", function(r){ return r.noAnswer; }], notin: ["Not logged in", function(r){ return r.status === "Not logged in"; }], out: ["Out of office", function(r){ return /^Out/.test(r.status); }], leave: ["On leave", function(r){ return r.status === "On leave"; }]};
       var fk = OGF[S.ogF] ? S.ogF : null;
@@ -2365,9 +2365,9 @@ function ongoingTab(){
         if (r.deptName !== cur) { cur = r.deptName; h = '<tr class="dh"><td colspan="5">' + esc(cur) + "</td></tr>"; }
         return h + "<tr><td><b>" + esc(r.name) + "</b>" + (r.inAt ? '<div class="meta">in ' + time(r.inAt) + "</div>" : "") + '</td><td class="st ' + r.flag + '">' + esc(r.status) + "</td><td>" + (r.lastNow ? esc(r.lastNow.text) + '<div class="meta">' + time(r.lastNow.at) + "</div>" : '<span class="meta">—</span>') + "</td><td><b>" + r.done + "</b>/" + r.total + (r.doneList.length ? '<div class="meta">' + esc(r.doneList.slice(-2).join("; ")) + "</div>" : "") + "</td><td>" + (r.dueAt ? time(r.dueAt) : '<span class="meta">—</span>') + "</td></tr>";
       }).join("");
-      // one line per person: their latest 2-hour update and how many tasks are done (not every tick)
+      // one line per person: their latest 3-hour update and how many tasks are done (not every tick)
       var fl = rows.filter(function(r){ return r.lastNow || r.done; }).sort(function(a, b){ return ((b.lastNow && b.lastNow.at) || 0) - ((a.lastNow && a.lastNow.at) || 0); });
-      var feed = fl.length ? fl.map(function(r){ return "<div><span class=\"meta\">" + (r.lastNow ? time(r.lastNow.at) : "—") + "</span> <b>" + esc(r.name) + '</b> <span class="pill">' + r.done + "/" + r.total + " tasks</span> " + (r.lastNow ? esc(r.lastNow.text) : '<span class="meta">no 2-hour update yet</span>') + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
+      var feed = fl.length ? fl.map(function(r){ return "<div><span class=\"meta\">" + (r.lastNow ? time(r.lastNow.at) : "—") + "</span> <b>" + esc(r.name) + '</b> <span class="pill">' + r.done + "/" + r.total + " tasks</span> " + (r.lastNow ? esc(r.lastNow.text) : '<span class="meta">no 3-hour update yet</span>') + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
       var fbar = fk ? '<div class="ogfbar"><b>' + OGF[fk][0] + " (" + rows.length + ")</b>" + (rows.length ? "" : " – nobody right now") + ' <button class="linkbtn" data-ogf="' + fk + '">Show everyone</button></div>' : "";
       live.innerHTML = alerts + sum + '<section class="card ogfeed" style="margin-bottom:1rem"><h2>Today’s updates <span class="meta">' + fl.length + "</span></h2>" + '<div style="max-height:320px;overflow:auto">' + feed + "</div></section>" + '<section class="card" id="ogtable">' + fbar + '<div class="tw"><table class="ptable ogt"><thead><tr><th style="width:20%">Person</th><th style="width:18%">Status</th><th style="width:32%">Doing now (latest update)</th><th style="width:18%">Tasks done</th><th style="width:12%">Next check</th></tr></thead><tbody>' + (body || '<tr><td colspan="5" class="empty">' + (fk ? "Nobody in this list right now" : "No employees yet") + "</td></tr>") + '</tbody></table></div></section>';
       live.querySelectorAll("[data-ogf]").forEach(function(b){
@@ -2877,7 +2877,7 @@ function deptOverview(box, d, key){
           var stc = /Working/.test(r.status || "") ? "ok" : /Not logged|Not answering/.test(r.status || "") ? "bad" : "";
           return "<tr><td><b>" + esc(x.name) + "</b></td><td>" + (r.status ? '<span class="pill ' + stc + '">' + esc(r.status) + "</span>" : '<span class="meta">—</span>') + "</td><td>" + (r.total ? "<b>" + r.done + "</b> / " + r.total : '<span class="meta">—</span>') + (mine(open).length ? ' <span class="meta">· ' + mine(open).length + " given</span>" : "") + "</td><td>" + (lu ? '<span class="meta">' + time(lu.at) + "</span> " + esc(lu.text) : '<span class="meta">No update yet</span>') + "</td><td>" + (dp.some(function(y){ return y.date === m.today; }) ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>";
         }).join("") + "</tbody></table></div>";
-    var upCard = emp ? "" : '<section class="card" style="margin-bottom:1rem"><div class="sechead"><h2>Today’s 2-hour updates <span class="meta">' + ups.length + '</span></h2></div>' + (ups.length ? '<div class="ogfeed">' + ups.slice(0, 30).map(function(u){ return '<div><span class="meta">' + time(u.at) + "</span> <b>" + esc(u.name) + "</b> " + esc(u.text) + "</div>"; }).join("") + "</div>" : '<p class="empty">No updates yet today.</p>') + "</section>";
+    var upCard = emp ? "" : '<section class="card" style="margin-bottom:1rem"><div class="sechead"><h2>Today’s 3-hour updates <span class="meta">' + ups.length + '</span></h2></div>' + (ups.length ? '<div class="ogfeed">' + ups.slice(0, 30).map(function(u){ return '<div><span class="meta">' + time(u.at) + "</span> <b>" + esc(u.name) + "</b> " + esc(u.text) + "</div>"; }).join("") + "</div>" : '<p class="empty">No updates yet today.</p>') + "</section>";
     // managers: tap "Tasks done today" to see, per person, the tasks they finished and the updates they gave
     var donePane = emp ? "" : '<section class="card kdone" id="kdone"' + (S.kDone ? "" : " hidden") + '><div class="sechead"><h2>Done today</h2><button class="linkbtn" id="kdx" type="button">Close</button></div>' + (rowsT.length ? rowsT.map(function(r){
         var dl = r.doneList || [], ul = (r.updates || []).slice().reverse();
@@ -3574,7 +3574,7 @@ function hrHome(){
         tile("Present today", k.present + '<small> / ' + k.staff + "</small>", k.onLeave ? k.onLeave + " on leave" : "", "", "people") +
         tile("DPRs today", k.dprToday + '<small> / ' + k.staff + "</small>", k.staff - k.dprToday ? (k.staff - k.dprToday) + " not sent yet" : "all sent", "", "people") +
         tile("Late / early today", k.late || 0, k.late ? "without permission" : "everyone on time", k.late ? "bad" : "", "attention") +
-        tile("Overdue tasks", k.overdue, k.overdue ? "need follow-up" : "none", k.overdue ? "bad" : "", "attention") +
+        (k.overdue ? tile("Overdue tasks", k.overdue, "need follow-up", "bad", "attention") : "") +
         tile("Waiting for you", k.waiting, k.codes ? k.codes + " sign-up code" + (k.codes > 1 ? "s" : "") : "leave & comp-off", k.waiting ? "warn" : "", "approvals") +
       "</div>" +
       '<div class="hrgrid"><section class="card" id="attention"><h2>Needs your attention</h2>' + attentionHtml(d) + "</section>" +

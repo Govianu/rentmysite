@@ -1,6 +1,6 @@
 // Daily tasks and activity tracking.
 // - Every department has 10 tasks for the day; each person ticks them off on My day.
-// - Every 2 hours (from the time they log in for the day) everyone is asked what they did in the last 2 hours and what they will do next – as a
+// - Every 3 hours (from the time they log in for the day) everyone is asked what they did in the last 3 hours and what they will do next – as a
 //   phone / laptop notification even when the dashboard is closed (web push), and as a pop-up when it is open.
 // - "Log in for the day" works only at the office (within the set distance of the office location).
 // - HR and admins see everyone live (Team activity / Ongoing tasks): who has not logged in, who is not answering,
@@ -14,12 +14,13 @@
 const crypto = require('crypto');
 
 let D = null; // { db, save, now, today, uid, userById, deptsOf, DEPT, DEPARTMENTS, onLeave, minOf, officeMail, shift, workingFor }
-const init = (deps) => { D = deps; };
+// the check moved from every 3 hours to every 3 (Dec 2026): a saved 120 becomes 180 once
+const init = (deps) => { D = deps; const w = D.db?.settings?.worktime; if (w && w.checkEvery === 120 && !w.every3) { w.checkEvery = 180; w.every3 = true; D.save?.(); } };
 const E = (status, message) => Object.assign(new Error(message), { status });
 
 const TASKS = {
   sales: ['Call back all new enquiries from yesterday and today', 'Follow up at least 10 interested leads', 'Confirm today’s site visits with the clients', 'Send brochures / project details on WhatsApp to new leads', 'Update every call outcome in the CRM / lead sheet', 'Call old leads from the Re-approach list', 'Do or attend a site visit / client walk-through', 'Collect documents for pending bookings', 'Ask happy buyers and partners for referrals', 'Send the POA in the morning and the DPR before leaving', 'Add contacts to your Professional Network tab (200 a day)'],
-  hrop: ['Check today’s attendance and call anyone not logged in', 'Call the candidates scheduled for interview today', 'Rate today’s interviews and share the shortlisted names', 'Post or refresh the job openings', 'Screen new applications and resumes', 'Schedule tomorrow’s interviews', 'Follow up leave and permission requests', 'Joining formalities and documents for new hires', 'Check the team’s 2-hourly updates and follow up', 'Update HR records and send the POA / DPR', 'Add contacts to your Professional Network tab (200 a day)'],
+  hrop: ['Check today’s attendance and call anyone not logged in', 'Call the candidates scheduled for interview today', 'Rate today’s interviews and share the shortlisted names', 'Post or refresh the job openings', 'Screen new applications and resumes', 'Schedule tomorrow’s interviews', 'Follow up leave and permission requests', 'Joining formalities and documents for new hires', 'Check the team’s 3-hourly updates and follow up', 'Update HR records and send the POA / DPR', 'Add contacts to your Professional Network tab (200 a day)'],
   legal: ['Check today’s court case dates and hearings', 'Follow up pending acquisition / land meetings', 'Review documents for the ongoing projects', 'Follow up with the sub-registrar / government offices', 'Update the case tracker', 'Draft or check agreements (JV, sale, rental)', 'Call advocates / associates on pending matters', 'Check the status of approvals and licences (govt works)', 'Share legal updates with the project teams', 'Send the POA / DPR', 'Add contacts to your Professional Network tab (200 a day)'],
   digital: ['Post on Instagram and Facebook as per the content plan', 'Reply to comments, messages and enquiries on social media', 'Check the ads: spend, leads and cost per lead', 'Pass new leads from ads to Sales', 'Create posts / reels for the coming week', 'Update the website / project pages if needed', 'Check the Google Business profile and reviews', 'Collect photos / videos from the sites', 'Report today’s leads and ad results', 'Send the POA / DPR', 'Add contacts to your Professional Network tab (200 a day)'],
   architecture: ['Work on today’s drawings / designs', 'Make the drawing changes clients asked for', 'Answer site queries with the site engineers', 'Prepare / update approval drawings', 'Check material and finish selections', 'Client or consultant meeting', 'Update the architects’ log', 'Prepare 3D views / presentations', 'Check issued drawings against site progress', 'Send the POA / DPR', 'Add contacts to your Professional Network tab (200 a day)'],
@@ -29,7 +30,7 @@ const TASKS = {
 };
 const GENERIC = ['Plan the day and send the POA', 'Finish the most important task of the day', 'Follow up pending work', 'Reply to messages and calls', 'Update the CRM / sheets', 'Coordinate with your team', 'Work on the department’s projects', 'Help a colleague / other department', 'Learn or improve one thing', 'Send the DPR before leaving', 'Add contacts to your Professional Network tab (200 a day)'];
 
-const DEF = { checkEvery: 120, noAnswer: 30, reportEvery: 180, office: null, anywhere: [] };
+const DEF = { checkEvery: 180, noAnswer: 30, reportEvery: 180, office: null, anywhere: [] };
 const cfg = () => ({ ...DEF, tasks: {}, reportTo: '', ...(D.db.settings.worktime || {}) });
 const log = () => (D.db.worklog ||= []);
 // a length of time: minutes under an hour, otherwise hours to the nearest half ("5.5 hrs")
@@ -56,8 +57,10 @@ function state(u, at = D.now()) {
   const nows = mine.filter((x) => x.kind === 'now');
   const lastNow = nows[nows.length - 1] || null;
   const base = Math.max(att?.in || 0, lastNow?.at || 0);
-  const dueAt = base + c.checkEvery * 60_000;
-  const checkDue = working && at >= dueAt;
+  // no check after their shift ends (or when the next one would fall after it)
+  const endMin = D.shift ? D.shift(u, d)?.out : null, inShift = (ms) => endMin == null || D.minOf(ms) < endMin;
+  const dueAt = base + c.checkEvery * 60_000, dueOk = inShift(dueAt) && new Date(dueAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === d;
+  const checkDue = working && dueOk && at >= dueAt && inShift(at);
   const lateBy = checkDue ? Math.floor((at - dueAt) / 60_000) : 0;
   return {
     ...(fromSheet && fromSheet.tasks.length
@@ -65,7 +68,7 @@ function state(u, at = D.now()) {
         return { tasks: t, done: t.filter((x) => x.done).length, total: t.length, source: 'sheet', sheetAt: fromSheet.at }; })()
       : { tasks: list.map((title, i) => ({ i, title, done: ticks.has(i), at: ticks.get(i)?.at || null })), done: list.filter((_, i) => ticks.has(i)).length, total: list.length, source: 'standard', sheetAt: fromSheet ? fromSheet.at : null }),
     activity: fromSheet ? fromSheet.activity : [],
-    checkDue, dueAt: working ? dueAt : null, lateBy, noAnswer: checkDue && lateBy >= c.noAnswer, checkEvery: c.checkEvery,
+    checkDue, dueAt: working && dueOk ? dueAt : null, lateBy, noAnswer: checkDue && lateBy >= c.noAnswer, checkEvery: c.checkEvery,
     lastNow: lastNow && { text: lastNow.text, at: lastNow.at },
     working, loggedIn: Boolean(att?.in), loggedOut: Boolean(att?.out), inAt: att?.in || null, out: out && { reason: out.reason, note: out.note || '', at: out.out }, leave: Boolean(leave),
     updates: nows.map((x) => ({ text: x.text, at: x.at })),
@@ -103,11 +106,11 @@ function sheetTick(u, t, at = D.now()) {
   return true;
 }
 function checkIn(u, body) {
-  // the 2-hourly update: what they did in the last 2 hours and what they will do next, both typed by hand
+  // the 3-hourly update: what they did in the last 3 hours and what they will do next, both typed by hand
   const did = String(body.did || '').trim().slice(0, 400), next = String(body.next || '').trim().slice(0, 400);
   let text = String(body.text || '').trim().slice(0, 500);
   if (body.did != null || body.next != null) {
-    if (did.length < 3) throw E(400, 'Write what you did in the last 2 hours');
+    if (did.length < 3) throw E(400, 'Write what you did in the last 3 hours');
     if (next.length < 3) throw E(400, 'Write what you will do next');
     text = `Did: ${did} · Next: ${next}`;
   }
@@ -223,7 +226,7 @@ function nextMsg(u) {
   const m = q.shift(); if (q.length) pending.set(u.id, q); else pending.delete(u.id);
   if (m) return m;
   const s = state(u);
-  return s.checkDue ? { title: 'Your 2-hour update', body: 'What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now', url: './' } : { title: 'Govianu', body: 'Open the dashboard', tag: 'wt', url: './' };
+  return s.checkDue ? { title: 'Your 3-hour update', body: 'What did you do in the last 3 hours, and what will you do next? Tap to write it.', tag: 'wt-now', url: './' } : { title: 'Govianu', body: 'Open the dashboard', tag: 'wt', url: './' };
 }
 let sendPush = async (endpoint, headers) => fetch(endpoint, { method: 'POST', headers });
 async function pushTo(uid, msg) {
@@ -253,15 +256,15 @@ function pushTick(at = D.now()) {
   let changed = false;
   for (const u of staff()) {
     const s = state(u, at);
-    // the 2-hour question: when it falls due, then again every 15 min (4 in all) until they answer – a missed push
+    // the 3-hour question: when it falls due, then again every 15 min (4 in all) until they answer – a missed push
     // (phone asleep, browser closed, alerts turned on only after it was due) gets another chance
     if (s.checkDue) {
       const k = Math.min(REPEATS - 1, Math.floor(s.lateBy / REPEAT_MIN));
-      if (once(`${d}|wtask|${u.id}|${s.dueAt}${k ? '|' + k : ''}`)) { changed = true; pushTo(u.id, { title: k ? `Reminder: your 2-hour update (${dur(s.lateBy)} late)` : 'Your 2-hour update', body: 'What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now' }); }
+      if (once(`${d}|wtask|${u.id}|${s.dueAt}${k ? '|' + k : ''}`)) { changed = true; pushTo(u.id, { title: k ? `Reminder: your 3-hour update (${dur(s.lateBy)} late)` : 'Your 3-hour update', body: 'What did you do in the last 3 hours, and what will you do next? Tap to write it.', tag: 'wt-now' }); }
     }
     if (s.noAnswer && once(`${d}|wtnoans|${u.id}|${s.dueAt}`)) {
       changed = true;
-      for (const h of hrPeople()) if (h.id !== u.id) pushTo(h.id, { title: `${u.name} is not answering`, body: `No update for ${dur(s.lateBy)} after their 2-hour check. Please check on them.`, tag: 'wt-hr-' + u.id, url: './#activity' });
+      for (const h of hrPeople()) if (h.id !== u.id) pushTo(h.id, { title: `${u.name} is not answering`, body: `No update for ${dur(s.lateBy)} after their 3-hour check. Please check on them.`, tag: 'wt-hr-' + u.id, url: './#activity' });
     }
   }
   // not logged in by their log-in-by time (one notification per group)
@@ -281,7 +284,7 @@ function reportText(at = D.now()) {
   const c = (f) => o.rows.filter(f).length;
   L.push(`${c((r) => r.flag === 'ok')} working · ${o.notAnswering.length} not answering · ${o.notIn.length} not logged in · ${c((r) => r.status === 'On leave')} on leave`);
   if (o.notIn.length) L.push('', 'Not logged in: ' + o.notIn.map((r) => r.name).join(', '));
-  if (o.notAnswering.length) L.push('Not answering their 2-hour check: ' + o.notAnswering.map((r) => r.name).join(', '));
+  if (o.notAnswering.length) L.push('Not answering their 3-hour check: ' + o.notAnswering.map((r) => r.name).join(', '));
   let cur = null;
   for (const r of o.rows) {
     if (r.deptName !== cur) { cur = r.deptName; L.push('', `== ${cur} ==`); }

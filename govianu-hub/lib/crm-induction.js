@@ -7,7 +7,7 @@
 
 const PURPOSE = {
   sales: 'Sales turns enquiries into site visits, meetings and bookings for Govianu’s projects. You call new and old leads, share project details, fix and attend site visits, follow up interested clients and keep every call outcome in the lead sheet and the CRM.',
-  hrop: 'HR and Operations hires and looks after the team: interviews, joining formalities, attendance, leave and permissions, the 2-hourly updates, and the office’s day-to-day operations and common tasks.',
+  hrop: 'HR and Operations hires and looks after the team: interviews, joining formalities, attendance, leave and permissions, the 3-hourly updates, and the office’s day-to-day operations and common tasks.',
   legal: 'Legal handles land and project paperwork: title checks, agreements (JV, sale, rental), court cases, approvals and licences from government offices, and liaison with advocates and the sub-registrar.',
   digital: 'Digital Marketing brings in enquiries online: social media posts and reels, ads, the website and Google Business profile, and passing every new lead to Sales.',
   architecture: 'Architecture designs the projects: drawings, approval drawings, 3D views, client changes, and answering site queries with the site engineers.',
@@ -20,7 +20,7 @@ const DAY = [
   'Log in for the day on the dashboard when you reach the office (it works only at the office).',
   'Send your POA (plan of action) for the day in the morning.',
   'Work through “My tasks today” on Department → My tasks. If you keep a work sheet, add it under My sheets – your tasks then come from its Task tab and are ticked when the Status says Done.',
-  'Every 2 hours the dashboard asks what you did and what you will do next – answer it each time (turn on alerts on your phone and laptop so you do not miss it).',
+  'Every 3 hours the dashboard asks what you did and what you will do next – answer it each time (turn on alerts on your phone and laptop so you do not miss it).',
   'Write your DPR (daily progress report) before you leave, then press Log out for the day.',
   'Ask for leave or permission on the dashboard (Leave & permission) – not on WhatsApp.',
 ];
@@ -41,7 +41,7 @@ const TOUR = {
     extra: 'Also keep a Calls tab, with the date, client, project and the outcome of each call, so your day’s work is counted in the evening report.', extraTab: { name: 'Calls', cols: ['Date', 'Client', 'Project', 'Outcome'] },
     dept: 'In the department sheet, you update the Sales Potentials and J V potentials tabs. Your calls and leads are under Sales calls, Re-approach and All leads in the left menu.' },
   hrop: { role: 'Welcome to the HR and Operations team. You hire people, and look after the team and the office.',
-    work: 'Each morning, check today’s attendance and call anyone who has not logged in. Call the candidates scheduled for interview, rate each interview, and share the shortlisted names. Post or refresh the job openings, screen new resumes, and schedule tomorrow’s interviews. Follow up leave and permission requests, complete the joining formalities for new hires, and check the team’s two-hourly updates in Team activity. You can also give tasks to anyone, from the Assign a task box on the Overview.',
+    work: 'Each morning, check today’s attendance and call anyone who has not logged in. Call the candidates scheduled for interview, rate each interview, and share the shortlisted names. Post or refresh the job openings, screen new resumes, and schedule tomorrow’s interviews. Follow up leave and permission requests, complete the joining formalities for new hires, and check the team’s three-hourly updates in Team activity. You can also give tasks to anyone, from the Assign a task box on the Overview.',
     extra: 'Also keep an Interviews taken tab, with the date, the candidate’s role, the rating and the result.', extraTab: { name: 'Interviews taken', cols: ['Date', 'Candidate role', 'Rating', 'Result'] },
     dept: 'In the department sheet, you update the HR, Operations and Common tasks tabs.' },
   legal: { role: 'Welcome to the Legal team. You handle the land and project paperwork for Govianu.',

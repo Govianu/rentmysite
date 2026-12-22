@@ -613,7 +613,7 @@ router.get('/', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path
 router.get('/how-it-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.mp4')));
 router.get('/privacy', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'privacy.html')));
 // the dashboard's icon (browser tab, bookmarks, phone home screen)
-// the notification worker (2-hourly "what are you doing?" even when the dashboard is closed) and the home-screen app file
+// the notification worker (3-hourly "what are you doing?" even when the dashboard is closed) and the home-screen app file
 router.get('/sw.js', (req, res) => res.set({ 'Cache-Control': 'no-cache', 'Content-Type': 'text/javascript; charset=utf-8' }).sendFile(path.join(__dirname, '..', 'public', 'crm-sw.js')));
 router.get('/manifest.webmanifest', (req, res) => res.set('Content-Type', 'application/manifest+json').send(JSON.stringify({ name: 'Govianu Employees', short_name: 'Govianu', start_url: './', scope: './', display: 'standalone', background_color: '#ffffff', theme_color: '#0b5d63', icons: [{ src: 'icon-180.png', sizes: '180x180', type: 'image/png' }, { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml' }] })));
 for (const f of ['favicon.svg', 'icon-180.png', 'icon-32.png']) router.get('/' + f, (req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, '..', 'public', f)));
@@ -2075,7 +2075,7 @@ async function eodReport(date = today()) {
     return found ? n : 0;
   };
   for (const p of sales) p.msgs = msgsOf(p);
-  // the other two sources: the boxes each person ticked today and their 2-hourly "what are you doing" updates
+  // the other two sources: the boxes each person ticked today and their 3-hourly "what are you doing" updates
   const wl = (db.worklog || []).filter((x) => x.date === date);
   const ist = (ms) => new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
   const cut = (x, n) => { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : x; };
@@ -2102,7 +2102,7 @@ async function eodReport(date = today()) {
   };
   for (const p of everyone) if (p.c || teamKey(p.u) === 'sales') p.projects = projectsOf(p);
   const nTicks = everyone.reduce((n, p) => n + p.ticks.length, 0), nUps = everyone.reduce((n, p) => n + p.ups.length, 0), nDpr = cnt((p) => p.dprs.length);
-  L.push(`Today in numbers: ${cnt((p) => p.present)} logged in · ${nTicks} task${nTicks === 1 ? '' : 's'} ticked · ${nUps} 2-hourly update${nUps === 1 ? '' : 's'} · ${nDpr} DPR${nDpr === 1 ? '' : 's'}`);
+  L.push(`Today in numbers: ${cnt((p) => p.present)} logged in · ${nTicks} task${nTicks === 1 ? '' : 's'} ticked · ${nUps} 3-hourly update${nUps === 1 ? '' : 's'} · ${nDpr} DPR${nDpr === 1 ? '' : 's'}`);
   if (sales.length) L.push(`Sales today: ${st("calls")} call${st("calls") === 1 ? "" : "s"} (${st('connected')} connected, talk time ${mins(st('talkSec'))}) · ${sales.reduce((n, p) => n + (p.msgs || 0), 0)} messages sent · missed ${missedIds.size}, ${openIds.size} not called back · potential leads ${st('potential')}`);
   // every other team: one line for each person, from their own DPR
   const workOf = (t, p) => {
@@ -2127,10 +2127,10 @@ async function eodReport(date = today()) {
       for (const [x, n] of [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) L.push(`  • ${x} – ${n} of ${t.people.length}`);
     }
     if (others.length) L.push(...(sum === null ? [] : ['', '  Work by person:']), ...others.map((p) => `  • ${p.u.name}: ${workOf(t, p)}`));
-    // each person: tasks ticked and what they said every 2 hours
+    // each person: tasks ticked and what they said every 3 hours
     const active = t.people.filter((p) => p.ticks.length || p.ups.length || p.sheetAct.length);
     if (active.length) {
-      L.push('', '  Tasks and 2-hourly updates by person:');
+      L.push('', '  Tasks and 3-hourly updates by person:');
       for (const p of active) {
         L.push(`  • ${p.u.name}: ${p.ticks.length}/${p.total || 10} tasks${p.ticks.length ? ' – ' + p.ticks.join(', ') : ''}`);
         if (p.sheetAct.length) L.push(`      From their sheet today: ${p.sheetAct.map((a) => `${a.tab} ${a.n}`).join(' · ')}`);
@@ -2238,7 +2238,7 @@ function startEod() {
 router.get('/api/eod', mgr, h(async (req) => eodReport(String(req.query.date || today()))));
 router.post('/api/eod/send', mgr, h(async (req) => { const d = String(req.body.date || today()); if (!calls.isDate(d)) throw err(400, 'Choose a date'); return sendEod(d, true); }));
 
-// Daily tasks and activity (lib/crm-worktime.js): 10 tasks per department to tick, the 2-hourly "what are you doing
+// Daily tasks and activity (lib/crm-worktime.js): 10 tasks per department to tick, the 3-hourly "what are you doing
 // now?" (also as a phone / laptop notification), HR's live view, the 3-hourly report, and push notifications
 const worktime = require('./crm-worktime');
 // ── tasks and activity from each person's linked sheets (lib/crm-sheettasks.js) → My tasks today, Ongoing tasks, end-of-day report
@@ -2289,7 +2289,7 @@ router.get('/api/worktime/me', h(async (req) => {
 router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
 router.get('/api/worktime/ongoing', hrOrAdmin, h(() => worktime.ongoing()));
-// a department page: each member's status, tasks ticked today and 2-hourly updates
+// a department page: each member's status, tasks ticked today and 3-hourly updates
 router.get('/api/worktime/team', mgr, h(() => ({ rows: worktime.ongoing().rows })));
 router.post('/api/worktime/settings', admin, h((req) => worktime.saveSettings(req.body || {}, req.u.name)));
 router.post('/api/worktime/maplink', admin, h((req) => worktime.mapLink((req.body || {}).url)));
@@ -2298,8 +2298,8 @@ router.post('/api/worktime/report/send', admin, h(async () => worktime.sendRepor
 router.get('/api/push/key', h(() => ({ key: worktime.pushKey() })));
 router.post('/api/push/subscribe', h((req) => worktime.subscribe(req.u, req.body || {})));
 router.get('/api/push/next', h((req) => worktime.nextMsg(req.u)));
-// alerts just turned on while the 2-hour update is already due: that question comes instead of the test message
-router.post('/api/push/test', h(async (req) => ({ sent: await worktime.pushTo(req.u.id, worktime.state(req.u).checkDue ? { title: 'Your 2-hour update', body: 'Alerts are on. What did you do in the last 2 hours, and what will you do next? Tap to write it.', tag: 'wt-now' } : { title: 'Govianu alerts are on', body: 'You will get the 2-hourly “what are you doing?” here.', tag: 'wt-test' }) })));
+// alerts just turned on while the 3-hour update is already due: that question comes instead of the test message
+router.post('/api/push/test', h(async (req) => ({ sent: await worktime.pushTo(req.u.id, worktime.state(req.u).checkDue ? { title: 'Your 3-hour update', body: 'Alerts are on. What did you do in the last 3 hours, and what will you do next? Tap to write it.', tag: 'wt-now' } : { title: 'Govianu alerts are on', body: 'You will get the 3-hourly “what are you doing?” here.', tag: 'wt-test' }) })));
 
 const crmBase = () => (process.env.CRM_URL || 'https://hub.govianu.com/crm').replace(/\/$/, '');
 router.get('/api/wa-sim', h((req) => { adminOnly(req); return { ...wasim.info(crmBase()), summary: wasim.summary(String(req.query.date || today()).slice(0, 10), Math.min(31, Math.max(1, Number(req.query.days) || 1))) }; }));
