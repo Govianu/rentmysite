@@ -1814,7 +1814,10 @@ function reachPots(el){
     var rows = d.rows, team = d.team || [], rev = rows.filter(function(r){ return r.mark; }).length, blank = rows.filter(function(r){ return !r.salesId && !r.mark; }).length, notCalled = rows.filter(function(r){ return r.salesId && !r.reachCalled && !r.mark; }).length;
     var settings = d.mgr ? '<div class="gdesk"><div><b>Assigned by</b> <span class="meta">– they see every potential, assign each one to someone in Sales, and get WhatsApp alerts: each new potential to assign, who it was given to, anyone not called yet, and a summary every day at ' + esc(d.mail ? d.mail.at : "19:00") + "</span></div>" +
       '<div class="gdesk-list">' + (d.people || []).map(function(u){ return '<label><input type="checkbox" data-rplead="' + esc(u.id) + '"' + (d.leads.indexOf(u.id) >= 0 ? " checked" : "") + "> " + esc(u.name) + (u.phone ? "" : ' <span class="meta">(no WhatsApp number)</span>') + "</label>"; }).join("") +
-      '<button class="btn sm" id="rpsave" type="button">Save</button></div></div>' : "";
+      '<button class="btn sm" id="rpsave" type="button">Save</button></div></div>' +
+      '<div class="gdesk" style="margin-top:.6rem"><div><b>New-lead pop-ups</b> <span class="meta">– only these people get the big blue NEW LEAD ALERT pop-up (on the dashboard and the pop-up helper) for MyOperator calls, re-approach potentials and website enquiries. Everyone else gets the email only. The 3-hour check pop-up goes to everyone.</span></div>' +
+      '<div class="gdesk-list">' + (d.people || []).map(function(u){ return '<label><input type="checkbox" data-lpop="' + esc(u.id) + '"' + ((d.popup || []).indexOf(u.id) >= 0 ? " checked" : "") + "> " + esc(u.name) + "</label>"; }).join("") +
+      '<button class="btn sm" id="lpsave" type="button">Save</button></div></div>' : "";
     var tools = d.canGive ? '<div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.8rem">' +
       (blank && team.length ? '<label for="rpall" style="margin:0">Give all ' + blank + ' not assigned to</label><select id="rpall" style="width:auto">' + opt("", "—", "") + team.map(function(u){ return opt(u.id, u.name, ""); }).join("") + "</select>" : "") +
       '<button class="btn ghost sm" id="rpprev" type="button">See the daily summary</button><button class="btn ghost sm" id="rpmail" type="button">Send it now</button>' +
@@ -1853,6 +1856,10 @@ function reachPots(el){
     var sv = document.getElementById("rpsave"); if (sv) sv.onclick = function(){
       var leads = [].map.call(el.querySelectorAll("[data-rplead]:checked"), function(c){ return c.dataset.rplead; });
       sv.disabled = true; api("/reachpots/settings", {method: "POST", body: {leads: leads}}).then(function(){ toast("Saved"); again(); }).catch(function(e){ sv.disabled = false; fail(e); });
+    };
+    var lp = document.getElementById("lpsave"); if (lp) lp.onclick = function(){
+      var ids = [].map.call(el.querySelectorAll("[data-lpop]:checked"), function(c){ return c.dataset.lpop; });
+      lp.disabled = true; api("/leadpopup", {method: "POST", body: {ids: ids}}).then(function(x){ toast("Saved – lead pop-ups go to " + plural(x.ids.length, "person", "people")); again(); }).catch(function(e){ lp.disabled = false; fail(e); });
     };
     var ga = document.getElementById("rpall"); if (ga) ga.onchange = function(){
       if (!ga.value) return; var who = ga.options[ga.selectedIndex].text;

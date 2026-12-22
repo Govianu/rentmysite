@@ -830,8 +830,12 @@ function helperUser(req) {
   if (now() - (d.seen || 0) > 600_000) { d.seen = now(); save(); }
   return u;
 }
+// who gets the big NEW LEAD pop-up (dashboard + pop-up helper): the people HR ticks under Re-approach → Settings
+// (db.settings.leadPopup) – until then, the people who assign re-approach potentials. Everyone else gets only the email.
+const popupIds = () => (Array.isArray(db.settings.leadPopup) ? db.settings.leadPopup : govOf().reachLeadIds()).filter((id) => userById(id));
 // pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
 function myAlerts(u) {
+  if (!popupIds().includes(u.id)) return [];
   const s = u.role === 'admin' ? null : worktime.state(u);
   return (db.alertInbox?.[u.id] || []).filter((x) => !x.seenAt && (!s || (s.working && x.at >= s.inAt)));
 }
@@ -2219,7 +2223,7 @@ router.post('/api/reachpots/:phone/called', h((req) => {
 router.get('/api/reachpots', h((req) => {
   if (!canReach(req) && !isSales(req.u)) throw err(403, 'For the Sales team');
   const all = canReach(req), g = govOf();
-  const out = { rows: reachPotRows(req.u, all), all, canGive: all, mgr: req.mgr, leads: g.reachLeadIds() };
+  const out = { rows: reachPotRows(req.u, all), all, canGive: all, mgr: req.mgr, leads: g.reachLeadIds(), popup: req.mgr ? popupIds() : [] };
   if (all) out.health = g.alertHealth(g.reachLeads()); // are their WhatsApp alerts getting through?
   if (all) out.team = g.salesTeam().map((u) => ({ id: u.id, name: u.name }));
   if (req.mgr) out.people = db.users.filter((u) => u.active !== false && u.role !== 'admin').map((u) => ({ id: u.id, name: u.name, phone: Boolean(u.phone) })).sort((a, b) => a.name.localeCompare(b.name));
@@ -2227,6 +2231,7 @@ router.get('/api/reachpots', h((req) => {
   return out;
 }));
 router.post('/api/reachpots/settings', mgr, h((req) => govOf().setReach({ leads: req.body.leads })));
+router.post('/api/leadpopup', mgr, h((req) => { db.settings.leadPopup = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))].filter((id) => userById(id)); save(); return { ids: db.settings.leadPopup }; }));
 // ── Website enquiries (lib/crm-webenq.js): the company website's forms → assigned to Sales like the re-approach potentials ──
 const webenq = require('./crm-webenq');
 // ── Holiday list 2027 (Karnataka, from HR): public holidays are office holidays (no late / absent marks, comp-off if
