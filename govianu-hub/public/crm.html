@@ -2266,7 +2266,8 @@ function ghOpen(){
   d.querySelector("#ghoff").onclick = function(){ api("/helper/off", {method: "POST"}).then(function(){ try { localStorage.removeItem(ghKey()); } catch (e) {} toast("Switched off – the pop-ups stop within a minute"); d.close(); pipBtn(); }).catch(fail); };
   d.querySelector("#ghdl").onclick = function(){
     var btn = this, hd = {}, as = tabAs(); if (as) hd["x-crm-as"] = as; btn.disabled = true;
-    fetch(API + "/helper/new", {method: "POST", headers: hd, credentials: "same-origin"}).then(function(r){ if (!r.ok) throw new Error("Could not make the file – please try again"); return r.text(); }).then(function(t){
+    hd["content-type"] = "application/json";
+    fetch(API + "/helper/new", {method: "POST", headers: hd, credentials: "same-origin", body: JSON.stringify({base: location.origin + API.replace(/\/api$/, "")})}).then(function(r){ if (!r.ok) throw new Error("Could not make the file – please try again"); return r.text(); }).then(function(t){
       var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], {type: "application/octet-stream"})); a.download = "Govianu-popups-setup.cmd"; document.body.appendChild(a); a.click(); a.remove();
       try { localStorage.setItem(ghKey(), String(Date.now())); } catch (e) {}
       btn.disabled = false; toast("Downloaded – now open Govianu-popups-setup.cmd from your Downloads"); pipBtn();

@@ -1484,11 +1484,16 @@ router.post('/api/potsheet', mgr, h(async (req) => {
 router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', items: myAlerts(req.u) })));
 // the pop-up helper's setup file for this person: a .cmd that writes the key, fetches the helper and starts it with Windows
 router.post('/api/helper/new', h((req, res) => {
+  // the dashboard's address as the person's browser sees it (behind the web server this app only sees 127.0.0.1):
+  // the page sends it; it must be on the same site the request came from
+  const fromPage = String(req.body?.base || '').trim().replace(/\/+$/, ''), origin = String(req.get('origin') || '');
+  const fwd = String(req.get('x-forwarded-host') || '').split(',')[0].trim();
+  let base = /^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(fromPage) && (!origin || fromPage.startsWith(origin)) ? fromPage
+    : fwd && !/^(localhost|127\.)/.test(fwd) ? `https://${fwd}${req.baseUrl}` : '';
+  if (!base) throw err(400, 'Open the dashboard at its normal https address and try again');
   const key = 'gh_' + crypto.randomBytes(24).toString('hex');
   db.helpers = [...(db.helpers || []).filter((x) => userById(x.uid)), { id: crypto.randomBytes(6).toString('hex'), uid: req.u.id, hash: helperHash(key), at: now() }];
   save();
-  const host = req.get('host') || 'hub.govianu.com';
-  const base = `${/^(localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}${req.baseUrl}`;
   res.type('text/plain').send(helperSetup(base, key));
 }));
 router.get('/api/helper/mine', h((req) => ({ devices: (db.helpers || []).filter((x) => x.uid === req.u.id).map((x) => ({ id: x.id, at: x.at, seen: x.seen || null })) })));
