@@ -2850,24 +2850,34 @@ function assignWire(){
 function deptOverview(box, d, key){
   var m = S.me, emp = !m.manager;
   box.innerHTML = '<p class="meta">Loading…</p>';
-  Promise.all([deptWork(key), emp ? (S.wt ? Promise.resolve(S.wt) : api("/worktime/me").then(function(r){ S.wt = r; return r; }).catch(function(){ return null; })) : Promise.resolve(null)]).then(function(both){
-    var w = both[0], wt = both[1];
+  Promise.all([deptWork(key), emp ? (S.wt ? Promise.resolve(S.wt) : api("/worktime/me").then(function(r){ S.wt = r; return r; }).catch(function(){ return null; })) : Promise.resolve(null), emp ? Promise.resolve(null) : api("/worktime/team").catch(function(){ return null; })]).then(function(both){
+    var w = both[0], wt = both[1], tm = both[2];
+    var ids = {}; (d.members || []).forEach(function(x){ if (x.id) ids[x.id] = 1; });
+    var rowsT = tm ? tm.rows.filter(function(r){ return ids[r.uid] || (!Object.keys(ids).length && (d.members || []).some(function(x){ return x.name === r.name; })); }) : [];
+    var byUid = {}; rowsT.forEach(function(r){ byUid[r.uid] = r; });
+    var ups = []; rowsT.forEach(function(r){ (r.updates || []).forEach(function(u){ ups.push({name: r.name, text: u.text, at: u.at}); }); }); ups.sort(function(a, b){ return b.at - a.at; });
     var week = Date.now() - 7 * 864e5, month = m.today.slice(0, 7);
     var open = w.tasks.filter(function(t){ return !t.doneAt; }), doneW = w.tasks.filter(function(t){ return t.doneAt && t.doneAt >= week; });
     var dprM = w.dprs.filter(function(x){ return x.date.slice(0, 7) === month; });
     var sheetOn = emp && wt && wt.source === "sheet";
     var left = sheetOn ? wt.tasks.filter(function(t){ return !t.done; }) : [];
     var weekDone = sheetOn ? Math.max(wt.sheetWeek ? wt.sheetWeek.done : 0, wt.done) : doneW.length;
-    var stats = [["Tasks left today", sheetOn ? left.length + open.length : open.length], ["Done today", sheetOn ? wt.done : w.tasks.filter(function(t){ return t.doneAt && dayOfMs(t.doneAt) === m.today; }).length], ["Done in the last 7 days", weekDone], ["Reports this month", dprM.length]]
+    var own = wt && wt.own ? wt.own : [], ownDone = own.filter(function(t){ return t.doneAt; }).length;
+    var tDone = rowsT.reduce(function(a, r){ return a + (r.done || 0); }, 0), tTot = rowsT.reduce(function(a, r){ return a + (r.total || 0); }, 0);
+    var stats = (emp ? [["Tasks left today", wt ? (wt.total - wt.done) + (own.length - ownDone) + open.length : open.length], ["Done today", wt ? wt.done + ownDone : w.tasks.filter(function(t){ return t.doneAt && dayOfMs(t.doneAt) === m.today; }).length], ["My updates today", wt ? (wt.updates || []).length : 0], ["Done in the last 7 days", weekDone], ["Reports this month", dprM.length]]
+      : [["Logged in today", rowsT.filter(function(r){ return r.inAt; }).length + " / " + rowsT.length], ["Tasks done today", tDone + " / " + tTot], ["2-hour updates today", ups.length], ["Reports this month", dprM.length]])
+      .filter(function(x){ return x[1] !== 0 || /Done today|Tasks done/.test(x[0]); })
       .concat((d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).slice(0, 2).map(function(t){ return [t.label, t.total]; }));
     var team = emp ? '<p class="meta" style="margin:0">' + (d.members.map(function(x){ return esc(x.name); }).join(" · ") || "—") + "</p>"
-      : '<div class="tw"><table><thead><tr><th>Person</th><th>Report today</th><th>Open tasks</th><th>Done (7 days)</th><th>Last report</th></tr></thead><tbody>' + d.members.map(function(x){
+      : '<div class="tw"><table><thead><tr><th>Person</th><th>Today</th><th>Tasks today</th><th>Latest update</th><th>DPR</th></tr></thead><tbody>' + d.members.map(function(x){
           var mine = function(l){ return l.filter(function(y){ return y.userName === x.name; }); };
-          var dp = mine(w.dprs), last = dp[0];
-          return "<tr><td><b>" + esc(x.name) + "</b></td><td>" + (dp.some(function(y){ return y.date === m.today; }) ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td><td>" + mine(open).length + "</td><td>" + mine(doneW).length + "</td><td>" + (last ? shortDate(last.date) : "—") + "</td></tr>";
+          var dp = mine(w.dprs), r = byUid[x.id] || {}, lu = (r.updates || [])[(r.updates || []).length - 1] || r.lastNow;
+          var stc = /Working/.test(r.status || "") ? "ok" : /Not logged|Not answering/.test(r.status || "") ? "bad" : "";
+          return "<tr><td><b>" + esc(x.name) + "</b></td><td>" + (r.status ? '<span class="pill ' + stc + '">' + esc(r.status) + "</span>" : '<span class="meta">—</span>') + "</td><td>" + (r.total ? "<b>" + r.done + "</b> / " + r.total : '<span class="meta">—</span>') + (mine(open).length ? ' <span class="meta">· ' + mine(open).length + " given</span>" : "") + "</td><td>" + (lu ? '<span class="meta">' + time(lu.at) + "</span> " + esc(lu.text) : '<span class="meta">No update yet</span>') + "</td><td>" + (dp.some(function(y){ return y.date === m.today; }) ? '<span class="pill ok">Sent</span>' : '<span class="meta">Not yet</span>') + "</td></tr>";
         }).join("") + "</tbody></table></div>";
+    var upCard = emp ? "" : '<section class="card" style="margin-bottom:1rem"><div class="sechead"><h2>Today’s 2-hour updates <span class="meta">' + ups.length + '</span></h2></div>' + (ups.length ? '<div class="ogfeed">' + ups.slice(0, 30).map(function(u){ return '<div><span class="meta">' + time(u.at) + "</span> <b>" + esc(u.name) + "</b> " + esc(u.text) + "</div>"; }).join("") + "</div>" : '<p class="empty">No updates yet today.</p>') + "</section>";
     box.innerHTML = '<div class="kstrip">' + stats.map(function(x){ return "<div><b>" + x[1] + '</b><span>' + esc(x[0]) + "</span></div>"; }).join("") + "</div>" +
-      '<div class="board"><div>' + assignCard() + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>") +
+      '<div class="board"><div>' + assignCard() + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>" + upCard) +
         '<section class="card"><div class="sechead"><h2>' + (emp ? "Your latest reports" : "Latest reports") + '</h2><button class="linkbtn" data-goview="' + (emp ? "dprs" : "tasks") + '">See all</button></div>' + (w.dprs.slice(0, 6).map(dprRow).join("") || '<p class="empty">No reports yet.</p>') + "</section>" +
         '<section class="card" style="margin-top:1rem"><div class="sechead"><h2>' + (emp ? "Your open tasks" : "Open tasks") + '</h2><button class="linkbtn" data-goview="tasks">See all</button></div>' + (sheetOn && left.length ? '<div class="wtl">' + left.slice(0, 6).map(function(t){ return wtTask(t).replace(/<input[^>]*>/, '<span class="dot"></span>'); }).join("") + "</div>" + (left.length > 6 ? '<p class="meta">+' + (left.length - 6) + " more on My tasks</p>" : "") : "") +
           (open.slice(0, 6).map(taskRow).join("") || (sheetOn && left.length ? "" : '<p class="empty">Nothing open.</p>')) +

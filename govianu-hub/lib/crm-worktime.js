@@ -150,7 +150,7 @@ function ongoing() {
   const d = D.today(), m = D.minOf(D.now()), order = D.DEPARTMENTS.map((x) => x.key);
   const rows = staff().map((u) => {
     const s = state(u), k = teamOf(u), [status, flag] = statusOf(u, s, m);
-    return { uid: u.id, name: u.name, phone: u.phone || '', dept: k, deptName: D.DEPT[k]?.name || 'Others', status, flag, done: s.done, total: s.total, doneList: s.tasks.filter((t) => t.done).map((t) => t.title), lastNow: s.lastNow, dueAt: s.dueAt, inAt: s.inAt, noAnswer: s.noAnswer };
+    return { uid: u.id, name: u.name, phone: u.phone || '', dept: k, deptName: D.DEPT[k]?.name || 'Others', status, flag, done: s.done, total: s.total, doneList: s.tasks.filter((t) => t.done).map((t) => t.title), updates: s.updates || [], lastNow: s.lastNow, dueAt: s.dueAt, inAt: s.inAt, noAnswer: s.noAnswer };
   }).sort((a, b) => (order.indexOf(a.dept) < 0 ? 99 : order.indexOf(a.dept)) - (order.indexOf(b.dept) < 0 ? 99 : order.indexOf(b.dept)) || a.name.localeCompare(b.name));
   const names = Object.fromEntries(D.db.users.map((u) => [u.id, u.name]));
   const feed = log().filter((x) => x.date === d).sort((a, b) => b.at - a.at).slice(0, 100).map((x) => ({ name: names[x.uid] || '?', kind: x.kind, title: x.title || '', text: x.text || '', at: x.at }));

@@ -2289,6 +2289,8 @@ router.get('/api/worktime/me', h(async (req) => {
 router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
 router.get('/api/worktime/ongoing', hrOrAdmin, h(() => worktime.ongoing()));
+// a department page: each member's status, tasks ticked today and 2-hourly updates
+router.get('/api/worktime/team', mgr, h(() => ({ rows: worktime.ongoing().rows })));
 router.post('/api/worktime/settings', admin, h((req) => worktime.saveSettings(req.body || {}, req.u.name)));
 router.post('/api/worktime/maplink', admin, h((req) => worktime.mapLink((req.body || {}).url)));
 router.get('/api/worktime/report', hrOrAdmin, h(() => worktime.reportText()));
@@ -2335,7 +2337,7 @@ router.get('/api/dept/:key', h(async (req) => {
     const users = db.users.filter((u) => u.active !== false && (u.departments || []).includes(key));
     byPerson = [...m.values()].map((x) => ({ name: x.name, account: users.find((u) => nameKeys(u).includes(letters(x.name)))?.name || '', ...stats(x.list) })).sort((a, b) => b.projects - a.projects);
   }
-  const members = db.users.filter((u) => (u.departments || []).includes(key) && u.active !== false).map((u) => ({ name: u.name, role: u.role }));
+  const members = db.users.filter((u) => (u.departments || []).includes(key) && u.active !== false).map((u) => ({ id: u.id, name: u.name, role: u.role }));
   const drive = { folders: DEPT[key].drive || [], all: ALL_DEPT_FOLDER, sheet: sheetUrl(), tab: DEPT[key].tab, files: await driveFiles(key) };
   const status = {}; for (const p of d.projects) { const k = statusKey(p); if (k !== 'people') status[k] = (status[k] || 0) + 1; }
   const tabList = (DEPT[key].tables || []).map((t) => tables[key]?.[t]).filter(Boolean).map((t) => tableFor(key, t, req)).map((t) => ({ tab: t.tab, label: t.label, total: t.total, at: t.at, mineOnly: Boolean(t.mineOnly) }));
