@@ -1178,12 +1178,15 @@ const ivFields = (b, x = {}) => {
   const c = IV.clean, out = {};
   if ('name' in b) { out.name = c(b.name, 120); if (!out.name) throw err(400, 'Write the candidate’s name'); }
   if ('phone' in b) out.phone = IV.digits(b.phone) || c(b.phone, 20);
-  for (const k of ['email', 'role', 'dept', 'time', 'mode', 'interviewer', 'source']) if (k in b) out[k] = c(b[k], 120);
+  for (const k of ['email', 'role', 'dept', 'time', 'mode', 'interviewer', 'source', 'current', 'canJoin', 'exp', 'prevSal', 'expSal', 'langs', 'reason']) if (k in b) out[k] = c(b[k], 160);
+  if ('wheeler' in b) out.wheeler = ['yes', 'no'].includes(b.wheeler) ? b.wheeler : '';
+  for (const [k] of IV.SCORES) if (k in b) out[k] = IV.score(b[k]);
+  if ('sOverall' in out) out.hrRating = out.sOverall;
   if ('notes' in b) out.notes = c(b.notes, 1000);
   if ('hrNotes' in b) out.hrNotes = c(b.hrNotes, 1000);
   if ('date' in b) out.date = IV.day(b.date) || '';
   if ('status' in b) { if (!IV.STATUS[b.status]) throw err(400, 'Unknown status'); out.status = b.status; }
-  if ('hrRating' in b) out.hrRating = Math.min(5, Math.max(0, Math.round(Number(b.hrRating) || 0)));
+  if ('hrRating' in b && !('sOverall' in b)) out.hrRating = IV.score(b.hrRating);
   if ('doj' in b) out.doj = IV.day(b.doj) || '';
   if (b.onboarding && typeof b.onboarding === 'object') out.onboarding = { ...(x.onboarding || {}), ...Object.fromEntries(IV.STEPS.filter(([k]) => k in b.onboarding).map(([k]) => [k, b.onboarding[k] ? now() : 0])) };
   return out;
@@ -1193,7 +1196,7 @@ router.get('/api/interviews', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
   // the admin sees only the candidates HR has sent for their rating (and what came after)
   const rows = ivList().filter((x) => req.u.role !== 'admin' || x.sentAt).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at).map(IV.view);
-  return { rows, statuses: IV.STATUS, decisions: IV.DECISION, steps: IV.STEPS, admin: req.u.role === 'admin', sheet: db.settings.interviewSheet || '' };
+  return { rows, statuses: IV.STATUS, decisions: IV.DECISION, steps: IV.STEPS, admin: req.u.role === 'admin', sheet: db.settings.interviewSheet || '', mailTo: db.settings.interviewMailTo || '', good: IV.GOOD, sendAt: '6:00 PM' };
 }));
 router.post('/api/interviews', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
@@ -1212,16 +1215,47 @@ router.delete('/api/interviews/:id', h((req) => {
   ivFind(req.params.id); db.interviews = ivList().filter((y) => y.id !== req.params.id); save();
   return { ok: true };
 }));
+// HR pastes the interview message they write (Name : … / Over all Rating (Out of 5) - 3.5 …) → the form's fields
+router.post('/api/interviews/parse', h((req) => { if (!canAssign(req.u)) throw err(403, 'HR or admin only'); return IV.parseText((req.body || {}).text); }));
+// who gets the evening email with the day's good candidates (empty = the admins)
+router.post('/api/interviews/settings', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const list = String((req.body || {}).mailTo || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const wrong = list.filter((x) => !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(x));
+  if (wrong.length) throw err(400, 'Not an email address: ' + wrong.join(', '));
+  db.settings.interviewMailTo = list.join(', '); save();
+  return { mailTo: db.settings.interviewMailTo };
+}));
+// every evening (6 PM): the candidates interviewed in the last few days whom HR rated 3.5 or more overall and has not
+// sent yet go to the admins – a notification each, and one email listing all of them
+const IV_SEND_AT = 18 * 60;
+async function ivSendGood(by = 'Auto (rated 3.5+)', byId = '') {
+  const from = new Date(Date.now() - 3 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const list = ivList().filter((x) => !x.sentAt && !x.decision && (x.date || '') >= from && (x.date || '') <= today() && IV.overall(x) >= IV.GOOD);
+  if (!list.length) return { sent: 0 };
+  for (const x of list) Object.assign(x, { sentAt: now(), sentBy: by, sentById: byId || x.sentById || '', rating: 0 });
+  save();
+  for (const a of admins()) worktime.pushTo(a.id, { title: `${list.length} candidate${list.length === 1 ? '' : 's'} to rate`, body: list.map((x) => `${x.name} (${IV.overall(x)}/5)`).join(', ').slice(0, 180), tag: 'iv-day', url: './' }).catch(() => null);
+  const to = (db.settings.interviewMailTo || admins().map((a) => a.email).filter(Boolean).join(', '));
+  if (to) await deliver(to, `Interviews: ${list.length} candidate${list.length === 1 ? '' : 's'} rated ${IV.GOOD}+ for your rating`, `These candidates were rated ${IV.GOOD} or more by HR and are waiting for your rating on the Govianu dashboard (Interviews → Waiting for your rating).\n\n` + list.map((x, i) => `${i + 1}. ${IV.summary(x)}`).join('\n\n') + '\n\nDashboard: https://hub.govianu.com/crm').catch((e) => console.error('[interviews mail]', e.message));
+  return { sent: list.length, to };
+}
+router.post('/api/interviews/send-good', h(async (req) => { if (!canAssign(req.u)) throw err(403, 'HR or admin only'); return ivSendGood(req.u.name + ' (rated 3.5+)', req.u.id); }));
+setInterval(() => {
+  const d = today();
+  if (require('./crm-rules').minOf(now()) < IV_SEND_AT || db.notices?.[`${d}|ivgood`]) return;
+  db.notices ||= {}; db.notices[`${d}|ivgood`] = now(); save();
+  ivSendGood().catch((e) => console.error('[interviews]', e.message));
+}, 60_000).unref();
 // HR → admin: please rate this candidate (a notification and an email to each admin)
 router.post('/api/interviews/:id/send', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
   const x = ivFind(req.params.id);
   Object.assign(x, { sentAt: now(), sentBy: req.u.name, sentById: req.u.id, decision: '', rating: 0 }); save();
-  const line = `${x.name}${x.role ? ' – ' + x.role : ''}${x.hrRating ? ` (HR rating ${x.hrRating}/5)` : ''}`;
-  for (const a of admins()) {
-    worktime.pushTo(a.id, { title: 'Candidate to rate', body: `${req.u.name} sent ${line}. Open Interviews to rate.`, tag: 'iv-' + x.id, url: './' }).catch(() => null);
-    if (a.email) deliver(a.email, `Candidate to rate: ${cut(x.name, 60)}`, `${req.u.name} has sent a candidate for your rating on the Govianu dashboard.\n\n${line}\n${x.date ? 'Interview: ' + x.date + (x.time ? ' ' + x.time : '') + '\n' : ''}${x.hrNotes ? 'HR notes: ' + x.hrNotes + '\n' : ''}\nOpen Interviews → Waiting for admin to rate them.`).catch(() => null);
-  }
+  const line = `${x.name}${x.role ? ' – ' + x.role : ''}${IV.overall(x) ? ` (HR rating ${IV.overall(x)}/5)` : ''}`;
+  for (const a of admins()) worktime.pushTo(a.id, { title: 'Candidate to rate', body: `${req.u.name} sent ${line}. Open Interviews to rate.`, tag: 'iv-' + x.id, url: './' }).catch(() => null);
+  const to = db.settings.interviewMailTo || admins().map((a) => a.email).filter(Boolean).join(', ');
+  if (to) deliver(to, `Candidate to rate: ${cut(x.name, 60)}`, `${req.u.name} has sent a candidate for your rating on the Govianu dashboard.\n\n${IV.summary(x)}\n\nOpen Interviews → Waiting for your rating.`).catch(() => null);
   return IV.view(x);
 }));
 // admin: rating 1–5 and the decision; the person who sent it is told

@@ -2256,6 +2256,9 @@ function ivCss(){
     "@media(max-width:800px){.ivc{grid-template-columns:1fr}}.ivc h3{margin:0;font-size:1rem}.ivc .meta{margin:.15rem 0 0}.ivacts{display:flex;gap:.4rem;flex-wrap:wrap;justify-content:flex-end;align-items:center}" +
     ".stars{display:inline-flex;gap:2px}.stars button{border:0;background:none;padding:0 1px;font-size:1.15rem;line-height:1;cursor:pointer;color:#cfd5de}.stars button.on{color:#f5a524}.stars.ro button{cursor:default}" +
     ".ivrate{grid-column:1/-1;border-top:1px dashed var(--line);padding-top:.6rem;margin-top:.2rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}.ivrate textarea{min-height:38px;flex:1 1 220px}" +
+    ".ivpaste{margin:0 0 .8rem;background:var(--wash,#f3f5f8);border-radius:8px;padding:.6rem .8rem}.ivpaste summary{cursor:pointer}.ivpaste textarea{margin:.5rem 0}" +
+    ".ivauto{display:flex;flex-wrap:wrap;gap:.5rem .7rem;align-items:center;background:var(--wash,#f3f5f8);border-radius:8px;padding:.6rem .8rem;margin-bottom:.9rem;font-size:.86rem}.ivauto input{flex:1 1 260px;margin:0;min-width:0}" +
+    ".ivfacts{display:flex;flex-wrap:wrap;gap:.25rem .9rem}.ivfacts i{font-style:normal;color:#9aa3af}.ivsc{line-height:1.6}.ivov{display:inline-block;font-weight:700;border-radius:6px;padding:0 .4rem;background:#eef1f5;color:#4b5563}.ivov.good{background:#e5f5ec;color:#1b6b43}" +
     ".ivsteps{grid-column:1/-1;display:flex;gap:.4rem 1rem;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--line);padding-top:.6rem}.ivsteps label{display:flex;gap:.35rem;align-items:center;margin:0;font-weight:500;font-size:.88rem}.ivsteps input[type=checkbox]{width:16px;height:16px}.ivsteps input[type=date]{width:auto}";
   document.head.appendChild(st);
 }
@@ -2263,6 +2266,16 @@ function ivStars(n, attr, ro){
   var h = '<span class="stars' + (ro ? " ro" : "") + '"' + (attr ? " " + attr : "") + ">";
   for (var i = 1; i <= 5; i++) h += '<button type="button" data-star="' + i + '" class="' + (i <= n ? "on" : "") + '" aria-label="' + i + ' of 5"' + (ro ? " tabindex=-1" : "") + ">★</button>";
   return h + "</span>";
+}
+// the details HR writes down: status, joining, salary, languages …
+function ivFacts(r){
+  var f = [["Current", r.current], ["Can join", r.canJoin], ["Salary", r.expSal ? r.expSal + " expected" + (r.prevSal ? " (was " + r.prevSal + ")" : "") : r.prevSal ? r.prevSal + " previous" : ""], ["2 wheeler", r.wheeler === "yes" ? "Yes" : r.wheeler === "no" ? "No" : r.wheeler], ["Languages", r.langs], ["Reason", r.reason]].filter(function(x){ return x[1]; });
+  return f.length ? '<p class="meta ivfacts">' + f.map(function(x){ return "<span><i>" + x[0] + "</i> " + esc(x[1]) + "</span>"; }).join("") + "</p>" : "";
+}
+function ivScores(r, good){
+  var o = Number(r.sOverall || r.hrRating || 0), parts = [["Knowledge", r.sKnow], ["Communication", r.sComm], ["Language", r.sLang]].filter(function(x){ return x[1]; });
+  if (!o && !parts.length) return '<p class="meta">Not rated yet</p>';
+  return '<p class="meta ivsc"><span class="ivov' + (o >= (good || 3.5) ? " good" : "") + '">' + (o ? o + "/5" : "–") + "</span> overall" + (parts.length ? "<br>" + parts.map(function(x){ return esc(x[0]) + " <b>" + x[1] + "</b>"; }).join(" · ") : "") + "</p>";
 }
 function ivDraw(){
   var d = S.iv, rows = d.rows, pane = S.ivPane || (d.admin ? "waiting" : "calls");
@@ -2277,11 +2290,11 @@ function ivDraw(){
     var st = '<select class="sm" data-ivst="' + esc(r.id) + '" aria-label="Status" style="width:auto">' + Object.keys(d.statuses).map(function(k){ return opt(k, d.statuses[k], r.status); }).join("") + "</select>";
     var dec = r.decision ? '<span class="pill ' + (r.decision === "select" ? "ok" : r.decision === "hold" ? "warn" : "bad") + '">' + esc(r.decisionText) + " · " + r.rating + "/5</span>" : r.sentAt ? '<span class="pill warn">Waiting for admin</span>' : "";
     var h = '<div class="ivc" data-iv="' + esc(r.id) + '"><div><h3>' + esc(r.name) + "</h3>" +
-      '<p class="meta">' + [r.role, r.dept, r.mode].filter(Boolean).map(esc).join(" · ") + "</p>" +
+      '<p class="meta">' + [r.role, r.exp && r.exp + " experience", r.dept, r.mode].filter(Boolean).map(esc).join(" · ") + "</p>" +
       '<p class="meta">' + (r.phone ? '<a href="tel:+' + esc(r.phone) + '">' + esc(showPhone(r.phone)) + "</a>" : "") + (r.email ? (r.phone ? " · " : "") + esc(r.email) : "") + "</p>" +
-      (r.notes ? '<p class="meta">' + esc(r.notes) + "</p>" : "") + "</div>" +
-      "<div><b>" + when + "</b>" + (r.interviewer ? '<p class="meta">With ' + esc(r.interviewer) + "</p>" : "") +
-      '<p class="meta" style="display:flex;gap:.4rem;align-items:center">HR rating ' + ivStars(r.hrRating, 'data-ivhr="' + esc(r.id) + '"') + "</p>" + (r.hrNotes ? '<p class="meta">HR: ' + esc(r.hrNotes) + "</p>" : "") + "</div>" +
+      ivFacts(r) + (r.notes ? '<p class="meta"><b>Note:</b> ' + esc(r.notes) + "</p>" : "") + "</div>" +
+      "<div><b>" + when + "</b>" + (r.interviewer ? '<p class="meta">Taken by ' + esc(r.interviewer) + "</p>" : "") +
+      ivScores(r, d.good) + (r.hrNotes ? '<p class="meta"><b>Feedback:</b> ' + esc(r.hrNotes) + "</p>" : "") + "</div>" +
       '<div class="ivacts">' + dec + (d.admin ? "" : st + (!r.decision ? '<button class="btn sm" type="button" data-ivsend="' + esc(r.id) + '">' + (r.sentAt ? "Send again" : "Send to admin for rating") + "</button>" : "") +
       '<button class="btn ghost sm" type="button" data-ivedit="' + esc(r.id) + '">Edit</button>') + "</div>";
     // admin: rate here
@@ -2294,9 +2307,13 @@ function ivDraw(){
     return h + "</div>";
   };
   var empty = {calls: "No interview calls yet. Add one, or import them from your sheet.", waiting: d.admin ? "Nothing to rate – candidates HR sends you show here." : "Nobody is waiting for the admin’s rating.", onboarding: "Nobody to onboard – selected candidates show here.", all: d.admin ? "HR hasn’t sent you any candidates yet." : "No candidates yet."}[pane];
-  document.getElementById("ivbox").innerHTML = '<section class="card"><div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + " <span>" + by[p[0]].length + "</span></button>"; }).join("") + "</div>" +
+  var sendBar = '<div class="ivauto"><span>Every day at ' + esc(d.sendAt || "6:00 PM") + ", candidates rated <b>" + (d.good || 3.5) + "+</b> overall go to the admin for rating, and the list is emailed to</span>" +
+    '<input id="ivmail" value="' + esc(d.mailTo || "") + '" placeholder="emails, separated by commas (empty = the admins)"><button class="btn ghost sm" type="button" id="ivmailsave">Save</button>' + (d.admin ? "" : '<button class="btn sm" type="button" id="ivgood">Send today’s ' + (d.good || 3.5) + "+ now</button>") + "</div>";
+  document.getElementById("ivbox").innerHTML = '<section class="card">' + sendBar + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + " <span>" + by[p[0]].length + "</span></button>"; }).join("") + "</div>" +
     '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div></section>";
   var box = document.getElementById("ivbox"), find = function(id){ return rows.filter(function(r){ return r.id === id; })[0]; };
+  document.getElementById("ivmailsave").onclick = function(){ var b = this; b.disabled = true; api("/interviews/settings", {method: "POST", body: {mailTo: document.getElementById("ivmail").value}}).then(function(x){ b.disabled = false; d.mailTo = x.mailTo; toast("Saved"); }).catch(function(e){ b.disabled = false; fail(e); }); };
+  var ig = document.getElementById("ivgood"); if (ig) ig.onclick = function(){ ig.disabled = true; api("/interviews/send-good", {method: "POST"}).then(function(x){ toast(x.sent ? x.sent + " sent to the admin" + (x.to ? " and emailed" : "") : "Nobody new rated " + (d.good || 3.5) + "+ in the last few days"); S.ivLoad(); }).catch(function(e){ ig.disabled = false; fail(e); }); };
   var patch = function(id, body, msg){ return api("/interviews/" + encodeURIComponent(id), {method: "PATCH", body: body}).then(function(x){ var i = rows.indexOf(find(id)); rows[i] = x; if (msg) toast(msg); ivDraw(); }).catch(fail); };
   box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; });
   box.querySelectorAll("[data-ivst]").forEach(function(s){ s.onchange = function(){ patch(s.dataset.ivst, {status: s.value}, "Saved"); }; });
@@ -2314,19 +2331,37 @@ function ivDraw(){
   box.querySelectorAll("[data-ivstep]").forEach(function(c){ c.onchange = function(){ var o = {}; o[c.dataset.ivstep] = c.checked; patch(c.dataset.id, {onboarding: o}, "Saved"); }; });
 }
 function ivForm(r){
-  var d = S.iv, dlg = document.getElementById("ivdlg"), v = function(k){ return esc(r && r[k] || ""); };
+  var d = S.iv, dlg = document.getElementById("ivdlg"), v = function(k){ return esc(r && r[k] != null ? r[k] : ""); };
+  var sc = function(id, k, label){ var cur = r && r[k] ? String(r[k]) : ""; return '<div><label for="' + id + '">' + label + ' (out of 5)</label><select id="' + id + '"><option value="">–</option>' + [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(function(n){ return opt(String(n), String(n), cur); }).join("") + "</select></div>"; };
+  var inp = function(id, k, label, ph, wide){ return '<div' + (wide ? ' class="w"' : "") + '><label for="' + id + '">' + label + '</label><input id="' + id + '" value="' + v(k) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + "></div>"; };
   dlg.innerHTML = '<div class="pd-head"><h2>' + (r ? "Edit interview" : "Add an interview") + '</h2><button class="btn ghost sm" type="button" data-x aria-label="Close">✕</button></div>' +
-    '<form id="ivf" class="asgf"><div><label for="ivn">Candidate name</label><input id="ivn" required value="' + v("name") + '"></div><div><label for="ivph">Phone</label><input id="ivph" inputmode="tel" value="' + esc(r && r.phone ? showPhone(r.phone) : "") + '"></div>' +
-    '<div><label for="ivem">Email</label><input id="ivem" type="email" value="' + v("email") + '"></div><div><label for="ivro">Role applied for</label><input id="ivro" value="' + v("role") + '" placeholder="e.g. Sales executive, Intern"></div>' +
-    '<div><label for="ivdt">Interview date</label><input id="ivdt" type="date" value="' + v("date") + '"></div><div><label for="ivtm">Time</label><input id="ivtm" value="' + v("time") + '" placeholder="e.g. 11:30 am"></div>' +
-    '<div><label for="ivmo">Mode</label><select id="ivmo">' + ["In person", "Phone", "Video call"].map(function(x){ return opt(x, x, r ? r.mode : "In person"); }).join("") + '</select></div><div><label for="ivby">Interviewer</label><input id="ivby" value="' + v("interviewer") + '"></div>' +
-    '<div class="w"><label for="ivno">Notes</label><textarea id="ivno" rows="2">' + v("notes") + '</textarea></div><div class="w"><label for="ivhn">HR feedback (goes to the admin with the rating request)</label><textarea id="ivhn" rows="2">' + v("hrNotes") + "</textarea></div>" +
+    (r ? "" : '<details class="ivpaste" open><summary><b>Paste the interview message</b> <span class="meta">– the fields below fill in by themselves</span></summary><textarea id="ivtext" rows="4" placeholder="Name : …&#10;Position : …&#10;Contact No : …&#10;Over all Rating ( Out of 5) - 3.5 …"></textarea><button class="btn ghost sm" type="button" id="ivfill">Fill the form</button></details>') +
+    '<form id="ivf" class="asgf">' +
+    '<div><label for="ivdt">Interview date</label><input id="ivdt" type="date" value="' + v("date") + '"></div>' + inp("ivby", "interviewer", "Taken by") +
+    '<div><label for="ivn">Name</label><input id="ivn" required value="' + v("name") + '"></div>' + inp("ivro", "role", "Position", "e.g. Account Manager, Intern") +
+    '<div><label for="ivph">Contact no.</label><input id="ivph" inputmode="tel" value="' + esc(r && r.phone ? showPhone(r.phone) : "") + '"></div><div><label for="ivem">Email</label><input id="ivem" type="email" value="' + v("email") + '"></div>' +
+    inp("ivcur", "current", "Current status", "Working / Not working") + inp("ivcj", "canJoin", "Can join", "Immediately / 15 days …") +
+    '<div><label for="ivwh">Has a 2 wheeler</label><select id="ivwh">' + [["", "–"], ["yes", "Yes"], ["no", "No"]].map(function(x){ return opt(x[0], x[1], r ? r.wheeler || "" : ""); }).join("") + "</select></div>" + inp("ivex", "exp", "Experience", "e.g. 9 years") +
+    inp("ivps", "prevSal", "Previous salary", "e.g. 52k") + inp("ives", "expSal", "Expected salary", "e.g. 60k") +
+    inp("ivla", "langs", "Languages", "Kannada, English …") + inp("ivre", "reason", "Reason for change") +
+    sc("ivs1", "sOverall", "Overall rating") + sc("ivs2", "sKnow", "Work knowledge") + sc("ivs3", "sComm", "Communication skills") + sc("ivs4", "sLang", "Language") +
+    '<div class="w"><label for="ivno">Note</label><textarea id="ivno" rows="2" placeholder="e.g. Sent to … for the 2nd round">' + v("notes") + '</textarea></div><div class="w"><label for="ivhn">Overall feedback</label><textarea id="ivhn" rows="2">' + v("hrNotes") + "</textarea></div>" +
+    '<p class="meta w">Rated ' + (d.good || 3.5) + " or more overall → goes to the admin by itself at " + esc(d.sendAt || "6:00 PM") + ".</p>" +
     '<p class="err w" id="ive"></p><div class="w row" style="gap:.5rem"><button class="btn" type="submit">' + (r ? "Save" : "Add") + "</button>" + (r ? '<button class="btn bad" type="button" id="ivdel">Delete</button>' : "") + "</div></form>";
   dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
-  var g = function(id){ return document.getElementById(id).value; };
+  var g = function(id){ return document.getElementById(id).value; }, set = function(id, val){ if (val != null && val !== "") document.getElementById(id).value = val; };
+  var fill = document.getElementById("ivfill");
+  if (fill) fill.onclick = function(){ var t = g("ivtext"); if (!t.trim()) { toast("Paste the message first"); return; } fill.disabled = true;
+    api("/interviews/parse", {method: "POST", body: {text: t}}).then(function(x){ fill.disabled = false;
+      set("ivdt", x.date); set("ivby", x.interviewer); set("ivn", x.name); set("ivro", x.role); set("ivph", x.phone ? showPhone(x.phone) : ""); set("ivem", x.email); set("ivcur", x.current); set("ivcj", x.canJoin);
+      set("ivwh", x.wheeler === "yes" || x.wheeler === "no" ? x.wheeler : ""); set("ivex", x.exp); set("ivps", x.prevSal); set("ives", x.expSal); set("ivla", x.langs); set("ivre", x.reason);
+      set("ivs1", x.sOverall ? String(x.sOverall) : ""); set("ivs2", x.sKnow ? String(x.sKnow) : ""); set("ivs3", x.sComm ? String(x.sComm) : ""); set("ivs4", x.sLang ? String(x.sLang) : ""); set("ivno", x.notes); set("ivhn", x.hrNotes);
+      toast(x.name ? "Filled in – check and press Add" : "Could not read it – fill the form by hand"); }).catch(function(e){ fill.disabled = false; fail(e); }); };
   document.getElementById("ivf").onsubmit = function(e){
     e.preventDefault();
-    var body = {name: g("ivn"), phone: g("ivph"), email: g("ivem"), role: g("ivro"), date: g("ivdt"), time: g("ivtm"), mode: g("ivmo"), interviewer: g("ivby"), notes: g("ivno"), hrNotes: g("ivhn")};
+    var body = {name: g("ivn"), phone: g("ivph"), email: g("ivem"), role: g("ivro"), date: g("ivdt"), interviewer: g("ivby"), current: g("ivcur"), canJoin: g("ivcj"), wheeler: g("ivwh"), exp: g("ivex"), prevSal: g("ivps"), expSal: g("ives"), langs: g("ivla"), reason: g("ivre"),
+      sOverall: g("ivs1"), sKnow: g("ivs2"), sComm: g("ivs3"), sLang: g("ivs4"), notes: g("ivno"), hrNotes: g("ivhn")};
+    if (!r) body.status = body.sOverall ? "done" : "scheduled";
     api(r ? "/interviews/" + encodeURIComponent(r.id) : "/interviews", {method: r ? "PATCH" : "POST", body: body}).then(function(){ dlg.close(); toast(r ? "Saved" : "Added"); S.ivLoad(); }).catch(function(x){ document.getElementById("ive").textContent = x.message; });
   };
   var del = document.getElementById("ivdel"); if (del) del.onclick = function(){ if (!confirm("Delete " + r.name + "?")) return; api("/interviews/" + encodeURIComponent(r.id), {method: "DELETE"}).then(function(){ dlg.close(); toast("Deleted"); S.ivLoad(); }).catch(fail); };
@@ -3259,11 +3294,8 @@ function invView(box, fresh){
         var c = stg(p.stage);
         var val = p.plain ? (p.value ? crText(p.value) : "—") : esc(p.valueText.join(" / "));
         return '<article class="pcard" style="--c:' + c[1] + ";--bg:" + c[2] + '"><div class="top"><div><div class="code">' + esc(p.code) + '</div><div class="loc">' + esc(p.location || "") + '</div></div><span class="stp">' + esc(p.stageName || c[0]) + "</span></div>" +
-          // "see which" only when the sheet lists the units in more than one line – otherwise it would repeat the card
-          ((p.list || []).filter(function(u){ return u.units > 0; }).length > 1
-            ? '<button type="button" class="units ubtn" data-ucard aria-expanded="false"><b>' + p.units + '</b><span class="meta">units left to sell · <u>see which</u></span></button><div class="uopen" hidden>' + unitsTable(p) + "</div>"
-            : '<div class="units ubtn" style="cursor:default">' + (p.units ? "<b>" + p.units + '</b><span class="meta">' + (p.units === 1 ? "unit" : "units") + " left to sell</span>" : '<b style="font-size:1.2rem">Sold out</b>') + "</div>") +
-          "<dl>" + (p.configs.length ? "<dt>Type</dt><dd>" + esc(p.configs.join(", ")) + "</dd>" : "") + (p.areas.length ? "<dt>Area</dt><dd>" + esc(p.areas.join(", ")) + "</dd>" : "") + "<dt>Value</dt><dd>" + val + "</dd>" + (p.rate ? "<dt>Rate</dt><dd>₹" + esc(p.rate.replace(/^₹/, "")) + " / sq ft</dd>" : "") + "</dl>" + vmBar(p) + "</article>";
+          '<div class="units ubtn" style="cursor:default">' + (p.units ? "<b>" + p.units + '</b><span class="meta">' + (p.units === 1 ? "unit" : "units") + " left to sell</span>" : '<b style="font-size:1.2rem">Sold out</b>') + "</div>" +
+          "<dl>" + (p.configs.length ? "<dt>Type</dt><dd>" + esc(p.configs.join(", ")) + "</dd>" : "") + (p.areas.length ? "<dt>Area</dt><dd>" + esc(p.areas.join(", ").replace(/(\d)\.0\b/g, "$1")) + "</dd>" : "") + "<dt>Value</dt><dd>" + val + "</dd>" + (p.rate ? "<dt>Rate</dt><dd>" + esc(rateText(p.rate)) + "</dd>" : "") + "</dl>" + vmBar(p) + "</article>";
       }).join("") || '<p class="empty">No project matches.</p>';
       document.querySelectorAll("#invgrid [data-ucard]").forEach(function(b){ b.onclick = function(){ var o = b.nextElementSibling, on = o.hidden; o.hidden = !on; b.setAttribute("aria-expanded", String(on)); }; });
     };
@@ -3308,11 +3340,13 @@ function flowView(box){
   }).catch(function(e){ box.innerHTML = '<div class="card"><p class="meta">' + esc(e.message) + "</p></div>"; });
 }
 // the units still to sell in one project, from the inventory sheet's rows
+// "9167.0" → "₹9,167 / sq ft" (text that is not a plain number is shown as written)
+function rateText(r){ if (!r) return ""; var n = Number(String(r).replace(/[₹,\s]/g, "")); return isFinite(n) && n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") + " / sq ft" : String(r); }
 // the flowchart's narrow columns: each line of units as a small stacked card (a table would spill out of the box)
 function unitsList(p){
   var l = (p.list || []).filter(function(u){ return u.units > 0; });
   if (!l.length) return '<p class="meta" style="margin:.4rem 0 0">' + (p.units ? "The sheet does not list the units one by one." : "Nothing left – sold out.") + "</p>";
-  var rate = function(r){ if (!r) return ""; var n = Number(String(r).replace(/[₹,\s]/g, "")); return isFinite(n) && n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") + " / sq ft" : String(r); };
+  var rate = rateText;
   var val = function(v){ return /^\d+(\.\d+)?$/.test(v) ? "₹" + v + " Cr" : v || ""; };
   return '<div class="ul2">' + l.map(function(u){
     var f = [["Type", u.config], ["Area", u.area], ["Value", val(u.value)], ["Rate", rate(u.rate)]].filter(function(x){ return x[1]; });

@@ -78,9 +78,51 @@ function parse(values, tab = '') {
 // the same person on the same day is not added twice
 const keyOf = (c) => (c.phone || c.email || c.name.toLowerCase().replace(/\s+/g, ' ')) + '|' + (c.date || '');
 
+// HR's interview format (the message they write after each interview):
+//   19/12/2026 … Interview scheduled & Taken by Deeksha
+//   Name : … / Position : … / Contact No : … / Current status : … / Can Join : … / Do u have 2 wheeler : …
+//   Experience : … / Previous salary : … / Expected salary : … / Language : … / Reason for change : …
+//   Over all Rating (Out of 5) - 3.5 / Work knowledge (Out of 5) - 3.5 / Communication Skills … / Language (Out of 5) …
+//   Note : … / Over all Feedback : …
+const SCORES = [['sOverall', 'Overall'], ['sKnow', 'Work knowledge'], ['sComm', 'Communication'], ['sLang', 'Language']];
+const score = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(/\s+/g, '').replace(/,/g, '.')); return Number.isFinite(n) ? Math.min(5, Math.max(0, Math.round(n * 2) / 2)) : 0; };
+const FIELDS = [
+  ['sOverall', /over\s*all\s*rating|overall\s*score/i], ['sKnow', /knowledge/i], ['sComm', /communication/i], ['sLang', /language.*(out\s*of|rating|\/\s*5)/i],
+  ['name', /^(candidate\s*)?name/i], ['role', /position|role|post|designation|applied/i], ['phone', /contact|phone|mobile|number/i], ['email', /e-?mail/i],
+  ['current', /current\s*status|working\s*status/i], ['canJoin', /can\s*join|joining|notice/i], ['wheeler', /wheeler|bike|vehicle/i], ['exp', /experience/i],
+  ['expSal', /expect/i], ['prevSal', /previous|last|current\s*(salary|ctc)|salary/i], ['langs', /language/i], ['reason', /reason/i],
+  ['notes', /^note/i], ['hrNotes', /feedback|remark/i],
+];
+function parseText(text) {
+  const out = {}, lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/[*_]/g, '').trim()).filter(Boolean);
+  for (const l of lines) {
+    if (!out.date) { const d = day(l.split(/\s+/)[0]); if (d) { out.date = d; const by = l.match(/taken\s*by\s*[:\-]?\s*([^,]+)$/i); if (by) out.interviewer = clean(by[1], 80); continue; } }
+    const m = l.match(/^(.*?)(?:\s*[:：]\s*|\)\s*[-–]\s*|\s+[-–]\s*)(.*)$/);
+    if (!m) continue;
+    const key = m[1].trim(), val = m[2].trim();
+    const f = FIELDS.find(([, re]) => re.test(key));
+    if (!f || !val || out[f[0]] !== undefined) continue;
+    out[f[0]] = f[0][0] === 's' && f[0] !== 'source' ? score(val) : f[0] === 'phone' ? (digits(val) || clean(val, 20)) : f[0] === 'wheeler' ? (/^y/i.test(val) ? 'yes' : /^n/i.test(val) ? 'no' : clean(val, 40)) : clean(val, f[0] === 'hrNotes' || f[0] === 'notes' ? 1000 : 160);
+  }
+  if (out.sOverall) out.hrRating = out.sOverall;
+  return out;
+}
+// the candidates of a day HR rated 3.5 or more overall go to the admins by themselves (lib/crm.js, every evening)
+const GOOD = 3.5;
+const overall = (x) => Number(x.sOverall || x.hrRating || 0);
+function summary(x) {
+  const L = [`${x.name}${x.role ? ' – ' + x.role : ''}`];
+  const add = (k, v) => { if (v) L.push(`${k}: ${v}`); };
+  add('Contact', x.phone); add('Current status', x.current); add('Can join', x.canJoin); add('2 wheeler', x.wheeler); add('Experience', x.exp);
+  add('Previous salary', x.prevSal); add('Expected salary', x.expSal); add('Languages', x.langs); add('Reason for change', x.reason);
+  const sc = SCORES.filter(([k]) => x[k]).map(([k, n]) => `${n} ${x[k]}/5`); if (sc.length) L.push('Ratings: ' + sc.join(' · ')); else if (x.hrRating) L.push(`HR rating: ${x.hrRating}/5`);
+  add('Note', x.notes); add('Overall feedback', x.hrNotes); add('Interview', [x.date, x.time, x.interviewer && 'taken by ' + x.interviewer].filter(Boolean).join(' '));
+  return L.join('\n');
+}
+
 // what the page shows for one candidate
 function view(x) {
   const steps = x.onboarding || {};
   return { ...x, statusText: STATUS[x.status] || x.status, decisionText: x.decision ? DECISION[x.decision] : '', stage: x.decision === 'select' ? (steps.joined ? 'joined' : 'onboarding') : x.decision ? 'decided' : x.sentAt ? 'waiting' : 'calls' };
 }
-module.exports = { STATUS, DECISION, STEPS, parse, day, digits, keyOf, view, clean };
+module.exports = { STATUS, DECISION, STEPS, SCORES, GOOD, parse, parseText, score, overall, summary, day, digits, keyOf, view, clean };
