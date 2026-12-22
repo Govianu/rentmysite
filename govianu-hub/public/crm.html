@@ -2729,12 +2729,12 @@ function geoDash(g){
   var d = g.dist; return d == null ? "" : "Logged in " + (d >= 1000 ? (d / 1000).toFixed(1) + " km" : (Math.round(d / 10) * 10) + " m") + " away";
 }
 function geoText(g){
+  // WhatsApp: the distance (as in the dashboard) and the road / area – "Logged in 490 m away – 13th Cross Road, Sadashivnagar"
   if (!g) return "";
-  if (g.off) return g.off === "off" ? "Location was off" : "Location not found";
-  // where they logged in from: the road / area; only when that is not known, how far from the office
-  if (g.place) return "From " + g.place;
-  var d = g.dist; return d == null ? "" : "From about " + (d >= 1000 ? (d / 1000).toFixed(1) + " km" : (Math.round(d / 10) * 10) + " m") + " away from the office";
+  if (g.off) return geoDash(g);
+  return [geoDash(g), g.place].filter(Boolean).join(" – ");
 }
+
 function waText(kind, m, x){
   var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : "";
   var deptOf = function(k){ var d = (m.departments || []).filter(function(y){ return y.key === k; })[0]; return d ? d.name : dept; };
