@@ -788,7 +788,7 @@ router.post('/api/code/verify', h((req, res) => {
   return { ok: true, dept };
 }));
 router.post('/api/logout', (req, res) => {
-  const cur = currentSession(req);
+  const as = String(req.get('x-crm-as') || ''), cur = (as && readAccounts(req).find((a) => a.uid === as)) || currentSession(req);
   const rest = req.body?.all ? [] : readAccounts(req).filter((a) => a.uid !== cur?.uid && userById(a.uid)?.active !== false);
   if (rest.length) { setSessionCookie(req, res, rest[0]); writeAccounts(req, res, rest); return res.json({ ok: true, switched: true, dept: rest[0].dept }); }
   res.clearCookie(COOKIE, { path: '/' }); res.clearCookie(ACCOUNTS, { path: '/' });
@@ -823,7 +823,13 @@ const HUB_BUILD = (() => { try { return String(Math.round(fs.statSync(path.join(
 router.use('/api', (req, res, next) => {
   res.set('X-Hub-Build', HUB_BUILD);
   try {
-    const s = jwt.verify(req.cookies?.[COOKIE] || '', SECRET);
+    let s = jwt.verify(req.cookies?.[COOKIE] || '', SECRET);
+    const as = String(req.get('x-crm-as') || '');
+    if (as && as !== s.uid) {
+      const a = readAccounts(req).find((x) => x.uid === as);
+      if (!a) return res.status(409).json({ error: 'This tab was showing an account that is signed out on this device – reloading', asGone: true });
+      s = { uid: a.uid, dept: a.dept };
+    }
     const u = userById(s.uid);
     if (!u || u.active === false) throw new Error('signed out');
     req.u = u; req.mgr = isManager(u);

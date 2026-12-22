@@ -774,7 +774,9 @@ function api(path, opts){
   // while the server restarts (an update) it does not answer for a few seconds: reading is tried again by itself
   var get = !opts.method || opts.method === "GET", waits = get ? [1200, 2500, 4000, 6000] : [];
   var ask = function(){
-    return fetch(API + path, {method: opts.method || "GET", headers: {"content-type": "application/json"}, credentials: "same-origin", body: opts.body ? JSON.stringify(opts.body) : undefined})
+    var hd = {"content-type": "application/json"}, as = tabAs();
+    if (as && path !== "/login" && path !== "/accounts/switch") hd["x-crm-as"] = as;
+    return fetch(API + path, {method: opts.method || "GET", headers: hd, credentials: "same-origin", body: opts.body ? JSON.stringify(opts.body) : undefined})
       .then(function(r){ if (r.status === 502 || r.status === 503 || r.status === 504) throw {busy: 1}; var b = r.headers.get("x-hub-build"); if (b) { if (!S.build) S.build = b; else if (b !== S.build) S.newBuild = 1; } return r; }, function(){ throw {busy: 1}; })
       .catch(function(e){
         if (!e || !e.busy) throw e;
@@ -783,8 +785,16 @@ function api(path, opts){
       });
   };
   return ask()
-    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (r.status === 401 && path !== "/login") { S.me = null; render(); } if (!r.ok) throw new Error(j.error || r.statusText); return j; }); });
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){
+      if (r.status === 409 && j.asGone) { tabAs(""); location.reload(); }
+      if (r.status === 401 && path !== "/login") { S.me = null; render(); }
+      if (!r.ok) throw new Error(j.error || r.statusText);
+      if (path === "/login" || path === "/accounts/switch" || path === "/logout") tabAs(""); // the next /me sets the account this tab shows
+      else if (path === "/me" && j.me && j.me.id) tabAs(j.me.id);
+      return j; }); });
 }
+// the account this tab shows (kept per tab, also over a reload): sent with every request
+function tabAs(v){ try { if (v === undefined) return sessionStorage.getItem("crm_as") || ""; if (v) sessionStorage.setItem("crm_as", v); else sessionStorage.removeItem("crm_as"); } catch (e) { return ""; } return v; }
 function toast(t){ var e = document.getElementById("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(function(){ e.style.display = "none"; }, 2600); }
 function fail(e){ toast(e.message || String(e)); }
 function time(ms){ return ms ? new Date(ms).toLocaleTimeString("en-IN", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit"}) : "—"; }
