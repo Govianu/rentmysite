@@ -1254,18 +1254,29 @@ async function alertMailSweep() {
   if (!byUser.size) return 0;
   db.alertInbox ||= {};
   for (const [u, list] of byUser) {
-    const items = list.map((m) => ({ id: m.id, at: m.at, text: String(m.alert.raw || m.text || '').slice(0, 600), lead: m.alert.lead || '' }));
+    const items = list.map((m) => ({ id: m.id, at: m.at, text: String(m.text || m.alert.raw || '').slice(0, 1500), lead: m.alert.lead || '' }));
     db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((x) => now() - x.at < 3 * 864e5), ...items].slice(-30);
     worktime.pushTo(u.id, { title: 'WhatsApp alert sent to your email', body: `WhatsApp could not deliver ${items.length === 1 ? 'an alert' : items.length + ' alerts'} – check your email (${u.email || 'dashboard'}).`, tag: 'alert-mail', url: './' }).catch(() => null);
     if (u.email) deliver(u.email, items.length === 1 ? 'Govianu alert (WhatsApp could not deliver it)' : `${items.length} Govianu alerts (WhatsApp could not deliver them)`,
       `WhatsApp could not deliver ${items.length === 1 ? 'this alert' : 'these alerts'} to you, so here ${items.length === 1 ? 'it is' : 'they are'} by email.\n\n` +
-      items.map((x, i) => `${items.length > 1 ? (i + 1) + '. ' : ''}${new Date(x.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}\n${x.text}${x.lead ? '\nCustomer: +' + x.lead : ''}`).join('\n\n') +
+      items.map((x, i) => `${items.length > 1 ? `── ${i + 1} of ${items.length} ── ` : ''}${new Date(x.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}\n\n${x.text}`).join('\n\n') +
       '\n\nOpen the dashboard: https://hub.govianu.com/crm').catch((e) => console.error('[alert mail]', e.message));
   }
   save();
   return byUser.size;
 }
 setInterval(() => { alertMailSweep().catch((e) => console.error('[alert mail]', e.message)); }, 2 * 60e3).unref();
+// HR / admin: the alerts WhatsApp did not deliver (yesterday and today by default), for a sheet – the message as WhatsApp would show it
+router.get('/api/alerts/failed', mgr, h((req) => {
+  const days = Math.min(30, Math.max(1, Number(req.query.days) || 2));
+  const from = new Date(Date.now() - (days - 1) * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const start = Date.parse(from + 'T00:00:00+05:30');
+  const rows = (db.messages || []).filter((m) => m.alert && m.status === 'failed' && m.at >= start).map((m) => {
+    const u = db.users.find((x) => x.name === m.alert.to || phonesOf(x).includes(m.phone));
+    return { at: m.at, to: m.alert.to || u?.name || '', staffPhone: m.phone || '', lead: m.alert.lead || '', name: (m.alert.lead && db.leads[m.alert.lead]?.name) || '', error: govOf().waError ? govOf().waError(m.error || '') : (m.error || ''), text: m.text || m.alert.raw || '', emailed: Boolean(m.mailedAt) };
+  });
+  return { from, rows };
+}));
 router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', items: (db.alertInbox?.[req.u.id] || []).filter((x) => !x.seenAt) })));
 router.post('/api/my-alerts/seen', h((req) => { for (const x of db.alertInbox?.[req.u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 router.post('/api/interviews/send-good', h(async (req) => { if (!canAssign(req.u)) throw err(403, 'HR or admin only'); return ivSendGood(req.u.name + ' (rated 3.5+)', req.u.id); }));

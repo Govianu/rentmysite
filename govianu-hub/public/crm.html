@@ -1793,6 +1793,7 @@ function reachPots(el){
     var calledCount = rows.length - notCalled - blank - rev;
     var hl = d.health || [], hbad = hl.filter(function(x){ return !x.phone || x.failing; });
     var health = hl.length ? '<details class="rpfold"><summary>WhatsApp alerts to ' + esc(hl.map(function(x){ return x.name; }).join(", ")) + (hbad.length ? ' <span class="pill bad">' + plural(hbad.length, "person", "people") + " not getting them</span>" : ' <span class="pill ok">getting through</span>') + "</summary>" +
+      '<p class="meta" style="margin:.5rem 0 0">Alerts WhatsApp could not deliver are emailed to the person (same message) and shown to them as a pop-up. <button class="linkbtn" type="button" id="failcsv">Download the failed alerts of yesterday and today (sheet)</button></p>' +
       '<div class="tw" style="margin-top:.5rem"><table class="ptable"><thead><tr><th>Person</th><th>Last alert</th><th>Last one that arrived</th><th></th></tr></thead><tbody>' +
       hl.map(function(x){ return "<tr><td>" + esc(x.name) + "</td><td>" + (x.last ? when(x.last.at) + ' <span class="pill ' + (x.last.status === "failed" ? "bad" : /delivered|read/.test(x.last.status) ? "ok" : "") + '">' + esc(x.last.status === "resent" ? "sent again" : x.last.status || "sent") + "</span>" + (x.last.error ? '<div class="meta">' + esc(x.last.error) + "</div>" : "") : '<span class="meta">none yet</span>') + "</td><td>" + (x.lastOk ? when(x.lastOk) : '<span class="meta">—</span>') + '</td><td class="meta">' + (!x.phone ? '<span class="pill bad">no WhatsApp number on their profile</span>' : x.failing ? plural(x.failing, "alert") + " failed since – they go again by themselves every 10 minutes once WhatsApp works" : "") + (x.working ? "" : " · off today") + "</td></tr>"; }).join("") +
       "</tbody></table></div></details>" : "";
@@ -2212,6 +2213,20 @@ function wtBlink(on){
 document.addEventListener("visibilitychange", function(){ if (!document.hidden) { if (S.me) wtCheck(); } });
 window.addEventListener("focus", function(){ if (S.me) wtCheck(); });
 // WhatsApp alerts that could not reach this person were emailed to them: say so in a pop-up until they press OK
+document.addEventListener("click", function(e){
+  var b = e.target.closest && e.target.closest("#failcsv"); if (!b) return;
+  b.disabled = true;
+  api("/alerts/failed?days=2").then(function(r){
+    b.disabled = false;
+    if (!r.rows.length) { toast("No failed alerts yesterday or today"); return; }
+    var dt = function(t, o){ return new Date(t).toLocaleString("en-IN", Object.assign({timeZone: "Asia/Kolkata"}, o)); };
+    var csv = [["Date", "Time", "Team member", "Customer", "Customer number", "Why it failed", "Emailed to them", "WhatsApp message"]].concat(r.rows.map(function(x){
+      return [dt(x.at, {day: "2-digit", month: "short", year: "numeric"}), dt(x.at, {hour: "2-digit", minute: "2-digit"}), x.to, x.name, x.lead ? "+" + x.lead : "", x.error, x.emailed ? "Yes" : "Not yet", x.text];
+    })).map(function(row){ return row.map(function(v){ return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }).join(","); }).join("\r\n");
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], {type: "text/csv;charset=utf-8"})); a.download = "failed-alerts-" + r.from + "-to-" + S.me.today + ".csv"; a.click();
+    toast(plural(r.rows.length, "failed alert") + " downloaded – open it in Google Sheets or Excel");
+  }).catch(function(x){ b.disabled = false; fail(x); });
+});
 function alCheck(){
   if (!S.me || document.getElementById("aldlg") || Date.now() - (S.alAt || 0) < 50000) return; S.alAt = Date.now();
   api("/my-alerts").then(function(r){
