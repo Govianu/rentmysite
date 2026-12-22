@@ -562,10 +562,17 @@ aside.side nav.tabs button .nb{display:inline-block;margin-left:.4rem;padding:0 
 .ogt .dh td{background:var(--wash);font-weight:700;color:var(--brand)}
 .ogt .st{font-weight:600}.ogt .st.ok{color:var(--ok)}.ogt .st.warn{color:var(--warn)}.ogt .st.bad{color:var(--bad)}
 .ogfeed div{padding:.35rem 0;border-bottom:1px solid var(--line);font-size:.9rem}
-dialog.wtd{border:0;border-radius:16px;padding:1.4rem 1.5rem;max-width:min(520px,calc(100vw - 24px));width:100%;box-shadow:0 24px 60px rgba(0,0,0,.25)}
-dialog.wtd::backdrop{background:rgba(17,24,39,.5)}
-dialog.wtd h2{margin:0 0 .4rem;font-size:1.25rem}
-dialog.wtd .acts{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.9rem}
+dialog.wtpop{border:0;border-radius:18px;padding:0;max-width:min(680px,calc(100vw - 20px));width:100%;max-height:calc(100vh - 20px);overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.4);margin:auto;display:block}
+dialog.wtpop:not([open]){display:none}
+dialog.wtpop::backdrop{background:rgba(17,24,39,.72)}
+dialog.wtpop .wtbig{background:#d92d20;color:#fff;text-align:center;padding:1.6rem 1.2rem 1.4rem;font-size:clamp(1.6rem,5vw,2.6rem);font-weight:800;line-height:1.15;letter-spacing:.02em;text-transform:uppercase}
+dialog.wtpop .wtbig small{display:block;font-size:clamp(.85rem,2.4vw,1rem);font-weight:500;text-transform:none;letter-spacing:0;opacity:.9;margin-top:.5rem}
+dialog.wtpop .wtin{padding:1.3rem 1.5rem 1.5rem}
+dialog.wtpop h2{margin:0 0 .4rem;font-size:1.25rem}
+dialog.wtpop textarea{width:100%;font-size:1rem}
+dialog.wtpop .acts{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.9rem}
+dialog.wtpop .acts .btn{font-size:1.05rem;padding:.7rem 1.6rem}
+.locbtn.on{color:var(--ok,#067647);border-color:currentColor}
 
 /* ───────── professional CRM look: dark side menu with icons, soft grey page, white cards, tinted number tiles, badges ───────── */
 :root{--bg:#ffffff;--wash:#f3f5f9;--ink:#101828;--muted:#667085;--line:#e4e7ec;--brand:#0f766e;--brand-soft:#e6f4f2}
@@ -768,7 +775,7 @@ function api(path, opts){
   var get = !opts.method || opts.method === "GET", waits = get ? [1200, 2500, 4000, 6000] : [];
   var ask = function(){
     return fetch(API + path, {method: opts.method || "GET", headers: {"content-type": "application/json"}, credentials: "same-origin", body: opts.body ? JSON.stringify(opts.body) : undefined})
-      .then(function(r){ if (r.status === 502 || r.status === 503 || r.status === 504) throw {busy: 1}; return r; }, function(){ throw {busy: 1}; })
+      .then(function(r){ if (r.status === 502 || r.status === 503 || r.status === 504) throw {busy: 1}; var b = r.headers.get("x-hub-build"); if (b) { if (!S.build) S.build = b; else if (b !== S.build) S.newBuild = 1; } return r; }, function(){ throw {busy: 1}; })
       .catch(function(e){
         if (!e || !e.busy) throw e;
         if (waits.length) return new Promise(function(ok){ setTimeout(ok, waits.shift()); }).then(ask);
@@ -986,7 +993,7 @@ function dayStrip(m){
   var on = outNow(m);
   if (on && S.tab !== "today") return '<div class="wrap"><div class="daystrip"><span><b>You’re out</b> – ' + esc(on.reason) + (on.note ? ": " + esc(on.note) : "") + " since " + time(on.out) + '.</span><button class="btn sm" id="dsback">I’m back</button></div></div>';
   if (!needsDayIn(m) || S.tab === "today") return "";
-  return '<div class="wrap"><div class="daystrip"><span><b>You haven’t logged in for the day yet.</b> Press the button when you start work.</span><button class="btn sm" id="dsin">Log in for the day</button></div></div>';
+  return '<div class="wrap"><div class="daystrip"><span><b>You haven’t logged in for the day yet.</b> Press the button when you start work.</span><span class="row" style="gap:.4rem;flex:0 0 auto">' + locBtn() + '<button class="btn sm" id="dsin">Log in for the day</button></span></div></div>';
 }
 function wtWhere(cb){
   if (!navigator.geolocation) return cb(null);
@@ -1009,7 +1016,7 @@ function dayInGo(w, loc, after){
     S.me.attendance = a; waGo(w, waText("in", S.me, a), "att");
     toast(a.late && !a.lateOk ? "You’re logged in. You are late today – HR has been told." : "You’re logged in for the day.");
     (after || today)();
-  }).catch(function(e){ waDrop(w); fail(e); });
+  }).catch(function(e){ waDrop(w); if ((!loc || loc.err) && /locat|office|lift|away/i.test(e.message || "")) locHelp(e.message); else fail(e); });
 }
 // going out during the day (site visit, lunch…) and coming back – both times are kept for HR
 function comeBack(o, after){ if (!o) return; api("/outings/" + o.id + "/back", {method: "POST"}).then(function(){ toast("Welcome back – noted at " + time(Date.now())); (after || today)(); }).catch(fail); }
@@ -2227,6 +2234,45 @@ document.addEventListener("click", function(e){
     toast(plural(r.rows.length, "lead alert") + " downloaded – open it in Google Sheets or Excel");
   }).catch(function(x){ b.disabled = false; fail(x); });
 });
+// ── Location: a button to turn it on, with the steps when the browser has it blocked ──
+function locWatch(){
+  if (S.locW || !navigator.permissions || !navigator.permissions.query) return; S.locW = 1;
+  navigator.permissions.query({name: "geolocation"}).then(function(p){ S.loc = p.state; locPaint(); p.onchange = function(){ S.loc = p.state; locPaint(); }; }).catch(function(){});
+}
+function locLabel(){ return S.loc === "granted" ? "📍 Location on ✓" : "📍 Turn on location"; }
+function locBtn(){ setTimeout(locWatch, 0); return '<button class="btn sm ghost locbtn' + (S.loc === "granted" ? " on" : "") + '" type="button">' + locLabel() + "</button>"; }
+function locPaint(){ [].forEach.call(document.querySelectorAll(".locbtn"), function(b){ b.textContent = locLabel(); b.classList.toggle("on", S.loc === "granted"); }); }
+function locOn(){
+  if (!navigator.geolocation) return locHelp("This browser cannot share your location. Open the dashboard in Chrome.");
+  if (S.loc === "denied") return locHelp();
+  toast("Asking for your location – press Allow");
+  navigator.geolocation.getCurrentPosition(function(p){ S.loc = "granted"; locPaint(); toast("Location is on ✓ (accurate to about " + Math.round(p.coords.accuracy) + " m)"); },
+    function(e){ if (e.code === 1) { S.loc = "denied"; locPaint(); locHelp(); } else locHelp("Location is allowed, but your phone or laptop could not find where you are."); },
+    {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
+}
+function locHelp(msg){
+  var old = document.getElementById("lochelp"); if (old) old.remove();
+  var d = document.createElement("div"); d.id = "lochelp"; d.className = "aldlg";
+  d.innerHTML = '<div class="alc" role="dialog" aria-modal="true" aria-labelledby="loch" style="max-width:540px"><h2 id="loch">📍 Turn on your location</h2>' + (msg ? '<p>' + esc(msg) + "</p>" : "<p>The dashboard needs your location to log you in at the office. It is blocked in this browser right now.</p>") +
+    '<div class="all" style="max-height:none"><div><b>On a computer (Chrome or Edge)</b><br>Click the icon just left of the web address (🔒 or ⚙︎) → <b>Site settings</b> (or Permissions) → <b>Location</b> → <b>Allow</b>. Then reload the page.</div>' +
+    "<div><b>On an Android phone</b><br>Swipe down from the top and turn on <b>Location</b>. In Chrome tap the icon left of the address → <b>Permissions</b> → <b>Location</b> → <b>Allow</b>.</div>" +
+    "<div><b>On an iPhone</b><br>Settings → Privacy &amp; Security → <b>Location Services</b> on → Safari (or Chrome) → <b>While Using the App</b>. In Safari tap <b>aA</b> → Website Settings → Location → <b>Allow</b>.</div>" +
+    "<div><b>Inside a lift or basement?</b> Step out near a window – the signal can’t reach there.</div></div>" +
+    '<div class="row" style="gap:.5rem;margin-top:.8rem"><button class="btn" type="button" id="loctry">I’ve turned it on – try again</button><button class="btn ghost" type="button" id="locx">Close</button></div></div>';
+  document.body.appendChild(d);
+  document.getElementById("locx").onclick = function(){ d.remove(); };
+  document.getElementById("loctry").onclick = function(){ d.remove(); if (S.loc === "denied") { location.reload(); return; } S.loc = ""; locOn(); };
+}
+document.addEventListener("click", function(e){ if (e.target.closest && e.target.closest(".locbtn")) locOn(); });
+// a new version is live: reload by itself when nothing is being typed and no pop-up is open (or the tab is in the background)
+document.addEventListener("keydown", function(){ S.lastKey = Date.now(); }, true);
+function hubFresh(){
+  if (!S.newBuild) return;
+  var a = document.activeElement, typing = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.value, busy = document.querySelector("dialog[open], #aldlg, #lochelp");
+  if (document.hidden || (!typing && !busy && Date.now() - (S.lastKey || 0) > 60000)) location.reload();
+}
+setInterval(hubFresh, 30000);
+document.addEventListener("visibilitychange", hubFresh);
 function alCheck(){
   if (!S.me || document.getElementById("aldlg") || Date.now() - (S.alAt || 0) < 50000) return; S.alAt = Date.now();
   api("/my-alerts").then(function(r){
@@ -2248,15 +2294,15 @@ function wtCheck(){
 }
 function wtAsk(st, own){
   var d = document.getElementById("wtdlg");
-  if (!d) { d = document.createElement("dialog"); d.id = "wtdlg"; d.className = "wtd"; document.body.appendChild(d); }
+  if (!d) { d = document.createElement("dialog"); d.id = "wtdlg"; d.className = "wtpop"; document.body.appendChild(d); }
   d.oncancel = function(e){ if (!own) e.preventDefault(); };
   var hrs = (st.checkEvery || 120) / 60;
   d.setAttribute("aria-label", "Your " + hrs + "-hour update");
   // both answers are typed by hand – no ready-made choices
-  d.innerHTML = "<h2>Your " + hrs + "-hour update</h2><p class=\"meta\">Write it in your own words – it goes to HR.</p>" +
+  d.innerHTML = (own ? '<div class="wtin"><h2>Your ' + hrs + "-hour update</h2>" : '<div class="wtbig">Go update your ' + hrs + "-hour check<small>Write what you did and what you will do next – it goes to HR.</small></div><div class=\"wtin\">") + (own ? "<p class=\"meta\">Write it in your own words – it goes to HR.</p>" : "") +
     '<label for="wtdid">What did you do in the last ' + hrs + ' hours?</label><textarea id="wtdid" rows="3" maxlength="400" placeholder="e.g. Called 18 Kengeri leads, 4 interested, fixed 1 site visit"></textarea>' +
     '<label for="wtnext" style="margin-top:.6rem">What will you do next?</label><textarea id="wtnext" rows="2" maxlength="400" placeholder="e.g. Follow up the 4 interested leads on WhatsApp"></textarea>' +
-    '<p class="meta" id="wterr" style="color:var(--bad);min-height:1em;margin:.3rem 0 0"></p><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div>";
+    '<p class="meta" id="wterr" style="color:var(--bad);min-height:1em;margin:.3rem 0 0"></p><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div></div>";
   if (!own) { wtNotify("Your " + hrs + "-hour update: what did you do, and what will you do next?"); if (document.hidden || !document.hasFocus()) wtBlink(true); }
   d.onclose = function(){ wtBlink(false); };
   var x = document.getElementById("wtx"); if (x) x.onclick = function(){ d.close(); };
@@ -2499,7 +2545,7 @@ function todayDraw(){
     chips.push('<span class="chip ' + (poa ? "green" : "") + '">' + (poa ? "POA sent ✓" : "POA not sent yet") + "</span>");
     if (open.length) chips.push('<span class="chip">' + plural(open.length, "task") + " from HR to do</span>");
     var canDay = m.me.role !== "admin" && !m.onLeave; // also on a week off / holiday: working that day is allowed and earns comp-off
-    var act = !canDay ? "" : !att || !att.in ? '<div class="actcol"><button class="btn big" id="cin">Log in for the day</button><span class="wahint">' + WA_ICON + "WhatsApp share appears after you log in</span></div>" : !att.out ? '<div class="actcol"><button class="btn big ghost" id="endday">Log out for the day</button>' + waLink(waText("in", m, att), "att", waGroup("att") ? "Send login to " + waGroup("att") : "Share login on WhatsApp") + "</div>" : '<div class="actcol"><span class="chip green">Day complete</span>' + waLink(waText("out", m, att), "att", waGroup("att") ? "Send logout to " + waGroup("att") : "Share logout on WhatsApp") + "</div>";
+    var act = !canDay ? "" : !att || !att.in ? '<div class="actcol"><button class="btn big" id="cin">Log in for the day</button>' + locBtn() + '<span class="wahint">' + WA_ICON + "WhatsApp share appears after you log in</span></div>" : !att.out ? '<div class="actcol"><button class="btn big ghost" id="endday">Log out for the day</button>' + waLink(waText("in", m, att), "att", waGroup("att") ? "Send login to " + waGroup("att") : "Share login on WhatsApp") + "</div>" : '<div class="actcol"><span class="chip green">Day complete</span>' + waLink(waText("out", m, att), "att", waGroup("att") ? "Send logout to " + waGroup("att") : "Share logout on WhatsApp") + "</div>";
     var warn = "";
     if (canDay && !m.workingDay) warn = "";
     else if (canDay && (!att || !att.in)) warn = '<div class="banner"><span>Press <b>Log in for the day</b> when you start work. Office starts at ' + esc(o.startTime || "9:00 AM") + " – logging in by " + esc(o.inTime || "9:15 AM") + " is on time.</span></div>";

@@ -818,7 +818,10 @@ router.post('/api/webhooks/wa-sim', express.json({ limit: '2mb' }), (req, res) =
 });
 
 // Everything below needs a signed-in employee
+// the page's version: changes when crm.html changes (an update + restart) – open pages reload themselves
+const HUB_BUILD = (() => { try { return String(Math.round(fs.statSync(path.join(__dirname, '..', 'public', 'crm.html')).mtimeMs)); } catch { return String(Date.now()); } })();
 router.use('/api', (req, res, next) => {
+  res.set('X-Hub-Build', HUB_BUILD);
   try {
     const s = jwt.verify(req.cookies?.[COOKIE] || '', SECRET);
     const u = userById(s.uid);
