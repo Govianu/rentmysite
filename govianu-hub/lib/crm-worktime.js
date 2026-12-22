@@ -127,6 +127,12 @@ function metres(a, b) {
   return Math.round(2 * R * Math.asin(Math.sqrt(h)));
 }
 // phones and laptops are rarely accurate to 10 m indoors: the reported accuracy (up to 50 m) is allowed on top
+// "Log in for the day" no longer needs the office: where they were is noted (distance from the office) for HR and WhatsApp
+function geoNote(body) {
+  const o = cfg().office, lat = Number(body.lat), lng = Number(body.lng), acc = Math.max(0, Number(body.acc) || 0);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { off: body.err === 'timeout' || body.err === 'unavailable' ? 'not found' : 'off' };
+  return { lat, lng, acc: Math.round(acc), ...(o ? { dist: metres(o, { lat, lng }) } : {}) };
+}
 function geoCheck(u, body) {
   const c = cfg(), o = c.office;
   if (!o || u.role === 'admin' || (c.anywhere || []).includes(u.id)) return null;
@@ -351,4 +357,4 @@ async function mapLink(raw) {
   throw E(400, 'Could not read the place from that link. In Google Maps, press and hold the office pin, copy the two numbers shown at the top and paste them here instead.');
 }
 
-module.exports = { mapLink, mapCoords, tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, setSendPush: (fn) => { sendPush = fn; }, hm };
+module.exports = { geoNote, mapLink, mapCoords, tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, setSendPush: (fn) => { sendPush = fn; }, hm };

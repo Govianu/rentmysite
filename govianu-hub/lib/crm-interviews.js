@@ -55,25 +55,39 @@ function headMap(head) {
   return map;
 }
 // rows of a sheet tab → candidates. The heading row is the first row (of the first 6) that names a candidate column.
-function parse(values, tab = '') {
+// with the sheet row of each candidate (1-based), the heading row and which column is which – for the two-way sync
+function parseRows(values, tab = '') {
   const rows = (values || []).map((r) => (r || []).map((c) => (c == null ? '' : String(c))));
   let hi = -1, map = {};
   for (let i = 0; i < Math.min(6, rows.length); i++) { const m = headMap(rows[i]); if (m.name !== undefined && (m.phone !== undefined || m.date !== undefined || m.role !== undefined)) { hi = i; map = m; break; } }
-  if (hi < 0) return [];
-  const out = [];
-  for (const r of rows.slice(hi + 1)) {
+  if (hi < 0) return { hi, map, items: [] };
+  const items = [];
+  rows.forEach((r, j) => {
+    if (j <= hi) return;
     const g = (k) => (map[k] === undefined ? '' : clean(r[map[k]]));
     const name = g('name');
-    if (!name || /^(total|name|candidate)$/i.test(name)) continue;
+    if (!name || /^(total|name|candidate)$/i.test(name)) return;
     const st = g('status').toLowerCase();
-    out.push({
+    const filled = Object.keys(map).filter((k) => g(k));
+    items.push({ row: j + 1, filled, c: {
       name, phone: digits(g('phone')), email: g('email').toLowerCase(), role: g('role'), dept: g('dept'), date: day(g('date')), time: g('time'), mode: g('mode'),
       interviewer: g('interviewer'), notes: g('notes', 600), source: g('source') || (tab ? 'Sheet: ' + tab : 'Sheet'),
       status: /not\s*(come|attend)|no\s*show|absent/.test(st) ? 'noshow' : /resched/.test(st) ? 'resched' : /cancel/.test(st) ? 'cancelled' : /attend|done|taken|complet|select|reject|hold/.test(st) ? 'done' : 'scheduled',
-      hrRating: Math.min(5, Math.max(0, Math.round(parseFloat(g('rating')) || 0))),
-    });
-  }
-  return out;
+      hrRating: score(g('rating')),
+    } });
+  });
+  return { hi, map, items };
+}
+function parse(values, tab = '') { return parseRows(values, tab).items.map((x) => x.c); }
+// a CRM field → its sheet column (headMap key), and the value written back to the sheet
+const SHEET_KEY = { name: 'name', phone: 'phone', email: 'email', role: 'role', dept: 'dept', date: 'date', time: 'time', mode: 'mode', interviewer: 'interviewer', notes: 'notes', status: 'status', hrRating: 'rating' };
+const STATUS_TEXT = { scheduled: 'Scheduled', done: 'Attended', noshow: 'Not attended', resched: 'Rescheduled', cancelled: 'Cancelled' };
+function sheetValue(f, x) {
+  if (f === 'status') return STATUS_TEXT[x.status] || '';
+  if (f === 'hrRating') return x.hrRating ? String(x.hrRating) : '';
+  if (f === 'date') return x.date ? x.date.split('-').reverse().join('/') : '';
+  if (f === 'phone') return x.phone ? String(x.phone).replace(/^91(?=\d{10}$)/, '') : '';
+  return x[f] == null ? '' : String(x[f]);
 }
 // the same person on the same day is not added twice
 const keyOf = (c) => (c.phone || c.email || c.name.toLowerCase().replace(/\s+/g, ' ')) + '|' + (c.date || '');
@@ -125,4 +139,4 @@ function view(x) {
   const steps = x.onboarding || {};
   return { ...x, statusText: STATUS[x.status] || x.status, decisionText: x.decision ? DECISION[x.decision] : '', stage: x.decision === 'select' ? (steps.joined ? 'joined' : 'onboarding') : x.decision ? 'decided' : x.sentAt ? 'waiting' : 'calls' };
 }
-module.exports = { STATUS, DECISION, STEPS, SCORES, GOOD, parse, parseText, score, overall, summary, day, digits, keyOf, view, clean };
+module.exports = { parseRows, SHEET_KEY, sheetValue, STATUS, DECISION, STEPS, SCORES, GOOD, parse, parseText, score, overall, summary, day, digits, keyOf, view, clean };

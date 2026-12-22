@@ -900,13 +900,29 @@ router.post('/api/password', h((req) => {
 }));
 
 // Attendance
-router.post('/api/attendance/in', h((req) => {
+// the road / area for a location (OpenStreetMap), kept for an hour – a few words for the WhatsApp message
+const placeMemo = new Map();
+async function placeName(lat, lng) {
+  if (typeof fetch !== 'function') return '';
+  const k = lat.toFixed(4) + ',' + lng.toFixed(4), hit = placeMemo.get(k);
+  if (hit && now() - hit.at < 3600e3) return hit.v;
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&lat=${lat}&lon=${lng}`, { headers: { 'User-Agent': 'OfficeAttendance/1.0', 'Accept-Language': 'en' }, signal: AbortSignal.timeout(4000) });
+    const j = await r.json(), a = j.address || {};
+    const v = [a.road || a.pedestrian || a.neighbourhood, a.suburb || a.quarter || a.city_district || a.village || a.town].filter(Boolean).filter((x, i, l) => l.indexOf(x) === i).join(', ');
+    placeMemo.set(k, { at: now(), v }); return v;
+  } catch { return ''; }
+}
+router.post('/api/attendance/in', h(async (req) => {
   const d = today();
   let a = db.attendance.find((x) => x.uid === req.u.id && x.date === d);
   if (a?.in) throw err(400, 'You are already logged in for today');
-  const geo = worktime.geoCheck(req.u, req.body || {}); // only at the office
+  const geo = worktime.geoNote(req.body || {}); // noted, not checked
+  if (geo.lat !== undefined) geo.place = await placeName(geo.lat, geo.lng);
+  a = db.attendance.find((x) => x.uid === req.u.id && x.date === d); // (while the road name was looked up)
+  if (a?.in) throw err(400, 'You are already logged in for today');
   if (!a) { a = { id: uid(), uid: req.u.id, date: d }; db.attendance.push(a); }
-  a.in = now(); if (geo) a.geo = geo; a.dept = req.dept === 'all' ? '' : req.dept; save();
+  a.in = now(); a.geo = geo; a.dept = req.dept === 'all' ? '' : req.dept; save();
   rules.afterCheckIn(req.u, a);
   return rules.withFlags(a);
 }));
@@ -1210,7 +1226,9 @@ router.get('/api/interviews', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
   // the admin sees only the candidates HR has sent for their rating (and what came after)
   const rows = ivList().filter((x) => ivSees(x, req.u)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at).map(IV.view);
-  return { rows, statuses: IV.STATUS, decisions: IV.DECISION, steps: IV.STEPS, admin: req.u.role === 'admin', sheet: (db.settings.interviewSheets || {})[req.u.id] || '', imported: ivList().filter((x) => ivMine(x, req.u) && / \(import\)$/.test(x.by || '') && !x.sentAt && !x.hrRating).length, mailTo: db.settings.interviewMailTo || '', good: IV.GOOD, sendAt: '6:00 PM' };
+  const src = ivSrc()[req.u.id];
+  if (src && now() - (src.at || 0) > 3 * 60e3) ivSyncOne(req.u.id).catch(() => {});
+  return { src: src ? { link: src.link, title: src.title || '', at: src.at || 0, error: src.error || '' } : null, rows, statuses: IV.STATUS, decisions: IV.DECISION, steps: IV.STEPS, admin: req.u.role === 'admin', sheet: (db.settings.interviewSheets || {})[req.u.id] || '', imported: ivList().filter((x) => ivMine(x, req.u) && / \(import\)$/.test(x.by || '') && !x.sentAt && !x.hrRating).length, mailTo: db.settings.interviewMailTo || '', good: IV.GOOD, sendAt: '6:00 PM' };
 }));
 router.post('/api/interviews', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
@@ -1218,11 +1236,12 @@ router.post('/api/interviews', h((req) => {
   ivList().push(x); save();
   return IV.view(x);
 }));
-router.patch('/api/interviews/:id', h((req) => {
+router.patch('/api/interviews/:id', h(async (req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const x = ivGet(req.params.id, req.u);
-  Object.assign(x, ivFields(req.body, x), { editedAt: now(), editedBy: req.u.name }); save();
-  return IV.view(x);
+  const x = ivGet(req.params.id, req.u), oldName = x.name, ch = ivFields(req.body, x);
+  Object.assign(x, ch, { editedAt: now(), editedBy: req.u.name }); save();
+  const sheetWarn = await ivPush(x, Object.keys(ch), oldName); save();
+  return { ...IV.view(x), sheetWarn };
 }));
 router.delete('/api/interviews/:id', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
@@ -1455,20 +1474,101 @@ router.post('/api/interviews/:id/rate', h((req) => {
   return IV.view(x);
 }));
 // import from a Google Sheet (or an .xlsx in Drive): every tab with a candidate heading row; the same person on the same day is skipped
-router.post('/api/interviews/import', h(async (req) => {
-  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
-  const link = String(req.body.url || (db.settings.interviewSheets || {})[req.u.id] || '').trim(), m = link.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
-  if (!m) throw err(400, 'Paste the Google Sheet link');
-  const raw = await userSheetFetch(m[1]);
-  const seen = new Set(ivList().filter((x) => ivMine(x, req.u)).map(IV.keyOf)); let added = 0, skipped = 0, tabs = 0;
+// ── Interviews ⇄ the HR person's Google Sheet. After "Import from sheet" the sheet stays linked: every 10 minutes (and on
+// "Sync now", and when the page opens) new rows come in and changed rows update their candidate; a change made in the
+// dashboard is written back to the same row (the sheet must be shared with the service account as an Editor).
+// db.settings.ivSources[uid] = { id, link, title, at, error, tabs: { [tab]: { hi, map } } }; a candidate's x.src = { sheet, tab, row }
+const ivSrc = () => (db.settings.ivSources ||= {});
+const colA = (i) => { let t = ''; for (i++; i; i = Math.floor((i - 1) / 26)) t = String.fromCharCode(65 + ((i - 1) % 26)) + t; return t; };
+const qTab = (t) => `'${String(t).replace(/'/g, "''")}'`;
+const ivSheetErr = (e) => (/403|permission/i.test(e.message) ? `Saved in the dashboard, but the sheet was not changed – share the sheet with ${require('./crm-sheet').serviceEmail() || 'the service account'} as an Editor`
+  : /not supported|Office file|FAILED_PRECONDITION/i.test(e.message) ? 'Saved in the dashboard. This is an Excel (.xlsx) file, which the dashboard can only read – open it and use File → Save as Google Sheets, then import that link to edit both ways.'
+  : 'Saved in the dashboard, but the sheet was not changed: ' + e.message);
+async function ivSyncOne(id) {
+  const src = ivSrc()[id], u = userById(id);
+  if (!src?.id || !u) return null;
+  let raw;
+  try { raw = await userSheetFetch(src.id); } catch (e) { Object.assign(src, { at: now(), error: e.message }); save(); throw e; }
+  const mine = ivList().filter((x) => ivMine(x, u)), byKey = new Map(mine.map((x) => [IV.keyOf(x), x]));
+  let added = 0, updated = 0; const tabs = {};
   for (const t of raw.tabs || []) {
     if (SECRET_TAB.test(t.title)) continue;
-    const list = IV.parse(t.values, t.title); if (list.length) tabs++;
-    for (const c of list) { const k = IV.keyOf(c); if (seen.has(k)) { skipped++; continue; } seen.add(k); ivList().push({ id: uid(), ...c, at: now(), by: req.u.name + ' (import)', byId: req.u.id }); added++; }
+    const p = IV.parseRows(t.values, t.title);
+    if (!p.items.length) continue;
+    tabs[t.title] = { hi: p.hi, map: p.map };
+    for (const { row, filled, c } of p.items) {
+      const k = IV.keyOf(c), at = { sheet: src.id, tab: t.title, row };
+      let x = byKey.get(k) || mine.find((y) => y.src && y.src.sheet === src.id && y.src.tab === t.title && y.src.row === row && y.name.toLowerCase() === c.name.toLowerCase());
+      if (!x) { x = { id: uid(), ...c, at: now(), by: u.name + ' (import)', byId: u.id, src: at }; ivList().push(x); mine.push(x); byKey.set(k, x); added++; continue; }
+      x.src = at;
+      if (x.sheetDirty) continue; // a dashboard change not in the sheet yet: the dashboard's stays
+      let ch = false;
+      for (const [f, col] of Object.entries(IV.SHEET_KEY)) {
+        if (!filled.includes(col) || String(x[f] ?? '') === String(c[f] ?? '')) continue;
+        x[f] = c[f]; if (f === 'hrRating') x.sOverall = c[f]; ch = true;
+      }
+      if (ch) { x.syncedAt = now(); updated++; }
+    }
   }
-  if (!tabs) throw err(400, 'No tab with a candidate heading row (Name, Phone, Date, Role…) was found in that sheet');
+  Object.assign(src, { at: now(), error: '', title: raw.title || src.title || '', tabs });
+  save();
+  return { added, updated, tabs: Object.keys(tabs).length };
+}
+// a change made in the dashboard → the candidate's row in the sheet
+async function ivPush(x, fields, oldName) {
+  const s = x.src; if (!s) return '';
+  const src = Object.values(ivSrc()).find((v) => v.id === s.sheet), t = src?.tabs?.[s.tab];
+  if (!t) return '';
+  const keys = fields.filter((f) => IV.SHEET_KEY[f] && t.map[IV.SHEET_KEY[f]] !== undefined);
+  if (!keys.length) return '';
+  try {
+    const api = await require('./crm-sheet').sheetApi(s.sheet);
+    if (!api) throw new Error('Google access is not set up on the server');
+    const nc = colA(t.map.name), names = await api.get(`${qTab(s.tab)}!${nc}1:${nc}3000`);
+    const want = String(oldName || x.name).trim().toLowerCase(), at = (r) => String((names[r - 1] || [])[0] || '').trim().toLowerCase();
+    let row = s.row;
+    if (at(row) !== want) { const i = names.findIndex((r, j) => j > t.hi && String((r || [])[0] || '').trim().toLowerCase() === want); if (i < 0) { x.sheetDirty = true; return 'Saved in the dashboard, but this candidate’s row was not found in the sheet'; } row = i + 1; s.row = row; }
+    await api.update(keys.map((f) => ({ range: `${qTab(s.tab)}!${colA(t.map[IV.SHEET_KEY[f]])}${row}`, values: [[IV.sheetValue(f, x)]] })));
+    delete x.sheetDirty; return '';
+  } catch (e) { x.sheetDirty = true; return ivSheetErr(e); }
+}
+setInterval(() => { (async () => { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); })(); }, 10 * 60e3).unref();
+router.post('/api/interviews/import', h(async (req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const link = String(req.body.url || ivSrc()[req.u.id]?.link || (db.settings.interviewSheets || {})[req.u.id] || '').trim(), m = link.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
+  if (!m) throw err(400, 'Paste the Google Sheet link');
+  const before = ivSrc()[req.u.id];
+  ivSrc()[req.u.id] = { ...(before?.id === m[1] ? before : {}), id: m[1], link };
+  let r;
+  try { r = await ivSyncOne(req.u.id); } catch (e) { if (before) ivSrc()[req.u.id] = before; else delete ivSrc()[req.u.id]; save(); throw e; }
+  if (!r.tabs) { if (before) ivSrc()[req.u.id] = before; else delete ivSrc()[req.u.id]; save(); throw err(400, 'No tab with a candidate heading row (Name, Phone, Date, Role…) was found in that sheet'); }
   (db.settings.interviewSheets ||= {})[req.u.id] = link; save();
-  return { added, skipped, tabs };
+  return { added: r.added, skipped: r.updated, updated: r.updated, tabs: r.tabs };
+}));
+router.post('/api/interviews/sync', h(async (req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  if (!ivSrc()[req.u.id]) throw err(400, 'Import your sheet first');
+  return ivSyncOne(req.u.id);
+}));
+// the sheet as it is (every tab), to show and edit like Google Sheets
+router.get('/api/interviews/sheetview', h(async (req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const src = ivSrc()[req.u.id]; if (!src) throw err(400, 'Import your sheet first');
+  const raw = await userSheetFetch(src.id);
+  return { title: raw.title || src.title || '', link: src.link, tabs: (raw.tabs || []).filter((t) => !SECRET_TAB.test(t.title)).map((t) => ({ title: t.title, values: (t.values || []).slice(0, 1000).map((r) => (r || []).slice(0, 40).map((c) => (c == null ? '' : String(c)))) })) };
+}));
+router.post('/api/interviews/sheetcell', h(async (req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const src = ivSrc()[req.u.id]; if (!src) throw err(400, 'Import your sheet first');
+  const tab = String(req.body.tab || ''), row = Math.floor(Number(req.body.row)), col = Math.floor(Number(req.body.col)), value = String(req.body.value ?? '').slice(0, 2000);
+  if (!tab || SECRET_TAB.test(tab) || !(row >= 1 && row <= 5000) || !(col >= 0 && col < 200)) throw err(400, 'That cell cannot be changed');
+  try {
+    const api = await require('./crm-sheet').sheetApi(src.id);
+    if (!api) throw new Error('Google access is not set up on the server');
+    await api.update([{ range: `${qTab(tab)}!${colA(col)}${row}`, values: [[value]] }]);
+  } catch (e) { throw err(400, ivSheetErr(e).replace(/^Saved in the dashboard, but the sheet was not changed[ –:]*/, 'Not saved – ').replace(/^Saved in the dashboard\. /, 'Not saved. ')); }
+  const r = await ivSyncOne(req.u.id).catch(() => null);
+  return { ok: true, ...(r || {}) };
 }));
 router.patch('/api/tasks/:id', h((req) => {
   const t = db.tasks.find((x) => x.id === req.params.id);
@@ -1993,6 +2093,22 @@ router.get('/api/reachpots', h((req) => {
 router.post('/api/reachpots/settings', mgr, h((req) => govOf().setReach({ leads: req.body.leads })));
 // ── Website enquiries (lib/crm-webenq.js): the company website's forms → assigned to Sales like the re-approach potentials ──
 const webenq = require('./crm-webenq');
+// ── Holiday list 2027 (Karnataka, from HR): public holidays are office holidays (no late / absent marks, comp-off if
+// worked); restricted holidays (RH) can be taken with approval – as Optional leave
+const HOLIDAYS_2027 = [['2027-01-01', 'New Year’s Day'], ['2027-01-15', 'Makara Sankranti'], ['2027-01-26', 'Republic Day'], ['2027-04-07', 'Ugadi Festival'], ['2027-04-14', 'Dr. B. R. Ambedkar Jayanti'],
+  ['2027-05-01', 'May Day / Labour Day'], ['2027-08-13', 'Varamahalakshmi Vrata'], ['2027-08-15', 'Independence Day'], ['2027-10-02', 'Gandhi Jayanti'], ['2027-10-09', 'Ayudha Pooja'], ['2027-10-10', 'Vijayadashami'],
+  ['2027-10-28', 'Naraka Chaturdashi'], ['2027-10-30', 'Deepavali'], ['2027-11-01', 'Kannada Rajyotsava'], ['2027-12-25', 'Christmas']];
+const RH_2027 = [['2027-03-06', 'Maha Shivaratri'], ['2027-03-10', 'Khutub-E-Ramzan'], ['2027-05-17', 'Bakrid'], ['2027-06-16', 'Last Day of Moharam'], ['2027-09-04', 'Varasiddhi Vinayaka Vrata']];
+if (!db.settings.hol2027) {
+  db.settings.holidays = [...new Set([...(db.settings.holidays || []), ...HOLIDAYS_2027.map((x) => x[0])])].sort();
+  db.settings.holidayNames = { ...(db.settings.holidayNames || {}), ...Object.fromEntries(HOLIDAYS_2027) };
+  db.settings.rh = [...(db.settings.rh || []).filter((x) => !RH_2027.some((y) => y[0] === x[0])), ...RH_2027];
+  db.settings.hol2027 = Date.now(); save();
+}
+router.get('/api/holidays', h(() => {
+  const names = db.settings.holidayNames || {};
+  return { holidays: (db.settings.holidays || []).map((d) => ({ date: d, name: names[d] || 'Office holiday' })), rh: (db.settings.rh || []).map(([date, name]) => ({ date, name })) };
+}));
 webenq.init({ db, save: () => save(), now, uid, userById, jsonl: require('path').join(require('./store').DATA_DIR, 'site-enquiries.jsonl'),
   salesTeam: () => govOf().salesTeam(),
   assigners: () => { const all = govOf().reachLeads().filter((u) => u.phone), on = all.filter(workingToday); return on.length ? on : all; },

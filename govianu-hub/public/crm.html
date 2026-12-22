@@ -370,6 +370,11 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .kstrip>div{padding:.8rem 1rem;border-left:1px solid var(--line)}.kstrip>div:first-child{border-left:0}
 .kstrip b{display:block;font-size:1.45rem;line-height:1.1;font-family:"Plus Jakarta Sans",Inter,sans-serif}
 .kstrip span{font-size:.8rem;color:var(--muted)}
+.gsw{overflow:auto;max-height:68vh;border:1px solid #dadce0;border-radius:6px;background:#fff}.gst{border-collapse:collapse;font-size:.82rem;min-width:100%}
+.gst th{background:#f8f9fa;color:#5f6368;font-weight:500;border:1px solid #e1e3e6;padding:.2rem .45rem;position:sticky;top:0;z-index:2;text-align:center;min-width:2.4rem}.gst tbody th{position:sticky;left:0;z-index:1}
+.gst td{border:1px solid #e1e3e6;padding:.25rem .45rem;min-width:7rem;max-width:22rem;white-space:pre-wrap;vertical-align:top;outline:none}.gst td.gh{font-weight:600;background:#f1f5f2}
+.gst td:focus{box-shadow:inset 0 0 0 2px #1a73e8;background:#fff}.gst td.saving{background:#fff8e1}.gst td.saved{background:#e6f4ea}
+.gtabs{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.5rem}.gtabs button{border:1px solid #dadce0;background:#fff;border-radius:4px 4px 8px 8px;padding:.3rem .8rem;font-size:.82rem;cursor:pointer}.gtabs button.on{background:#e8f0fe;color:#1a73e8;border-color:#1a73e8;font-weight:600}
 .albigwrap{background:rgba(17,24,39,.72)!important}.albig{max-width:min(720px,calc(100vw - 20px))!important;padding:0!important;overflow:hidden;max-height:calc(100vh - 20px);display:flex;flex-direction:column}
 .albh{background:#1d4ed8;color:#fff;text-align:center;padding:1.4rem 1.2rem 1.2rem;font-size:clamp(1.5rem,4.6vw,2.4rem);font-weight:800;line-height:1.15;text-transform:uppercase;letter-spacing:.02em}.albh small{display:block;font-size:clamp(.85rem,2.4vw,1rem);font-weight:500;text-transform:none;letter-spacing:0;opacity:.92;margin-top:.45rem}
 .alcards{padding:1rem 1.3rem;overflow:auto;display:flex;flex-direction:column;gap:.8rem}.alcard{border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:.7rem .9rem;background:#f8fafc}.alcard pre{white-space:pre-wrap;font:inherit;font-size:.95rem;line-height:1.45;margin:.35rem 0 0}
@@ -2384,14 +2389,50 @@ function ivScores(r, good){
   if (!o && !parts.length) return '<p class="meta">Not rated yet</p>';
   return '<p class="meta ivsc"><span class="ivov' + (o >= (good || 3.5) ? " good" : "") + '">' + (o ? o + "/5" : "–") + "</span> overall" + (parts.length ? "<br>" + parts.map(function(x){ return esc(x[0]) + " <b>" + x[1] + "</b>"; }).join(" · ") : "") + "</p>";
 }
+function ivWarn(t){ var b = document.getElementById("ivsync"); if (b) { b.innerHTML = '<span style="color:var(--bad)">' + esc(t) + "</span>"; } toast(t); }
+// the sync line above the lists
+function ivSyncLine(d){
+  if (!d.src || d.admin) return "";
+  return '<div class="meta" id="ivsync" style="margin:.2rem 0 .8rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">🔄 Linked to your sheet' + (d.src.title ? " <b>" + esc(d.src.title) + "</b>" : "") +
+    " – changes in the sheet come in every 10 minutes, and changes here go to the sheet." + (d.src.at ? " Last synced " + time(d.src.at) + "." : "") +
+    ' <button class="linkbtn" type="button" id="ivsyncnow">Sync now</button> <a class="linkbtn" href="' + esc(d.src.link) + '" target="_blank" rel="noopener">Open the sheet</a>' +
+    (d.src.error ? '<span style="color:var(--bad);flex-basis:100%">' + esc(d.src.error) + "</span>" : "") + "</div>";
+}
+// "My sheet": the sheet as it is, every tab – click a cell, type, press Enter (it is saved in the Google Sheet)
+function ivSheet(box){
+  box.innerHTML = '<section class="card"><p class="meta">Reading your sheet…</p></section>';
+  api("/interviews/sheetview").then(function(v){
+    var ti = Math.min(S.ivTab || 0, v.tabs.length - 1); if (ti < 0) { box.innerHTML = '<section class="card"><p class="meta">The sheet has no tabs.</p></section>'; return; }
+    var t = v.tabs[ti], ncol = Math.max(1, Math.min(40, Math.max.apply(null, t.values.map(function(r){ return r.length; }).concat([1])) + 1)), nrow = t.values.length + 3;
+    var letter = function(i){ var s = ""; for (i++; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
+    var h = '<section class="card gsh"><div class="row" style="justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem"><b>' + esc(v.title || "My sheet") + '</b><span class="meta">Click a cell, type, press Enter – it is saved in your Google Sheet. <a href="' + esc(v.link) + '" target="_blank" rel="noopener">Open in Google Sheets</a></span></div>' +
+      '<div class="gsw"><table class="gst"><thead><tr><th></th>';
+    for (var c = 0; c < ncol; c++) h += "<th>" + letter(c) + "</th>";
+    h += "</tr></thead><tbody>";
+    for (var r = 0; r < nrow; r++) { h += '<tr><th>' + (r + 1) + "</th>"; for (c = 0; c < ncol; c++) h += '<td contenteditable="plaintext-only" data-r="' + (r + 1) + '" data-c="' + c + '"' + (r === 0 ? ' class="gh"' : "") + ">" + esc((t.values[r] || [])[c] || "") + "</td>"; h += "</tr>"; }
+    h += '</tbody></table></div><div class="gtabs">' + v.tabs.map(function(x, i){ return '<button type="button" data-gtab="' + i + '"' + (i === ti ? ' class="on"' : "") + ">" + esc(x.title) + "</button>"; }).join("") + "</div></section>";
+    box.innerHTML = h;
+    box.querySelectorAll("[data-gtab]").forEach(function(b){ b.onclick = function(){ S.ivTab = +b.dataset.gtab; ivSheet(box); }; });
+    box.querySelectorAll("td[data-r]").forEach(function(td){
+      td.onfocus = function(){ td.dataset.was = td.textContent; };
+      td.onkeydown = function(e){ if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); td.blur(); } if (e.key === "Escape") { td.textContent = td.dataset.was || ""; td.blur(); } };
+      td.onblur = function(){
+        var val = td.textContent; if (val === td.dataset.was) return;
+        td.classList.add("saving");
+        api("/interviews/sheetcell", {method: "POST", body: {tab: t.title, row: +td.dataset.r, col: +td.dataset.c, value: val}}).then(function(x){ td.classList.remove("saving"); td.classList.add("saved"); setTimeout(function(){ td.classList.remove("saved"); }, 1200); (t.values[+td.dataset.r - 1] = t.values[+td.dataset.r - 1] || [])[+td.dataset.c] = val; if (x && (x.added || x.updated)) api("/interviews").then(function(d){ S.iv = d; }).catch(function(){}); })
+          .catch(function(e){ td.classList.remove("saving"); td.textContent = td.dataset.was || ""; fail(e); });
+      };
+    });
+  }).catch(function(e){ box.innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; });
+}
 function ivDraw(){
   var d = S.iv, rows = d.rows, pane = S.ivPane || (d.admin ? "waiting" : "calls");
   if (d.admin && pane === "calls") pane = "waiting";
   var ia = document.getElementById("ivimp"), ib = document.getElementById("ivadd"); if (d.admin) { if (ia) ia.remove(); if (ib) ib.remove(); }
   var by = {calls: [], waiting: [], onboarding: [], all: rows};
   rows.forEach(function(r){ if (r.stage === "calls") by.calls.push(r); else if (r.stage === "waiting") by.waiting.push(r); else if (r.stage === "onboarding") by.onboarding.push(r); });
-  var panes = d.admin ? [["waiting", "Waiting for your rating"], ["onboarding", "Onboarding"], ["all", "All sent to you"]] : [["calls", "Interview calls"], ["waiting", "Waiting for admin"], ["onboarding", "Onboarding"], ["all", "All candidates"]];
-  var list = by[pane] || [], today = S.me.today;
+  var panes = d.admin ? [["waiting", "Waiting for your rating"], ["onboarding", "Onboarding"], ["all", "All sent to you"]] : [["calls", "Interview calls"], ["waiting", "Waiting for admin"], ["onboarding", "Onboarding"], ["all", "All candidates"]].concat(d.src ? [["sheet", "My sheet"]] : []);
+  var list = by[pane] || [], today = S.me.today; by.sheet = [];
   var card = function(r){
     var when = r.date ? (r.date === today ? "Today" : shortDate(r.date)) + (r.time ? " · " + esc(r.time) : "") : "No date";
     var st = '<select class="sm" data-ivst="' + esc(r.id) + '" aria-label="Status" style="width:auto">' + Object.keys(d.statuses).map(function(k){ return opt(k, d.statuses[k], r.status); }).join("") + "</select>";
@@ -2416,13 +2457,15 @@ function ivDraw(){
   var empty = {calls: "No interview calls yet. Add one, or import them from your sheet.", waiting: d.admin ? "Nothing to rate – candidates HR sends you show here." : "Nobody is waiting for the admin’s rating.", onboarding: "Nobody to onboard – selected candidates show here.", all: d.admin ? "HR hasn’t sent you any candidates yet." : "No candidates yet."}[pane];
   var sendBar = '<div class="ivauto"><span>Every day at ' + esc(d.sendAt || "6:00 PM") + ", candidates rated <b>" + (d.good || 3.5) + "+</b> overall go to the admin for rating, and the list is emailed to</span>" +
     '<input id="ivmail" value="' + esc(d.mailTo || "") + '" placeholder="emails, separated by commas (empty = the admins)"><button class="btn ghost sm" type="button" id="ivmailsave">Save</button>' + (d.admin ? "" : '<button class="btn sm" type="button" id="ivgood">Send today’s ' + (d.good || 3.5) + "+ now</button>") + "</div>";
-  document.getElementById("ivbox").innerHTML = '<section class="card">' + sendBar + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + " <span>" + by[p[0]].length + "</span></button>"; }).join("") + "</div>" +
-    '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div></section>";
+  document.getElementById("ivbox").innerHTML = '<section class="card">' + sendBar + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + (p[0] === "sheet" ? "" : " <span>" + by[p[0]].length + "</span>") + "</button>"; }).join("") + "</div>" + ivSyncLine(d) +
+    (pane === "sheet" ? '<div id="ivsheet" style="margin-top:.8rem"></div>' : '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div>") + "</section>";
   var box = document.getElementById("ivbox"), find = function(id){ return rows.filter(function(r){ return r.id === id; })[0]; };
   document.getElementById("ivmailsave").onclick = function(){ var b = this; b.disabled = true; api("/interviews/settings", {method: "POST", body: {mailTo: document.getElementById("ivmail").value}}).then(function(x){ b.disabled = false; d.mailTo = x.mailTo; toast("Saved"); }).catch(function(e){ b.disabled = false; fail(e); }); };
   var ig = document.getElementById("ivgood"); if (ig) ig.onclick = function(){ ig.disabled = true; api("/interviews/send-good", {method: "POST"}).then(function(x){ toast(x.sent ? x.sent + " sent to the admin" + (x.to ? " and emailed" : "") : "Nobody new rated " + (d.good || 3.5) + "+ in the last few days"); S.ivLoad(); }).catch(function(e){ ig.disabled = false; fail(e); }); };
-  var patch = function(id, body, msg){ return api("/interviews/" + encodeURIComponent(id), {method: "PATCH", body: body}).then(function(x){ var i = rows.indexOf(find(id)); rows[i] = x; if (msg) toast(msg); ivDraw(); }).catch(fail); };
+  var patch = function(id, body, msg){ return api("/interviews/" + encodeURIComponent(id), {method: "PATCH", body: body}).then(function(x){ var i = rows.indexOf(find(id)); rows[i] = x; if (x.sheetWarn) ivWarn(x.sheetWarn); else if (msg) toast(msg); ivDraw(); }).catch(fail); };
   box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; });
+  var sn = document.getElementById("ivsyncnow"); if (sn) sn.onclick = function(){ sn.disabled = true; sn.textContent = "Syncing…"; api("/interviews/sync", {method: "POST"}).then(function(x){ toast("Synced – " + plural(x.added, "new candidate") + ", " + plural(x.updated, "change") + " from the sheet"); S.ivLoad(); }).catch(function(e){ sn.disabled = false; sn.textContent = "Sync now"; fail(e); }); };
+  if (pane === "sheet") { ivSheet(document.getElementById("ivsheet")); return; }
   box.querySelectorAll("[data-ivst]").forEach(function(s){ s.onchange = function(){ patch(s.dataset.ivst, {status: s.value}, "Saved"); }; });
   box.querySelectorAll("[data-ivhr]").forEach(function(sp){ sp.querySelectorAll("[data-star]").forEach(function(b){ b.onclick = function(){ patch(sp.dataset.ivhr, {hrRating: +b.dataset.star}, "HR rating saved"); }; }); });
   box.querySelectorAll("[data-ivedit]").forEach(function(b){ b.onclick = function(){ ivForm(find(b.dataset.ivedit)); }; });
@@ -2469,7 +2512,7 @@ function ivForm(r){
     var body = {name: g("ivn"), phone: g("ivph"), email: g("ivem"), role: g("ivro"), date: g("ivdt"), interviewer: g("ivby"), current: g("ivcur"), canJoin: g("ivcj"), wheeler: g("ivwh"), exp: g("ivex"), prevSal: g("ivps"), expSal: g("ives"), langs: g("ivla"), reason: g("ivre"),
       sOverall: g("ivs1"), sKnow: g("ivs2"), sComm: g("ivs3"), sLang: g("ivs4"), notes: g("ivno"), hrNotes: g("ivhn")};
     if (!r) body.status = body.sOverall ? "done" : "scheduled";
-    api(r ? "/interviews/" + encodeURIComponent(r.id) : "/interviews", {method: r ? "PATCH" : "POST", body: body}).then(function(){ dlg.close(); toast(r ? "Saved" : "Added"); S.ivLoad(); }).catch(function(x){ document.getElementById("ive").textContent = x.message; });
+    api(r ? "/interviews/" + encodeURIComponent(r.id) : "/interviews", {method: r ? "PATCH" : "POST", body: body}).then(function(x){ dlg.close(); if (x && x.sheetWarn) ivWarn(x.sheetWarn); else toast(r ? "Saved" + (r.src ? " – and in your sheet" : "") : "Added"); S.ivLoad(); }).catch(function(x){ document.getElementById("ive").textContent = x.message; });
   };
   var del = document.getElementById("ivdel"); if (del) del.onclick = function(){ if (!confirm("Delete " + r.name + "?")) return; api("/interviews/" + encodeURIComponent(r.id), {method: "DELETE"}).then(function(){ dlg.close(); toast("Deleted"); S.ivLoad(); }).catch(fail); };
   dlg.showModal();
@@ -2570,7 +2613,7 @@ function todayDraw(){
     var chips = [];
     if (m.onLeave) chips.push('<span class="chip amber">On leave today</span>');
     if (att && att.in) {
-      chips.push('<span class="chip ' + (att.late && !att.lateOk ? "red" : "green") + '">Logged in at ' + time(att.in) + (att.late ? (att.lateOk ? " · late, allowed by HR" : " · late") : " · on time") + "</span>");
+      chips.push('<span class="chip ' + (att.late && !att.lateOk ? "red" : "green") + '">Logged in at ' + time(att.in) + (att.late ? (att.lateOk ? " · late, allowed by HR" : " · late") : " · on time") + "</span>" + (geoText(att.geo) ? '<span class="chip">📍 ' + esc(geoText(att.geo)) + "</span>" : ""));
       if (att.out) chips.push('<span class="chip ' + (att.early && !att.earlyOk ? "red" : "green") + '">Logged out at ' + time(att.out) + (att.early ? (att.earlyOk ? " · early, allowed by HR" : " · early") : "") + "</span>");
     } else if (!m.onLeave && m.workingDay) chips.push('<span class="chip red">Not logged in yet</span>');
     if (outNow(m)) chips.push('<span class="chip amber">Out: ' + esc(outNow(m).reason) + " since " + time(outNow(m).out) + "</span>");
@@ -2678,6 +2721,13 @@ function waBar(text, grp){
 }
 document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-wat]"); if (b) waOpen(b.dataset.wat, b.dataset.wag); });
 function waHead(title, m){ var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : ""; return title + "\n" + name + (dept ? " – " + dept : ""); }
+// where they logged in from: "about 500 m from the office – near 13th Cross Road, Sadashivnagar"
+function geoText(g){
+  if (!g) return "";
+  if (g.off) return g.off === "off" ? "Location was off" : "Location not found";
+  var d = g.dist, far = d == null ? "" : d <= 150 ? "At the office" : "About " + (d >= 1000 ? (d / 1000).toFixed(1) + " km" : (Math.round(d / 10) * 10) + " m") + " from the office";
+  return [far, g.place ? (far ? "near " : "Near ") + g.place : ""].filter(Boolean).join(" – ");
+}
 function waText(kind, m, x){
   var name = String(m.me.name || "").replace(/\s*\(.*\)$/, ""), dept = m.deptName && m.deptName !== "All departments" ? m.deptName : "";
   var deptOf = function(k){ var d = (m.departments || []).filter(function(y){ return y.key === k; })[0]; return d ? d.name : dept; };
@@ -2686,7 +2736,7 @@ function waText(kind, m, x){
   if (kind === "back") return waHead("*Back in the office*", m) + "\n" + date + " · " + time(x.back) + " (out since " + time(x.out) + ", " + x.reason + ")";
   if (kind === "leave") return waHead("*Leave request*", m) + "\n" + (x.type === "leave" ? "Leave" : x.type.charAt(0).toUpperCase() + x.type.slice(1) + " leave") + ": " + dmy(x.from) + (x.to !== x.from ? " to " + dmy(x.to) : "") + "\nReason: " + x.reason + "\nStatus: " + x.status;
   if (kind === "perm") return waHead("*Permission request*", m) + "\n" + (x.kind === "late" ? "Coming late" : x.kind === "early" ? "Leaving early" : "Coming late and leaving early") + " on " + dmy(x.date) + "\nReason: " + x.reason + "\nStatus: " + x.status;
-  if (kind === "in") return "*Logged in*\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.in);
+  if (kind === "in") return "*Logged in*\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.in) + (geoText(x.geo) ? "\n📍 " + geoText(x.geo) : "");
   if (kind === "out") return "*Logged out*\n" + name + (dept ? " – " + dept : "") + "\n" + date + " · " + time(x.out) + " (logged in " + time(x.in) + ")";
   var head = "*" + [kind === "poa" ? "POA" : "DPR", name, date, deptOf(x.dept)].filter(Boolean).join(" – ") + "*\n\n";
   if (kind === "poa") return head + x.items.map(function(t, i){ return (i + 1) + ". " + t; }).join("\n");
@@ -3667,12 +3717,26 @@ function reqMailNote(){
   return m.gmail && m.gmail.email ? '<p class="note">✉ Email support sends it from <b>your Gmail (' + esc(m.gmail.email) + ")</b> to <b>" + to + "</b>" + cc + ".</p>"
     : '<p class="note">✉ Email support sends it to <b>' + to + "</b>" + cc + " – from the dashboard’s email in your name until you connect your Gmail, the same as your POA and DPR.</p>" + (m.gmail && m.gmail.ready ? '<div class="gmc" style="margin:.4rem 0 .8rem">' + gmailBox() + "</div>" : "");
 }
+// the year's holidays, under Leave & permission
+function holCard(){
+  api("/holidays").then(function(h){
+    var yr = String(new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0)), fmt = function(d){ return new Date(d + "T12:00:00").toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric", weekday: "short"}); };
+    var pub = h.holidays.filter(function(x){ return x.date.slice(0, 4) === yr; }), rh = h.rh.filter(function(x){ return x.date.slice(0, 4) === yr; });
+    if (!pub.length && !rh.length) return;
+    var el = document.createElement("div"); el.className = "grid g2"; el.style.marginTop = "1rem";
+    el.innerHTML = '<div class="card"><h2>Public holidays ' + yr + " <span class=\"meta\">(" + pub.length + ")</span></h2><div class=\"tw\"><table><tbody>" + pub.map(function(x){ return "<tr><td>" + fmt(x.date) + "</td><td><b>" + esc(x.name) + "</b></td></tr>"; }).join("") + "</tbody></table></div><p class=\"meta\">The office is closed – no late or absent marks. Working on one earns comp-off.</p></div>" +
+      '<div class="card"><h2>Restricted holidays (RH) ' + yr + " <span class=\"meta\">(" + rh.length + ")</span></h2><div class=\"tw\"><table><tbody>" + rh.map(function(x){ return "<tr><td>" + fmt(x.date) + "</td><td><b>" + esc(x.name) + "</b></td></tr>"; }).join("") + "</tbody></table></div><p class=\"meta\">Take one with approval from your reporting manager and HR: request leave above with type <b>Restricted holiday (RH)</b>. Plan it in advance.</p></div>";
+    var n = 0, put = function(){ var v = V(); if (v && document.getElementById("lf") && !document.getElementById("holc")) { el.id = "holc"; v.appendChild(el); } else if (++n < 30 && !document.getElementById("holc")) setTimeout(put, 300); };
+    put();
+  }).catch(function(){});
+}
 function leave(){
+  holCard();
   api("/leaves").then(function(d){
     var st = function(s){ return '<span class="pill ' + (s === "approved" ? "ok" : s === "rejected" ? "bad" : "warn") + '">' + s + "</span>"; };
     V().innerHTML = '<div class="stats"><div><span class="meta">Comp-off balance</span><b>' + d.balance + ' day' + (d.balance === 1 ? "" : "s") + '</b></div><div><span class="meta">Leave requests</span><b>' + d.leaves.length + '</b></div><div><span class="meta">Pending</span><b>' + d.leaves.concat(d.compoffs).filter(function(x){ return x.status === "pending"; }).length + "</b></div></div>" +
       '<div class="grid g2"><div class="card"><h2>Request leave</h2><form id="lf"><div class="row"><div><label for="lf1">From</label><input id="lf1" type="date" required></div><div><label for="lf2">To</label><input id="lf2" type="date" required></div></div>' +
-        '<label for="lt">Type</label><select id="lt"><option value="casual">Casual (CL)</option><option value="sick">Sick (SL)</option><option value="earned">Earned (EL)</option><option value="ml">Menstrual leave (ML)</option><option value="optional">Optional leave</option><option value="comp-off">Comp-off (uses your balance)</option><option value="unpaid">Unpaid (LOP)</option><option value="exam">Exam leave (interns)</option><option value="other">Other (write the reason)</option></select>' +
+        '<label for="lt">Type</label><select id="lt"><option value="casual">Casual (CL)</option><option value="sick">Sick (SL)</option><option value="earned">Earned (EL)</option><option value="ml">Menstrual leave (ML)</option><option value="optional">Restricted holiday (RH) / optional</option><option value="comp-off">Comp-off (uses your balance)</option><option value="unpaid">Unpaid (LOP)</option><option value="exam">Exam leave (interns)</option><option value="other">Other (write the reason)</option></select>' +
         '<label for="lr">Reason</label><textarea id="lr" required></textarea>' +
         '<div class="row"><div><label for="lho">Work handed over to <span class="meta">(optional)</span></label><input id="lho" placeholder="Team member’s name"></div><div><label for="lrc">Reachable on</label><input id="lrc" value="' + esc((S.me.me || {}).phone || "") + '" placeholder="Phone number"></div></div>' +
         '<label for="lpa">Pending activities <span class="meta">(optional)</span></label><input id="lpa" placeholder="e.g. Homepage banner – due Friday">' +
