@@ -852,6 +852,8 @@ function helperSetup(base, key) {
 }
 const T12 = (ms) => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 router.get('/helper.ps1', (req, res) => res.set('Cache-Control', 'no-store').type('text/plain; charset=utf-8').sendFile(path.join(__dirname, '..', 'public', 'govianu-helper.ps1')));
+// the Chrome extension (every laptop): a zip to load in chrome://extensions, until it is on the Chrome Web Store
+router.get('/govianu-popups.zip', (req, res) => res.set('Cache-Control', 'no-store').type('application/zip').sendFile(path.join(__dirname, '..', 'public', 'govianu-popups.zip')));
 router.get('/helper-install.ps1', (req, res) => res.set('Cache-Control', 'no-store').type('text/plain; charset=utf-8').sendFile(path.join(__dirname, '..', 'public', 'govianu-helper-install.ps1')));
 router.get('/api/helper/state', h((req) => {
   const u = helperUser(req), s = worktime.state(u);
@@ -921,6 +923,7 @@ function hrFilter(req, list, dayOf) {
 const filtered = (req) => Boolean(req.query.uid || req.query.from || req.query.to || req.query.dept);
 
 router.get('/api/me', h((req) => ({
+  chromeExt: String(process.env.GOVIANU_CHROME_EXT_URL || ''), // the extension's Chrome Web Store page, once it is there
   me: pub(req.u), accounts: accountsOut(req, req.u.id), maxAccounts: MAX_ACCOUNTS, gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
   // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
   attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
@@ -1509,6 +1512,7 @@ router.post('/api/helper/new', h((req, res) => {
   const key = 'gh_' + crypto.randomBytes(24).toString('hex');
   db.helpers = [...(db.helpers || []).filter((x) => userById(x.uid)), { id: crypto.randomBytes(6).toString('hex'), uid: req.u.id, hash: helperHash(key), at: now() }];
   save();
+  if (req.body?.json) return res.json({ key, base }); // the Chrome extension: the page hands it the key
   res.type('text/plain').send(helperSetup(base, key));
 }));
 router.get('/api/helper/mine', h((req) => ({ devices: (db.helpers || []).filter((x) => x.uid === req.u.id).map((x) => ({ id: x.id, at: x.at, seen: x.seen || null })) })));
