@@ -580,6 +580,8 @@ async function finalizeCall(c) {
     lead.lastCallAt = now();
     if (emp) humanTookOver(lead, emp.id);
     resolvePending(lead.phone, emp?.id, out ? 'call' : 'answered call');
+    // someone picked up a call to 8088: theirs, not on the missed calls; the assigners are emailed who took it
+    if (!out && gov.isGov(lead) && emp) await gov.pickedUp(lead, emp, c).catch((e) => console.error('[govianu picked up]', e.message));
   } else if (!out) {
     if (lead.spam || lead.govRemoved || lead.testNumber || marks.deleted(lead.phone)) { resolvePending(lead.phone, null, 'marked as spam'); return; } // marked as spam / removed on the dashboard: kept in the call log, no WhatsApp, no alerts
     openPending(lead, 'missed_call', `Missed call (${c.status})`, c.startedAt || now());

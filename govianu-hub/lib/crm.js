@@ -1404,7 +1404,7 @@ async function alertMailSweep() {
   db.alertInbox ||= {};
   for (const [u, list] of byUser) {
     list.reverse();
-    const items = list.map(({ n, m, kind, failed }) => ({ id: n.id, at: n.at, kind, failed, title: `${KIND_NAME[kind]}${custName(n) ? ' – ' + custName(n) : n.phone ? ' – ' + phoneText(n.phone) : ''}`, text: cardFor(n.text, n.phone, n.at).text.slice(0, 3000) }));
+    const items = list.map(({ n, m, kind, failed }) => ({ id: n.id, at: n.at, kind, failed, phone: n.phone || '', title: `${KIND_NAME[kind]}${custName(n) ? ' – ' + custName(n) : n.phone ? ' – ' + phoneText(n.phone) : ''}`, text: cardFor(n.text, n.phone, n.at).text.slice(0, 3000) }));
     const bad = items.filter((x) => x.failed).length;
     db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((x) => now() - x.at < 3 * 864e5), ...items].slice(-30);
     // no phone/browser notification – the big pop-up on the dashboard (and the keep-on-top window) is the alert
@@ -1485,7 +1485,18 @@ router.post('/api/potsheet', mgr, h(async (req) => {
   return link ? potSheetTick() : { added: 0 };
 }));
 // pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
-router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', items: myAlerts(req.u) })));
+// for the people who assign: a caller nobody has yet gets an Assign box in the pop-up
+router.get('/api/my-alerts', h((req) => {
+  const can = req.mgr || reachMgr(req.u), seen = new Set();
+  const items = myAlerts(req.u).map((x) => {
+    const lead = x.phone && hubDb().leads[x.phone];
+    if (!lead || !can || x.kind === 'labour' || !govOf().everGov(lead) || lead.spam || lead.govRemoved) return x;
+    if (lead.salesId) return { ...x, givenTo: lead.salesName || 'someone' };
+    if (seen.has(lead.phone)) return x; seen.add(lead.phone);
+    return { ...x, assign: true };
+  });
+  return { email: req.u.email || '', items, team: items.some((x) => x.assign) ? govOf().salesTeam().map((u) => ({ id: u.id, name: u.name })) : [] };
+}));
 // the pop-up helper's setup file for this person: a .cmd that writes the key, fetches the helper and starts it with Windows
 router.post('/api/helper/new', h((req, res) => {
   // the dashboard's address as the person's browser sees it (behind the web server this app only sees 127.0.0.1):
@@ -1987,7 +1998,7 @@ router.get('/api/govcalls', h(async (req) => {
   const all = req.mgr || (reachMgr(req.u) && req.query.all === '1');
   if (!all && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
   const staff = staffPhones();
-  const rows = withCalls(() => Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staff.has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (all || l.salesId === req.u.id)).map(govRow))
+  const rows = withCalls(() => Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staff.has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (all || l.salesId === req.u.id)).map(govRow).filter((r) => !all || r.missedAt || !r.callsIn || r.callsMissed))
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
   const out = { rows, mgr: req.mgr, all };
   if (all && !req.mgr) out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
@@ -2066,6 +2077,23 @@ router.post('/api/govcalls/remove', mgr, h((req) => {
   st.save();
   return { removed: n };
 }));
+// someone picked up a call to 8088: the people who assign are emailed (not a missed call – nothing to assign)
+async function pickedUpMail(lead, name, c = {}) {
+  const to = govOf().reachLeads().map((u) => u.email).filter(Boolean);
+  if (!to.length) return 0;
+  const talk = Number(c.talk) || 0, at = c.startedAt || Date.now();
+  const text = [`Govianu call – picked up by ${name}`, `Caller: ${lead.name || 'not known'} (${phoneText(lead.phone)})`,
+    `Called 8088 330 330: ${istWhen(at)} – answered by ${name}${talk ? ` (${talk >= 60 ? Math.floor(talk / 60) + ' min ' : ''}${talk % 60} s)` : ''}`,
+    `Given to: ${lead.salesName || name} – ${lead.salesAssignedBy === 'picked up the call' ? 'picked up the call' : 'already theirs'} at ${istWhen(Date.now())}`,
+    lead.aiSummary ? `About: ${lead.aiSummary}` : '', 'Status: they talked on the call – nothing to assign.'].filter(Boolean).join('\n');
+  await deliver(to.join(', '), `Govianu call picked up by ${name}: ${lead.name || phoneText(lead.phone)}`, text + '\n\nDashboard: https://hub.govianu.com/crm');
+  return to.length;
+}
+// the message to send to a WhatsApp group after giving a lead to someone (the format the team uses)
+async function assignCardText(lead, u, by) {
+  if (govOf().isReachPot(lead)) { try { const c = await reachCardOf(lead); if (c?.text) return noEmoji(c.text); } catch { /* the plain one */ } }
+  return noEmoji(govOf().assignedText(lead, u, 'given by ' + by)).replace(/^\s+/, '');
+}
 // HR / admin: give the caller to someone else in Sales
 router.post('/api/govcalls/:phone/assign', h(async (req) => {
   const lead = govLead(req);
@@ -2074,7 +2102,7 @@ router.post('/api/govcalls/:phone/assign', h(async (req) => {
   if (!govOf().salesById(to)) throw err(400, 'Choose someone in the Sales team');
   await govOf().assign(lead, { to, by: req.u.name, byId: req.u.id, why: 'given by ' + req.u.name });
   if (govOf().isReachPot(lead)) await sendGroupCard(req.u, [lead]).catch((e) => console.error('[group card]', e.message));
-  return govRow(lead);
+  return { ...govRow(lead), card: await assignCardText(lead, govOf().salesById(to), req.u.name).catch(() => '') };
 }));
 // ── Potentials from re-approaches: their own list (not the missed calls). Sales sees the ones given to them; HR / admin and
 // the people who look after them see all and give them to someone in Sales – until then they are with nobody.
@@ -3665,4 +3693,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { alertCard, webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };
+module.exports = { alertCard, webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, pickedUpMail, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };

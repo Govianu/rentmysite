@@ -382,6 +382,7 @@ nav.tabs button[aria-selected=true],nav.tabs button[aria-selected=true]:hover{ba
 .albigwrap{background:rgba(17,24,39,.72)!important}.albig{max-width:min(720px,calc(100vw - 20px))!important;padding:0!important;overflow:hidden;max-height:calc(100vh - 20px);display:flex;flex-direction:column}
 .albh{background:#1d4ed8;color:#fff;text-align:center;padding:1.4rem 1.2rem 1.2rem;font-size:clamp(1.5rem,4.6vw,2.4rem);font-weight:800;line-height:1.15;text-transform:uppercase;letter-spacing:.02em}.albh small{display:block;font-size:clamp(.85rem,2.4vw,1rem);font-weight:500;text-transform:none;letter-spacing:0;opacity:.92;margin-top:.45rem}
 .alcards{padding:1rem 1.3rem;overflow:auto;display:flex;flex-direction:column;gap:.8rem}.alcard{border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:.7rem .9rem;background:#f8fafc}.alcard pre{white-space:pre-wrap;font:inherit;font-size:.95rem;line-height:1.45;margin:.35rem 0 0}
+.alcard.alnow{border-color:#1b8a55;background:#f2fbf5}.alasg{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}.alasg select{flex:1 1 180px;margin:0;width:auto}
 .albf{padding:0 1.3rem 1.2rem}.albf .btn{font-size:1.05rem;padding:.7rem 1.6rem}
 .aldlg{position:fixed;inset:0;background:rgba(15,20,35,.45);z-index:9998;display:flex;align-items:center;justify-content:center;padding:1rem}.alc{background:#fff;border-radius:14px;max-width:460px;width:100%;padding:1.2rem 1.3rem;box-shadow:0 20px 50px rgba(0,0,0,.3)}.alc h2{margin:0 0 .5rem}.all{background:var(--wash,#f3f5f8);border-radius:8px;padding:.5rem .7rem;margin:.6rem 0 1rem;font-size:.88rem}.all div{padding:.2rem 0}
 .ul2{display:flex;flex-direction:column;gap:.45rem;margin:.55rem 0 .2rem}.ulr{background:var(--wash,#f3f5f8);border-radius:8px;padding:.55rem .75rem;font-size:.85rem;min-width:0}.ulr dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .8rem;margin:.35rem 0 0}.ulr dt{color:var(--muted)}.ulr dd{margin:0;overflow-wrap:anywhere}
@@ -2415,10 +2416,23 @@ function alCheck(){
     var lab = r.items.filter(function(x){ return x.kind === "labour"; }).length;
     d.className = "aldlg albigwrap";
     d.innerHTML = '<div class="alc albig" role="dialog" aria-modal="true" aria-labelledby="alh"><div class="albh" id="alh">' + (lab === n ? (n === 1 ? "Good worker found – please follow up" : n + " good workers found – please follow up") : n === 1 ? "New lead alert" : n + " new lead alerts") + "<small>Check your email" + (r.email ? " – " + esc(r.email) : "") + (bad ? " · WhatsApp could not deliver " + (bad === n ? (n === 1 ? "it" : "them") : bad + " of them") : "") + "</small></div>" +
-      '<div class="alcards">' + r.items.slice(-3).reverse().map(function(x){ return '<div class="alcard"><span class="meta">' + time(x.at) + (x.title ? " · " + esc(x.title) : "") + "</span><pre>" + esc(x.text) + "</pre></div>"; }).join("") + (n > 3 ? '<p class="meta">+ ' + (n - 3) + " more in your email</p>" : "") + "</div>" +
+      '<div class="alcards">' + r.items.slice(-3).reverse().map(function(x, i){ return '<div class="alcard' + (i === 0 ? " alnow" : "") + '"><span class="meta">' + (i === 0 && n > 1 ? "<b>Latest</b> · " : "") + time(x.at) + (x.title ? " · " + esc(x.title) : "") + "</span><pre>" + esc(x.text) + "</pre>" +
+        (x.assign ? '<div class="alasg"><select data-alto="' + esc(x.phone) + '" aria-label="Give to"><option value="">Give to…</option>' + (r.team || []).map(function(u){ return '<option value="' + esc(u.id) + '">' + esc(u.name) + "</option>"; }).join("") + '</select><button class="btn" type="button" data-alasg="' + esc(x.phone) + '">Assign and send on WhatsApp</button></div>' : x.givenTo ? '<p class="meta"><b>Given to ' + esc(x.givenTo) + "</b></p>" : "") + "</div>"; }).join("") + (n > 3 ? '<p class="meta">+ ' + (n - 3) + " more in your email</p>" : "") + "</div>" +
       '<div class="albf"><button class="btn" type="button" id="alok">' + (lab === n ? "OK, I’ll follow up" : "OK, I’ll call them") + "</button></div></div>";
     document.body.appendChild(d); wtBlink(true); pipShow("alert", r);
     document.getElementById("alok").onclick = function(){ d.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); if (S.pipState === "alert") pipShow("idle"); };
+    // the people who assign: give the caller to someone here, then WhatsApp opens with the lead card to send to a group
+    d.querySelectorAll("[data-alasg]").forEach(function(b){ b.onclick = function(){
+      var ph = b.dataset.alasg, sel = d.querySelector('[data-alto="' + ph + '"]'), to = sel.value;
+      if (!to) { toast("Choose who to give it to"); sel.focus(); return; }
+      var w = window.open("", "_blank"); b.disabled = true; b.textContent = "Assigning…";
+      api("/govcalls/" + encodeURIComponent(ph) + "/assign", {method: "POST", body: {uid: to}}).then(function(x){
+        var name = sel.options[sel.selectedIndex].text;
+        b.parentNode.innerHTML = '<p class="meta"><b>Given to ' + esc(name) + "</b> – WhatsApp opened: pick the group and send.</p>";
+        var url = "https://wa.me/?text=" + encodeURIComponent(x.card || ("Given to " + name + ": " + (x.name || "") + " +" + ph));
+        if (w) w.location = url; else location.href = url;
+      }).catch(function(e){ if (w) w.close(); b.disabled = false; b.textContent = "Assign and send on WhatsApp"; fail(e); });
+    }; });
   }).catch(function(){});
 }
 function wtCheck(){
