@@ -2203,7 +2203,7 @@ function wtCard(st){
     asgList(st) + wtList(st) + ownList(st) + actLine + errLine +
     '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 3-hourly check.</p>') +
     '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
-    (push === "off" ? '<div class="banner red" style="margin:.7rem 0 0"><span><b>Turn on alerts on this device</b> – the 3-hourly check comes as a notification even when the dashboard is closed.</span><button class="btn sm" id="wtalert" type="button">Turn on alerts</button></div>' : push === "blocked" ? '<p class="meta" style="margin-top:.7rem">Alerts are blocked for this site in your browser settings – allow notifications for the dashboard so the 3-hourly check reaches you.</p>' : push === "iphone" ? '<p class="meta" style="margin-top:.7rem">On iPhone: tap Share → <b>Add to Home Screen</b>, open the dashboard from there and turn on alerts – then the 3-hourly check reaches you.</p>' : "");
+    ""; // pop-ups and alerts are set up from Guidance only (not on My day)
   box.querySelectorAll("[data-asg]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/tasks/" + c.dataset.asg, {method: "PATCH", body: {done: c.checked}}).then(function(){ toast(c.checked ? "Done – they have been told" : "Marked as not done"); wtCard(); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   box.querySelectorAll("[data-wtick]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/worktime/tick", {method: "POST", body: {task: /^s:/.test(c.dataset.wtick) ? c.dataset.wtick : +c.dataset.wtick, done: c.checked}}).then(function(r){ S.wt = r; wtCard(r); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   box.querySelectorAll("[data-own]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/tasks/" + c.dataset.own, {method: "PATCH", body: {done: c.checked}}).then(function(){ wtCard(); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
@@ -2282,8 +2282,8 @@ function pipBtn(){
   var b = document.getElementById("pipbtn"), done = false;
   try { done = !!localStorage.getItem(ghKey()); } catch (e) {}
   if (S.me && S.ext && !S.ext.paired) ghPair();
-  if (!S.me || (GH_MOBILE && !(GH_ANDROID && window.innerWidth >= 800)) || (S.ext && S.ext.paired) || done) { if (b) b.remove(); return; }
-  if (b) return;
+  // the set-up lives in Guidance only (🔔 Pop-ups on this laptop) – no floating button on the other pages
+  if (b) b.remove(); return;
   b = document.createElement("button"); b.id = "pipbtn"; b.type = "button"; b.className = "pipbtn"; b.textContent = "🔔 Get pop-ups on this laptop";
   b.title = "The 3-hour check and new lead alerts pop up on top of the screen – even when the dashboard is closed";
   b.onclick = ghOpen; document.body.appendChild(b);
