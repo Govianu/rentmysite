@@ -242,6 +242,22 @@ const TEMPLATES = [
     type: 'template',
     components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, EV charging is growing fast in Bengaluru. Charging companies install 2–4 charging points on a site like yours and pay every month, and it fits next to parking, courts or a café.\n\nThe first sites in each area get the charging partners. Don\'t miss yours.\n\nReply YES and we will share the plan for your site.' }],
   },
+  {
+    // ready potentials without the complete KYC + legal opinion: the site is on hold (lib/site.js kycHold)
+    name: 'rms_kyc_hold',
+    language: 'en',
+    category: 'utility',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for going ahead with RentMySite.ai.\n\nTo take your site forward, two things are mandatory:\n1. Complete KYC in your dashboard (Profile & KYC): Aadhaar, PAN, bank details and a photo of each.\n2. A legal opinion on your property from your lawyer, uploaded in the same place.\n\nUntil you upload your KYC and legal opinion, your site will be on hold. When everything is in, press "All filled, send to RentMySite".\n\nDashboard: https://rentmysite.ai/login?next=business%23profile' }],
+  },
+  {
+    // ready potentials without the complete KYC + legal opinion: the space is on hold (lib/site.js kycHold)
+    name: 'pmb_kyc_hold',
+    language: 'en',
+    category: 'utility',
+    type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for going ahead with PartnerMyBusiness.ai.\n\nTo take your space forward, two things are mandatory:\n1. Complete KYC in your dashboard (Profile & KYC): Aadhaar, PAN, bank details and a photo of each.\n2. A legal opinion on your property from your lawyer, uploaded in the same place.\n\nUntil you upload your KYC and legal opinion, your space will be on hold. When everything is in, press "All filled, send to PMB".\n\nDashboard: https://partnermybusiness.ai/login?next=business%23profile' }],
+  },
 ];
 
 async function createTemplates() {

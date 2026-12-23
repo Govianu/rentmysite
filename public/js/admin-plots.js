@@ -9,7 +9,7 @@
   const w = () => (data && data.format && data.format.words) || { noun: 'plot', Noun: 'Plot', seekers: 'people looking for space' };
 
   function kycDocs(userId, k) {
-    return ['aadhaar', 'pan', 'bank'].filter((d) => d !== 'bank' || (k.docs && k.docs.bank)).map((d) => k.docs && k.docs[d]
+    return ['aadhaar', 'pan', 'bank', 'legal'].filter((d) => !['bank', 'legal'].includes(d) || (k.docs && k.docs[d]) || (d === 'legal' && k.legalNeeded)).map((d) => k.docs && k.docs[d]
       ? `<a class="btn ghost small" href="/api/kyc/docs/${d}?user=${esc(userId)}" target="_blank" rel="noopener">🪪 ${esc((k.docLabels && k.docLabels[d]) || d)}</a>`
       : `<span class="meta">${esc((k.docLabels && k.docLabels[d]) || d)}: missing</span>`).join(' ');
   }

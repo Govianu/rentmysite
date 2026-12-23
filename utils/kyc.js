@@ -12,7 +12,10 @@ const crypto = require('crypto');
 const { fail } = require('./http');
 
 const KYC_DIR = path.join(process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data'), 'kyc');
-const DOCS = { aadhaar: 'Aadhaar card (masked)', pan: 'PAN card', bank: 'Cancelled cheque or bank passbook' };
+const DOCS = { aadhaar: 'Aadhaar card (masked)', pan: 'PAN card', bank: 'Cancelled cheque or bank passbook', legal: 'Legal opinion on the property (from your lawyer)' };
+// Space owners (business accounts) also give a legal opinion on their property; until the KYC is complete and sent, their
+// site is on hold. Professionals and space seekers do not need one.
+const needsLegal = (role) => role === 'business';
 const MAX_DOC_BYTES = 8 * 1024 * 1024;
 const TYPES = [
   { mime: 'image/jpeg', ext: 'jpg', ok: b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
@@ -65,15 +68,15 @@ function cleanDetails(b = {}) {
   return out;
 }
 
-function missing(k = {}) {
+function missing(k = {}, role = 'business') {
   const need = [];
   if (!k.aadhaarLast4) need.push('Aadhaar number');
   if (!k.pan) need.push('PAN');
   if (!k.accountName || !k.accountNumber || !k.ifsc) need.push('bank account details');
-  for (const [key, label] of Object.entries(DOCS)) if (!k.docs?.[key]) need.push(label);
+  for (const [key, label] of Object.entries(DOCS)) if (!k.docs?.[key] && (key !== 'legal' || needsLegal(role))) need.push(label);
   return need;
 }
-const kycComplete = user => missing(user?.kyc).length === 0;
+const kycComplete = user => missing(user?.kyc, user?.role).length === 0;
 // Identity part only: what an owner gives when uploading (bank details come later, once there is a customer)
 function idMissing(k = {}) {
   const need = [];
@@ -89,7 +92,7 @@ const idComplete = user => idMissing(user?.kyc).length === 0;
 function kycSummary(user) {
   const k = user?.kyc || {};
   return {
-    complete: kycComplete(user), missing: missing(k), verifiedAt: k.verifiedAt || null, submittedAt: k.submittedAt || null,
+    complete: kycComplete(user), missing: missing(k, user?.role), legalNeeded: needsLegal(user?.role), onHold: needsLegal(user?.role) && !(kycComplete(user) && k.submittedAt), verifiedAt: k.verifiedAt || null, submittedAt: k.submittedAt || null,
     idComplete: idComplete(user), idMissing: idMissing(k), idVerifiedAt: k.idVerifiedAt || k.verifiedAt || null,
     aadhaar: k.aadhaarLast4 ? `•••• •••• ${k.aadhaarLast4}` : '',
     pan: k.pan ? `${k.pan.slice(0, 2)}•••••${k.pan.slice(-3)}` : '',
@@ -102,13 +105,13 @@ function kycSummary(user) {
 // Guard for every booking action
 function requireKyc(user, action = 'book') {
   if (kycComplete(user)) return;
-  const err = fail(`Complete your KYC in your Profile before you ${action}: ${missing(user?.kyc).join(', ')}.`, 403);
+  const err = fail(`Complete your KYC in your Profile before you ${action}: ${missing(user?.kyc, user?.role).join(', ')}.`, 403);
   err.code = 'KYC_REQUIRED';
   throw err;
 }
 
 async function storeDoc(user, kind, file) {
-  if (!DOCS[kind]) throw fail('Choose Aadhaar, PAN or bank document');
+  if (!DOCS[kind]) throw fail('Choose Aadhaar, PAN, bank or legal opinion document');
   if (!file) throw fail('Choose a photo or PDF of the document');
   try {
     if (file.size > MAX_DOC_BYTES) throw fail('The file must be 8 MB or smaller', 413);
@@ -188,4 +191,4 @@ function kycTeamView(u) {
   return { ...kycSummary(u), pan: k.pan || '', accountNumber: k.accountNumber || '', updatedDocs: k.docs || {} };
 }
 
-module.exports = { idComplete, kycTeamView, notifyTeam, sendTeamKyc, cleanDetails, kycComplete, kycSummary, requireKyc, storeDoc, docPath, validAadhaar, DOCS };
+module.exports = { needsLegal, idComplete, kycTeamView, notifyTeam, sendTeamKyc, cleanDetails, kycComplete, kycSummary, requireKyc, storeDoc, docPath, validAadhaar, DOCS };

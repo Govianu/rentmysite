@@ -448,6 +448,9 @@ r.get('/api/ai/find', admin, h((req) => {
 }));
 r.post('/api/ai/nudge', admin, h((req) => engine.aiNudge(String(req.body.phone || ''), { send: Boolean(req.body.send), instruction: String(req.body.instruction || '').slice(0, 1000), text: String(req.body.text || '').slice(0, 4000) })));
 r.post('/api/ai/ask-readiness', admin, h(async (req) => ({ rows: await require('./lib/site').askReadiness({ send: Boolean(req.body.send) }) })));
+// Ready potentials without the complete KYC + legal opinion: "your site is on hold" (send=false lists who would get it)
+r.post('/api/ai/kyc-hold/templates', admin, h(() => require('./lib/site').kycHoldTemplates()));
+r.post('/api/ai/kyc-hold', admin, h(async (req) => ({ rows: await require('./lib/site').kycHold({ send: Boolean(req.body.send) }) })));
 // One-time: read every existing chat and move people ready to invest / looking for a partner to Potential (in batches)
 r.post('/api/ai/scan-potential', admin, h((req) => engine.scanPotential({ offset: Number(req.body.offset) || 0, limit: Math.min(Number(req.body.limit) || 15, 40) })));
 // Clients who were sent the office location: list them (send=false) or send the "upload first" correction

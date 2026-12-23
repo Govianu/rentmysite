@@ -101,6 +101,8 @@ textarea { min-height: 96px; resize: vertical; }
 .kyc-doc { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem .8rem; border: 1px solid var(--line, #D5DCEC); border-radius: 10px; }
 .kyc-doc > span:first-child { flex: 1 1 14rem; font-weight: 600; }
 .kyc-doc label.btn { cursor: pointer; }
+.kyc-hold { background: #FFF4E0; border: 1px solid #F2B661; color: #6B3E00; border-radius: 10px; padding: .75rem 1rem; margin: 0 0 1rem; line-height: 1.5; }
+.kyc-hold a { color: inherit; font-weight: 700; }
 .pill.warn { background: var(--marigold-soft); color: #9A5F07; }
 .pill { display: inline-block; font-size: .78rem; font-weight: 600; padding: .15rem .6rem; border-radius: 999px; background: var(--teal-soft); color: var(--teal); white-space: nowrap; }
 .pill.pending, .pill.requested, .pill.proposed, .pill.imported, .pill.new { background: var(--marigold-soft); color: #9A5F07; }

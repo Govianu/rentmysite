@@ -68,6 +68,10 @@ test('documents upload privately; KYC is complete once all are in; the team can 
   const u = await User.findOne({ email: 'ravi@example.com' });
   assert.equal((await upload('/kyc/docs/aadhaar', u, Buffer.from('not an image'), 'x.png')).status, 400);
   for (const kind of ['aadhaar', 'pan', 'bank']) assert.equal((await upload(`/kyc/docs/${kind}`, u, PNG, `${kind}.png`)).status, 200);
+  // a space owner: the site stays on hold until the legal opinion is in too
+  const before = (await call('GET', '/kyc', u)).body.kyc;
+  if (u.role === 'business') { assert.equal(before.complete, false); assert.deepEqual(before.missing, ['Legal opinion on the property (from your lawyer)']); assert.equal(before.onHold, true); }
+  assert.equal((await upload('/kyc/docs/legal', u, PNG, 'legal.png')).status, 200);
   const me = await call('GET', '/kyc', u);
   assert.equal(me.body.kyc.complete, true, JSON.stringify(me.body.kyc.missing));
   const doc = await fetch(`${base}/kyc/docs/pan`, { headers: auth(u) });
@@ -86,7 +90,7 @@ test('"All filled, send to RentMySite" emails info@ with the documents, and it s
   assert.equal(sent.filter(m => /KYC/.test(m.subject)).length, 0, 'nothing is sent while they are still filling it in');
   const half = await User.create({ role: 'associate', name: 'Half Done', email: 'half@example.com', status: 'approved' });
   const no = await call('POST', '/kyc/submit', half);
-  assert.equal(no.status, 400); assert.match(no.body.error, /Fill in everything first/);
+  assert.equal(no.status, 400); assert.match(no.body.error, /Fill in these first/);
 
   const u = await User.findOne({ email: 'ravi@example.com' });
   const r = await call('POST', '/kyc/submit', u);
@@ -97,7 +101,7 @@ test('"All filled, send to RentMySite" emails info@ with the documents, and it s
   const last = toTeam[0];
   assert.match(last.subject, /KYC (complete|updated): Ravi Hall/);
   assert.match(last.html, /ABCDE1234F/); assert.match(last.html, /50100123456789/); assert.match(last.html, /Last 4 digits: 0124/);
-  assert.equal(last.attachments.length, 3, 'Aadhaar, PAN and bank documents attached');
+  assert.equal(last.attachments.length, 4, 'Aadhaar, PAN, bank documents and the legal opinion attached');
   // Changing anything afterwards means sending again
   await call('POST', '/kyc/details', u, { bankName: 'HDFC Bank' });
   assert.equal((await call('GET', '/kyc', u)).body.kyc.submittedAt, null);

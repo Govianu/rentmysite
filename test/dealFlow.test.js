@@ -48,7 +48,7 @@ test('seller publishes, buyer requests, RentMySite approves and collects its sha
   const staff = await User.create({ role: 'admin', name: 'RentMySite Ops', email: 'ops@govianu.com', status: 'approved' });
   // Booking needs KYC on both sides (utils/kyc.js): without it the request is refused
   const KYC = { aadhaarLast4: '9012', pan: 'ABCDE1234F', accountName: 'Test', accountNumber: '123456789012', ifsc: 'HDFC0001234',
-    docs: { aadhaar: { key: 'a.jpg' }, pan: { key: 'p.jpg' }, bank: { key: 'b.jpg' } } };
+    docs: { aadhaar: { key: 'a.jpg' }, pan: { key: 'p.jpg' }, bank: { key: 'b.jpg' }, legal: { key: 'l.jpg' } } };
   seller.kyc = KYC; await seller.save();
 
   // 1. Publish: live straight away and the team inbox is told

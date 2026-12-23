@@ -80,12 +80,14 @@ const teamDash = (phone) => {
 const isInterested = (lead) => Boolean(lead && lead.potential !== false && (['self', 'investor'].includes(lead.funding) || lead.agreedAt));
 // PMB institutions we approached: no investment involved, so agreeing to go ahead makes them a potential lead
 // RentMySite: potential only when all three are done – the site is ready (site readiness from the owner's end is
-// mandatory; there is no plan 2 right now), the CTA is signed and the KYC (Aadhaar + PAN) is sent
-const rmsSteps = (lead) => ({ ready: Boolean(lead.siteReadyAt), cta: Boolean(lead.ctaSignedAt), kyc: Boolean(lead.kycAt) });
+// mandatory; there is no plan 2 right now), the CTA is signed and the COMPLETE KYC is sent (Aadhaar, PAN, bank details,
+// their documents and the legal opinion on the property – until then the site is on hold)
+const rmsSteps = (lead) => ({ ready: Boolean(lead.siteReadyAt), cta: Boolean(lead.ctaSignedAt), kyc: Boolean(lead.kycFullAt) });
 const rmsDone = (lead) => { const s = rmsSteps(lead); return s.ready && s.cta && s.kyc; };
 const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true
   || (lead.brand === 'pmb' ? (lead.segment === 'seeker' ? lead.ctaSignedAt   // space seekers: potential once they sign the CTA
-    : (lead.ctaSignedAt || ['self', 'investor'].includes(lead.funding) || (lead.segment && lead.agreedAt))) : rmsDone(lead))));
+    // PMB space providers: also only once the complete KYC and the legal opinion are in (until then their space is on hold)
+    : (lead.ctaSignedAt || ['self', 'investor'].includes(lead.funding) || (lead.segment && lead.agreedAt)) && Boolean(lead.kycFullAt)) : rmsDone(lead))));
 // Interested: send the readiness + investment message (once) shortly after
 const nurture = () => setTimeout(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 30_000);
 // The AI is answering this chat (no person has taken over): then the team is only alerted for ready leads
@@ -112,7 +114,7 @@ async function markHot(lead, { quiet = false } = {}) {
   lead.hotAt = now();
   advance(lead, 'qualified');
   const how = lead.segment === 'seeker' ? `signed the CTA – share pictures of spaces that fit${lead.seekerNeed ? ` (${String(lead.seekerNeed).split('\n')[0].slice(0, 120)})` : ''} on WhatsApp now`
-    : lead.brand !== 'pmb' && rmsDone(lead) ? 'site ready, signed the agreement (CTA) and sent the KYC' : lead.ctaSignedAt ? 'signed the agreement (CTA)' : lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
+    : lead.brand !== 'pmb' && rmsDone(lead) ? 'site ready, signed the agreement (CTA) and sent the complete KYC and legal opinion' : lead.ctaSignedAt ? `signed the agreement (CTA)${lead.kycFullAt ? ' and sent the complete KYC and legal opinion' : ''}` : lead.potential === true && !lead.funding ? 'was marked as a potential lead by the team'
     : lead.funding === 'self' ? 'is ready to invest' : lead.funding === 'investor' ? 'is looking for a partner / investor – prepare the investment & infrastructure plan' : 'is ready to go ahead';
   lead.notes = [...(lead.notes || []), { at: now(), by: 'ai', text: `🔴 Potential lead: ${lead.mapPin ? 'shared the Google pin and ' : ''}${how}` }];
   logActivity(null, 'note', lead, `🔴 Potential lead${lead.funding ? ` (${lead.funding === 'self' ? 'will invest' : 'investor-funded'})` : ''}`);

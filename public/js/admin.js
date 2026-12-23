@@ -122,7 +122,7 @@
     const k = u.kycStatus;
     if (!k) return '';
     if (!k.complete) return `<span class="pill pending">Missing</span><div class="meta">${esc(k.missing.join(', '))}</div>`;
-    const docs = ['aadhaar', 'pan', 'bank'].map(d => `<a href="/api/kyc/docs/${d}?user=${u._id}" target="_blank" rel="noopener">${d === 'bank' ? 'Bank' : d.toUpperCase()}</a>`).join(' · ');
+    const docs = ['aadhaar', 'pan', 'bank', 'legal'].filter(d => d !== 'legal' || k.legalNeeded).map(d => `<a href="/api/kyc/docs/${d}?user=${u._id}" target="_blank" rel="noopener">${d === 'bank' ? 'Bank' : d === 'legal' ? 'Legal opinion' : d.toUpperCase()}</a>`).join(' · ');
     return `${k.verifiedAt ? '<span class="pill approved">Verified</span>' : `<button class="btn small" type="button" data-kyc-verify="${u._id}">Mark verified</button>`}
       <div class="meta">Aadhaar ${esc(k.aadhaar)} · PAN ${esc(k.pan)}<br>${esc(k.bankName || 'Bank')} ${esc(k.accountNumber)} · ${esc(k.ifsc)}<br>${docs}</div>`;
   }
@@ -141,7 +141,7 @@
       <td><strong>${esc(p.business || p.name)}</strong>${p.leadId ? ` <code class="handle">${esc(p.leadId)}</code>` : ''}<div class="meta">${esc(p.name)} · ${esc(p.email)}<br>${esc(p.phone)}</div></td>
       <td>${esc(p.kyc.aadhaar || 'Aadhaar missing')}<br>${esc(p.kyc.pan || 'PAN missing')}</td>
       <td>${esc(p.kyc.accountName || '')}<br>${esc(p.kyc.bankName || '')} ${esc(p.kyc.accountNumber || 'Account missing')}<br>${esc(p.kyc.ifsc || '')}</td>
-      <td>${docLink(p, 'aadhaar', 'Aadhaar')}<br>${docLink(p, 'pan', 'PAN card')}<br>${docLink(p, 'bank', 'Cheque/passbook')}</td>
+      <td>${docLink(p, 'aadhaar', 'Aadhaar')}<br>${docLink(p, 'pan', 'PAN card')}<br>${docLink(p, 'bank', 'Cheque/passbook')}${p.kyc.legalNeeded ? '<br>' + docLink(p, 'legal', 'Legal opinion') : ''}</td>
       <td>${p.kyc.verifiedAt ? '<span class="pill approved">Verified</span>' : p.kyc.complete ? `<button class="btn small" type="button" data-kyc-verify="${p._id}">Mark verified</button>` : `<span class="pill pending">Missing</span><div class="meta">${esc(p.kyc.missing.join(', '))}</div>`}</td>
     </tr>`).join('') || '<tr><td colspan="5" class="empty"><strong>No KYC yet</strong>Partners fill it in from their Profile.</td></tr>';
   }
