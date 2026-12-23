@@ -1518,14 +1518,23 @@ function alertsFor(u) {
   return { items, team: items.some((x) => x.assign) ? govOf().salesTeam().map((t) => ({ id: t.id, name: t.name })) : [] };
 }
 // give a caller to someone in Sales from a pop-up; the lead card comes back, to send to a WhatsApp group
+// given from a pop-up: the card by email to the person it was given to and to the people who assign
+async function givenMail(by, toId, card, name) {
+  const to = userById(toId) || govOf().salesById(toId);
+  const list = [...new Map([to, ...govOf().reachLeads()].filter((x) => x?.email).map((x) => [String(x.email).toLowerCase(), x.email])).values()];
+  if (!list.length || !card) return 0;
+  await deliver(list.join(', '), `Govianu lead given to ${to?.name || 'Sales'} by ${by.name}: ${name}`, `${card}\n\nDashboard: https://hub.govianu.com/crm`).catch((e) => console.error('[given mail]', e.message));
+  return list.length;
+}
 async function popupAssign(u, phone, to, enq) {
   if (!isManager(u) && !reachMgr(u)) throw err(403, 'Only the people who assign leads can do this');
   if (enq) {
     const e = (db.webEnq || []).find((x) => x.id === enq);
     if (!e || e.hidden) throw err(404, 'This enquiry is not on the list any more');
     if (e.salesId) throw err(409, `Already given to ${userById(e.salesId)?.name || 'someone'}`);
-    const r = await webenq.assign(e.id, to, u.name);
-    return { ok: true, given: r.salesName, card: cardFor('website enquiry', e.phone, e.at).text };
+    const r = await webenq.assign(e.id, to, u.name), card = cardFor('website enquiry', e.phone, e.at).text;
+    await givenMail(u, to, card, e.name || phoneText(e.phone));
+    return { ok: true, given: r.salesName, card };
   }
   const lead = hubDb().leads[require('./store').normPhone(phone) || phone];
   if (!lead || !govOf().everGov(lead)) throw err(404, 'This lead is not on the list any more');
@@ -1533,7 +1542,9 @@ async function popupAssign(u, phone, to, enq) {
   if (!govOf().salesById(to)) throw err(400, 'Choose someone in the Sales team');
   await govOf().assign(lead, { to, by: u.name, byId: u.id, why: 'given by ' + u.name });
   if (govOf().isReachPot(lead)) await sendGroupCard(u, [lead]).catch((e) => console.error('[group card]', e.message));
-  return { ok: true, given: lead.salesName, card: await assignCardText(lead, govOf().salesById(to), u.name).catch(() => '') };
+  const card = await assignCardText(lead, govOf().salesById(to), u.name).catch(() => '');
+  await givenMail(u, to, card, lead.name || phoneText(lead.phone));
+  return { ok: true, given: lead.salesName, card };
 }
 router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', ...alertsFor(req.u) })));
 router.post('/api/my-alerts/assign', h((req) => popupAssign(req.u, String(req.body?.phone || ''), String(req.body?.uid || ''), String(req.body?.enq || ''))));
@@ -2131,9 +2142,17 @@ async function pickedUpMail(lead, name, c = {}) {
   return to.length;
 }
 // the message to send to a WhatsApp group after giving a lead to someone (the format the team uses)
+// one card format for all three (missed calls, re-approach, website enquiries): the WhatsApp group message and the email
+function callCard(lead) {
+  const f = reachFields(lead), miss = lead.govMissedAt;
+  Object.assign(f, { source: 'MyOperator call (8088 330 330)', date: ddmmyy(miss || lead.salesAssignedAt || Date.now()),
+    details: cut(lead.aiSummary, 300) || (miss ? 'Called 8088 330 330 and we missed the call.' : 'Called 8088 330 330.'),
+    status: miss ? `Missed call ${istWhen(miss)} – please call them back` : 'Please call them.' });
+  return cardText(f);
+}
 async function assignCardText(lead, u, by) {
-  if (govOf().isReachPot(lead)) { try { const c = await reachCardOf(lead); if (c?.text) return noEmoji(c.text); } catch { /* the plain one */ } }
-  return noEmoji(govOf().assignedText(lead, u, 'given by ' + by)).replace(/^\s+/, '');
+  if (govOf().isReachPot(lead)) { try { const c = await reachCardOf(lead); if (c?.text) return noEmoji(c.text); } catch { /* the call card */ } }
+  return noEmoji(callCard(lead));
 }
 // HR / admin: give the caller to someone else in Sales
 router.post('/api/govcalls/:phone/assign', h(async (req) => {
