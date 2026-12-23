@@ -104,6 +104,8 @@ async function importRows() {
   const pl = titles.find((t) => /price\s*list/i.test(t));
   if (pl) s.prices = (await sh.get(`'${pl.replace(/'/g, "''")}'!A1:L45`).catch(() => [])).map((r) => r.map(clean).filter(Boolean).join(' | ')).filter(Boolean).join('\n').slice(0, 3000);
   let added = 0, seen = 0; const skipped = { noPhone: 0, dead: 0, staff: 0, customer: 0 };
+  // each import is a batch: the newest sheet / newest rows are messaged first, the older backlog after them
+  const batch = s.batch = (s.batch || 0) + 1;
   for (const t of s.tabs) {
     const rows = await sh.get(`'${t.title.replace(/'/g, "''")}'!A1:AD1500`).catch(() => []);
     const r = pickTab(t.title, rows);
@@ -115,7 +117,7 @@ async function importRows() {
       if (db.leads[x.phone] && !db.leads[x.phone].labour) { skipped.customer++; continue; } // already a customer / lead: not approached as a worker
       const old = s.rows[x.phone];
       if (old) { Object.assign(old, { name: old.name || x.name, rate: x.rate || old.rate, notes: x.notes || old.notes, area: old.area || x.area }); continue; }
-      s.rows[x.phone] = { ...x, status: 'queued', addedAt: now(), chat: [] };
+      s.rows[x.phone] = { ...x, status: 'queued', addedAt: now(), batch, seq: added, chat: [] };
       added++;
     }
   }
@@ -136,7 +138,7 @@ async function createTemplate() {
   try { await myop.createTemplate(TEMPLATE, tplKey()); } catch (e) { if (!/exist/i.test(e.message)) throw e; }
   return { name: TPL_NAME, status: await templateStatus() };
 }
-const nextQueued = () => Object.values(st().rows).filter((r) => r.status === 'queued' && tabOn(r.tab)).sort((a, b) => a.addedAt - b.addedAt)[0];
+const nextQueued = () => Object.values(st().rows).filter((r) => r.status === 'queued' && tabOn(r.tab)).sort((a, b) => (b.batch || 0) - (a.batch || 0) || a.addedAt - b.addedAt || (a.seq || 0) - (b.seq || 0))[0];
 async function sendTick() {
   const s = st(), set = settings();
   const idle = (why) => { s.why = why ? { at: now(), text: why } : null; return null; };
