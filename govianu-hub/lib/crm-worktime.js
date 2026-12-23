@@ -221,8 +221,11 @@ const subs = () => (D.db.pushSubs ||= []);
 function subscribe(u, body) {
   const ep = String(body?.endpoint || '');
   if (!/^https:\/\/[^\s]+$/.test(ep) || ep.length > 1000) throw E(400, 'Not a push subscription');
+  // pop = this device takes the pop-ups as notifications (an Android laptop such as a Primebook, where Chrome has no
+  // extensions): lead alerts and the 3-hour check come here too. A plain re-subscribe keeps what was set.
+  const old = subs().find((s) => s.endpoint === ep), pop = body.pop === true ? true : body.pop === false ? false : Boolean(old?.pop && old.uid === u.id);
   const l = subs().filter((s) => s.endpoint !== ep);
-  l.push({ uid: u.id, endpoint: ep, at: D.now() });
+  l.push({ uid: u.id, endpoint: ep, at: D.now(), ...(pop ? { pop: true } : {}) });
   D.db.pushSubs = l; D.save();
   return { ok: true, devices: l.filter((s) => s.uid === u.id).length };
 }
@@ -235,8 +238,8 @@ function nextMsg(u) {
   return s.checkDue ? { title: 'Your 3-hour update', body: 'What did you do in the last 3 hours, and what will you do next? Tap to write it.', tag: 'wt-now', url: './' } : { title: 'Govianu', body: 'Open the dashboard', tag: 'wt', url: './' };
 }
 let sendPush = async (endpoint, headers) => fetch(endpoint, { method: 'POST', headers });
-async function pushTo(uid, msg) {
-  const list = subs().filter((s) => s.uid === uid);
+async function pushTo(uid, msg, { pop = false } = {}) {
+  const list = subs().filter((s) => s.uid === uid && (!pop || s.pop));
   if (!list.length) return 0;
   const q = pending.get(uid) || []; q.push({ ...msg, url: msg.url || './', at: D.now() }); pending.set(uid, q.slice(-5));
   const { pub, key } = vapid(); let ok = 0;
@@ -266,6 +269,11 @@ function pushTick(at = D.now()) {
     // (phone asleep, browser closed, alerts turned on only after it was due) gets another chance
     if (s.checkDue) {
       const k = Math.min(REPEATS - 1, Math.floor(s.lateBy / REPEAT_MIN));
+      // devices with pop-ups as notifications (no extension possible) get it like the extension's red pop-up
+      if (subs().some((x) => x.uid === u.id && x.pop) && once(`${d}|wtpop|${u.id}|${s.dueAt}|${k}`)) {
+        changed = true;
+        pushTo(u.id, { title: 'Your 3-hour update', body: 'What did you do in the last 3 hours, and what will you do next? Tap to write it.', tag: 'wt-now', url: './' }, { pop: true });
+      }
       // no push notification for the 3-hour check – the big pop-up on the dashboard / keep-on-top window asks instead
     }
     if (s.noAnswer && once(`${d}|wtnoans|${u.id}|${s.dueAt}`)) {
@@ -358,4 +366,4 @@ async function mapLink(raw) {
   throw E(400, 'Could not read the place from that link. In Google Maps, press and hold the office pin, copy the two numbers shown at the top and paste them here instead.');
 }
 
-module.exports = { geoNote, mapLink, mapCoords, tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, setSendPush: (fn) => { sendPush = fn; }, hm };
+module.exports = { geoNote, mapLink, mapCoords, tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, popOn: (uid) => subs().some((s) => s.uid === uid && s.pop), setSendPush: (fn) => { sendPush = fn; }, hm };

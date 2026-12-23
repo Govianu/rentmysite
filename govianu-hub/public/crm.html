@@ -2220,7 +2220,7 @@ function wtPushState(){
   return Notification.permission === "granted" ? "on" : Notification.permission === "denied" ? "blocked" : "off";
 }
 function wtKey(b64){ var p = (b64 + "===".slice((b64.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"), r = atob(p), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
-function wtPush(ask, then){
+function wtPush(ask, then, pop){
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) { if (ask) toast(/iPhone|iPad/.test(navigator.userAgent) ? "On iPhone, add the dashboard to the Home Screen first (Share → Add to Home Screen)" : "This browser can’t show alerts – use Chrome or Edge"); return; }
   var base = API.replace(/\/api$/, "");
   var go = function(){
@@ -2228,13 +2228,13 @@ function wtPush(ask, then){
       return api("/push/key").then(function(k){
         return reg.pushManager.getSubscription().then(function(sub){ return sub || reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: wtKey(k.key)}); });
       });
-    }).then(function(sub){ return api("/push/subscribe", {method: "POST", body: sub.toJSON()}); }).then(function(){ if (ask) { toast("Alerts are on for this device"); api("/push/test", {method: "POST"}).catch(function(){}); } if (then) then(); })
+    }).then(function(sub){ var b = sub.toJSON(); if (pop !== undefined) b.pop = pop; return api("/push/subscribe", {method: "POST", body: b}); }).then(function(){ if (ask) { toast("Alerts are on for this device"); api("/push/test", {method: "POST"}).catch(function(){}); } if (then) then(); })
       .catch(function(e){ if (ask) fail(e); });
   };
   if (Notification.permission === "granted") go();
   else if (ask) Notification.requestPermission().then(function(p){ if (p === "granted") go(); else { toast("Alerts were not allowed"); if (then) then(); } });
 }
-if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function(e){ if (e.data && e.data.wt) { if (/#activity/.test(e.data.url || "") && S.me && (S.me.manager || S.me.me.role === "hr")) { S.tab = S.me.manager ? "ongoing" : "activity"; render(); } else wtCheck(); } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function(e){ if (e.data && e.data.wt) { S.alAt = 0; if (/#activity/.test(e.data.url || "") && S.me && (S.me.manager || S.me.me.role === "hr")) { S.tab = S.me.manager ? "ongoing" : "activity"; render(); } else wtCheck(); } });
 function wtNotify(text){
   try { if ("Notification" in window && Notification.permission === "granted" && (document.hidden || !document.hasFocus())) { var n = new Notification("Govianu", {body: text, icon: API.replace(/\/api$/, "") + "/icon-180.png", tag: "wt-now", requireInteraction: true}); n.onclick = function(){ window.focus(); n.close(); }; } } catch (e) {}
 }
@@ -2258,6 +2258,8 @@ function pipOk(){ return "documentPictureInPicture" in window; }
 // program instead. The extension says hello to the page; S.ext = {paired, uid} once it has.
 function ghKey(){ return "gh_done_" + (S.me && S.me.me ? S.me.me.id : ""); }
 var GH_MOBILE = /Mobile|Android|iPhone|iPad/.test(navigator.userAgent), GH_WIN = /Windows/.test(navigator.userAgent) && !GH_MOBILE;
+// Android (a Primebook laptop, an Android tablet or phone): Chrome there takes no extensions – the pop-ups come as notifications
+var GH_ANDROID = /Android/.test(navigator.userAgent) && !/iPhone|iPad/.test(navigator.userAgent);
 function ghBase(){ return location.origin + API.replace(/\/api$/, ""); }
 function ghPost(m){ m.gh = "page"; window.postMessage(m, location.origin); }
 window.addEventListener("message", function(e){
@@ -2280,13 +2282,35 @@ function pipBtn(){
   var b = document.getElementById("pipbtn"), done = false;
   try { done = !!localStorage.getItem(ghKey()); } catch (e) {}
   if (S.me && S.ext && !S.ext.paired) ghPair();
-  if (!S.me || GH_MOBILE || (S.ext && S.ext.paired) || done) { if (b) b.remove(); return; }
+  if (!S.me || (GH_MOBILE && !(GH_ANDROID && window.innerWidth >= 800)) || (S.ext && S.ext.paired) || done) { if (b) b.remove(); return; }
   if (b) return;
   b = document.createElement("button"); b.id = "pipbtn"; b.type = "button"; b.className = "pipbtn"; b.textContent = "🔔 Get pop-ups on this laptop";
   b.title = "The 3-hour check and new lead alerts pop up on top of the screen – even when the dashboard is closed";
   b.onclick = ghOpen; document.body.appendChild(b);
 }
+// Android: the same pop-ups as notifications – a new lead alert or the 3-hour check shows on top of the screen even with
+// Chrome in the background; tapping it opens the dashboard with the same pop-up (assign + WhatsApp, or the update box)
+function ghAndroid(){
+  var d = document.getElementById("ghdlg");
+  if (!d) { d = document.createElement("dialog"); d.id = "ghdlg"; d.className = "ghdlg"; document.body.appendChild(d); }
+  var draw = function(on){
+    var st = wtPushState();
+    d.innerHTML = '<h3>Pop-ups on this device</h3>' + (on ? '<p><b>Pop-ups are on for this device.</b> New lead alerts (with Give to… and WhatsApp) and the 3-hour check pop up as alerts on top of the screen – tap one and the dashboard opens with the pop-up.</p>' :
+      '<p>Chrome on this device (Primebook / Android) can’t take the Govianu extension, so the pop-ups come as alerts on top of the screen instead. A new lead alert or the 3-hour check shows up even when you are in another app; tap it and the dashboard opens with the same pop-up – give the lead to someone and send it on WhatsApp, or write your update.</p>') +
+      '<ol><li>' + (on ? 'Done: alerts are allowed.' : 'Tap <b>Turn on pop-ups</b> and choose <b>Allow</b>.') + '</li><li>Chrome menu <b>⋮</b> → <b>Add to home screen</b> (or <b>Install app</b>) – the dashboard then opens like an app.</li><li>Leave Chrome running in the background (don’t swipe it away). If alerts stop: Settings → Apps → Chrome → Notifications on, and Battery not restricted.</li></ol>' +
+      (st === "blocked" ? '<p class="muted" style="color:var(--bad)">Alerts are blocked for this site: tap the lock next to the address → Permissions → Notifications → Allow, then try again.</p>' : st === "none" ? '<p class="muted" style="color:var(--bad)">This browser can’t show alerts – open the dashboard in Chrome.</p>' : "") +
+      '<p class="muted">Nothing pops up before you log in for the day or after you log out.</p>' +
+      '<div class="ghbtns">' + (on ? '<button class="btn" type="button" id="gatest">Send a test</button>' : '<button class="btn" type="button" id="gaon">Turn on pop-ups</button>') + '<button class="btn ghost" type="button" id="ghoff">Switch off</button><button class="btn ghost" type="button" id="ghx">Close</button></div>';
+    d.querySelector("#ghx").onclick = function(){ d.close(); };
+    d.querySelector("#ghoff").onclick = function(){ api("/helper/off", {method: "POST"}).then(function(){ try { localStorage.removeItem(ghKey()); } catch (e) {} toast("Switched off"); d.close(); pipBtn(); }).catch(fail); };
+    var b = d.querySelector("#gaon"); if (b) b.onclick = function(){ b.disabled = true; wtPush(true, function(){ api("/push/pop").then(function(x){ if (x.on) { try { localStorage.setItem(ghKey(), String(Date.now())); } catch (e) {} toast("Pop-ups are on – a test alert is on its way"); pipBtn(); } draw(x.on); }).catch(function(){ draw(false); }); }, true); };
+    var t = d.querySelector("#gatest"); if (t) t.onclick = function(){ api("/push/test", {method: "POST"}).then(function(x){ toast(x.sent ? "Test sent – it should pop up in a few seconds" : "Could not reach this device – tap Switch off, then turn it on again"); }).catch(fail); };
+  };
+  draw(false); if (!d.open) d.showModal();
+  api("/push/pop").then(function(x){ if (x.on && wtPushState() === "on") draw(true); }).catch(function(){});
+}
 function ghOpen(){
+  if (GH_ANDROID) return ghAndroid();
   var d = document.getElementById("ghdlg"), store = S.me && S.me.chromeExt;
   if (!d) { d = document.createElement("dialog"); d.id = "ghdlg"; d.className = "ghdlg"; document.body.appendChild(d); }
   var on = S.ext && S.ext.paired;
@@ -2422,6 +2446,7 @@ function hubFresh(){
   if (document.hidden || (!typing && !busy && Date.now() - (S.lastKey || 0) > 60000)) location.reload();
 }
 setInterval(hubFresh, 30000);
+document.addEventListener("visibilitychange", function(){ if (!document.hidden && S.me) { S.alAt = 0; wtCheck(); } });
 document.addEventListener("visibilitychange", hubFresh);
 // the Google Sheet every potential is written to (MyOperator calls, re-approach, website enquiries)
 function potBox(){
@@ -4056,7 +4081,7 @@ function helpPage(){
     var gv = document.getElementById("gvid"); gv.onerror = function(){ gv.hidden = true; document.getElementById("gvmiss").hidden = false; };
     wire(); return;
   }
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Guidance</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div>' + (!GH_MOBILE ? '<button class="btn" type="button" id="gdpop">🔔 Pop-ups on this laptop</button>' : '') + '</div>' + gtabs +
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Guidance</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div>' + (!GH_MOBILE || GH_ANDROID ? '<button class="btn" type="button" id="gdpop">🔔 Pop-ups on this ' + (GH_MOBILE && window.innerWidth < 800 ? "phone" : "laptop") + '</button>' : '') + '</div>' + gtabs +
     '<section class="card vidcard"><div class="vhead"><b>Govianu CRM – employee training</b><span>3 min · with sound</span></div>' +
       '<div class="vbox"><video id="hvid" controls preload="metadata" playsinline poster="' + base + '/how-it-works.jpg?v=7" src="' + base + '/how-it-works.mp4?v=7"></video></div>' +
       '<div class="chaps" role="list">' + chaps.map(function(c, i){ return '<button type="button" role="listitem" data-ch="' + i + '">' + esc(c[1]) + " <span>" + mmss(c[0]) + "</span></button>"; }).join("") + "</div></section>" +

@@ -4,7 +4,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   e.waitUntil(fetch('./api/push/next', { credentials: 'include', cache: 'no-store' }).then((r) => r.json()).catch(() => ({})).then((m) =>
-    self.registration.showNotification(m.title || 'Govianu', { body: m.body || 'Open the dashboard', tag: m.tag || 'govianu', renotify: true, requireInteraction: true, icon: 'icon-180.png', badge: 'icon-32.png', data: { url: m.url || './' } })));
+    self.registration.showNotification(m.title || 'Govianu', { body: m.body || 'Open the dashboard', tag: m.tag || 'govianu', renotify: true, requireInteraction: true, vibrate: [200, 100, 200], icon: 'icon-180.png', badge: 'icon-32.png', data: { url: m.url || './' } })));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

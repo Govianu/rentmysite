@@ -834,6 +834,10 @@ function helperUser(req) {
 // (db.settings.leadPopup) – until then, the people who assign re-approach potentials. Everyone else gets only the email.
 const popupIds = () => (Array.isArray(db.settings.leadPopup) ? db.settings.leadPopup : govOf().reachLeadIds()).filter((id) => userById(id));
 // pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
+// a lead alert / good worker as a notification on the devices that take the pop-ups that way; tap → the dashboard pop-up
+function popPush(u, title) {
+  worktime.pushTo(u.id, { title: title || 'New lead alert', body: 'Tap to open it on the dashboard.', tag: 'lead-pop', url: './' }, { pop: true }).catch(() => null);
+}
 function myAlerts(u) {
   const leads = popupIds().includes(u.id); // lead alerts: only the people picked; a good worker from the labour network: whoever it was sent to
   const s = u.role === 'admin' ? null : worktime.state(u);
@@ -1483,7 +1487,9 @@ async function alertMailSweep() {
     const items = list.map(({ n, m, kind, failed }) => ({ id: n.id, at: n.at, kind, failed, phone: n.phone || '', title: `${KIND_NAME[kind]}${custName(n) ? ' – ' + custName(n) : n.phone ? ' – ' + phoneText(n.phone) : ''}`, text: cardFor(n.text, n.phone, n.at).text.slice(0, 3000) }));
     const bad = items.filter((x) => x.failed).length;
     db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((x) => now() - x.at < 3 * 864e5), ...items].slice(-30);
-    // no phone/browser notification – the big pop-up on the dashboard (and the keep-on-top window) is the alert
+    // no phone/browser notification – the big pop-up on the dashboard (and the keep-on-top window) is the alert –
+    // except on a device that takes the pop-ups as notifications (Android laptop): tapping it opens that pop-up
+    if (myAlerts(u).length) popPush(u, items.length === 1 ? items[0].title : `${items.length} new lead alerts`);
     if (u.email) deliver(u.email, items.length === 1 ? `Govianu alert: ${items[0].title}` : `${items.length} Govianu lead alerts`,
       items.map((x) => x.text).join('\n\n──────────────────────\n\n') +
       `\n\n\n${bad ? `(WhatsApp could not deliver ${bad === items.length ? (items.length === 1 ? 'this' : 'these') : bad + ' of these'} – sent by email.) ` : ''}Dashboard: https://hub.govianu.com/crm`).catch((e) => console.error('[alert mail]', e.message));
@@ -1628,7 +1634,8 @@ router.post('/api/helper/new', h((req, res) => {
   res.type('text/plain').send(helperSetup(base, key));
 }));
 router.get('/api/helper/mine', h((req) => ({ devices: (db.helpers || []).filter((x) => x.uid === req.u.id).map((x) => ({ id: x.id, at: x.at, seen: x.seen || null })) })));
-router.post('/api/helper/off', h((req) => { db.helpers = (db.helpers || []).filter((x) => x.uid !== req.u.id); save(); return { ok: true }; }));
+router.post('/api/helper/off', h((req) => { db.helpers = (db.helpers || []).filter((x) => x.uid !== req.u.id); for (const s of db.pushSubs || []) if (s.uid === req.u.id) delete s.pop; save(); return { ok: true }; }));
+router.get('/api/push/pop', h((req) => ({ on: worktime.popOn(req.u.id) })));
 router.post('/api/my-alerts/seen', h((req) => { for (const x of db.alertInbox?.[req.u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 router.post('/api/interviews/send-good', h(async (req) => { if (!canAssign(req.u)) throw err(403, 'HR or admin only'); return ivSendGood(req.u.name + ' (rated 3.5+)', req.u.id); }));
 setInterval(() => {
@@ -2534,7 +2541,7 @@ labourOf().setHooks({ good: async (r) => {
   const mailTo = labourWho().map((u) => u.email).filter(Boolean);
   if (mailTo.length) await deliver(mailTo.join(', '), `Labour network: ${title}`, `The WhatsApp assistant found a worker who wants to work with us and looks good.\n\n${text}\n\nArchitecture / site team: please call them and follow up.\nThe whole chat: Govianu dashboard → Department → Labour network (admin: Interviews → Labour network).\nhttps://hub.govianu.com/crm`).catch((e) => console.error('[labour mail]', e.message));
   db.alertInbox ||= {};
-  for (const u of new Map([...labourWho(), ...labourTeam()].map((u) => [u.id, u])).values()) db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((y) => now() - y.at < 3 * 864e5), { id: 'lab-' + r.phone, at: now(), kind: 'labour', title, text: text + '\n\nPlease call them and follow up (Department → Labour network).' }].slice(-30);
+  for (const u of new Map([...labourWho(), ...labourTeam()].map((u) => [u.id, u])).values()) { db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((y) => now() - y.at < 3 * 864e5), { id: 'lab-' + r.phone, at: now(), kind: 'labour', title, text: text + '\n\nPlease call them and follow up (Department → Labour network).' }].slice(-30); if (myAlerts(u).length) popPush(u, title); }
   save();
 } });
 const labourErr = (fn) => h(async (req) => { try { return await fn(req); } catch (e) { throw e.status ? e : err(400, e.message); } });
