@@ -1251,11 +1251,17 @@ router.post('/api/holiday', mgr, h((req) => {
 router.post('/api/attendance/fix', mgr, h((req) => {
   const { uid: who, date, inTime, outTime, note } = req.body;
   if (!userById(who) || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw err(400, 'Choose the employee and the date');
+  // only the times filled in change: a blank box keeps what is saved (the form used to send 09:30 / 18:30 by default,
+  // which logged people out at 6:30 when only the in time was fixed); outTime null = not logged out yet
+  const tm = (t) => (/^\d{2}:\d{2}$/.test(String(t || '')) ? String(t) : '');
+  const at = (t) => new Date(`${date}T${t}:00+05:30`).getTime();
+  if (!tm(inTime) && !tm(outTime) && outTime !== null && !String(note || '').trim()) throw err(400, 'Fill the in or out time to change');
   let a = db.attendance.find((x) => x.uid === who && x.date === date);
+  const inMs = tm(inTime) ? at(tm(inTime)) : a?.in, outMs = outTime === null ? undefined : tm(outTime) ? at(tm(outTime)) : a?.out;
+  if (inMs && outMs && outMs <= inMs) throw err(400, 'The out time must be after the in time');
   if (!a) { a = { id: uid(), uid: who, date }; db.attendance.push(a); }
-  const at = (t) => (t ? new Date(`${date}T${t}:00+05:30`).getTime() : undefined);
-  if (inTime !== undefined) a.in = at(inTime);
-  if (outTime !== undefined) a.out = at(outTime);
+  if (inMs) a.in = inMs;
+  if (outTime === null) { delete a.out; delete a.early; delete a.earlyOk; } else if (outMs) a.out = outMs;
   a.fixedBy = req.u.name; a.note = String(note || ''); save();
   return a;
 }));
