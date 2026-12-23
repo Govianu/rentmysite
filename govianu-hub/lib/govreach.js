@@ -38,7 +38,8 @@ const st = () => (db.govReach ||= { settings: { on: false, perDay: 100, months: 
 function senders() {
   const off = settings().off || {}, out = [];
   if (myop.sendKey('govianu') || myop.DRY_RUN) out.push({ key: 'govianu', number: MAIN_NUMBER() });
-  for (const n of myop.reachNumbers()) out.push({ key: 'govianu@' + n.id, number: n.number });
+  const labour = db.labour?.settings?.from || ''; // the labour network's own number: workers only, never customers
+  for (const n of myop.reachNumbers()) if ('govianu@' + n.id !== labour) out.push({ key: 'govianu@' + n.id, number: n.number });
   return out.map((x) => ({ ...x, on: !off[x.key], paused: (settings().pausedNumbers || {})[x.key] || '' }));
 }
 const settings = () => st().settings;

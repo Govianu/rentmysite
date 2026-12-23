@@ -304,7 +304,7 @@ async function handleWhatsApp(ev) {
   const isStaff = employeePhones().has(phone);
   const find = () => db.messages.find((m) => (p.id && m.myopId === p.id) || (p.metadata?.myop_ref_id && m.refId === p.metadata.myop_ref_id));
   // a worker from the labour network list (lib/labour.js): their chat is kept there, away from Sales
-  if (!isStaff && require('./labour').handle(ev.event_type, phone, { p, conv, text: () => textOf(p.data) })) return save();
+  if (!isStaff && require('./labour').handle(ev.event_type, phone, { p, conv, text: () => textOf(p.data), wid: String(p.phone_number_id || ev.system_identifier || '') })) return save();
 
   switch (ev.event_type) {
     case 'message.received': {

@@ -1,7 +1,8 @@
 // Labour network: construction workers and contractors in the labour sheet (one tab per trade – civil, shuttering,
-// plumbing, painting …) are messaged on WhatsApp from the Govianu number: "we have a project and need a <trade> –
-// would you like to work with us?" (an approved template; WhatsApp allows nothing else as a first message).
-// When they reply, the assistant chats with them (casual, short, their language) and collects their details:
+// plumbing, painting …) are messaged on WhatsApp from the number picked in the settings (a SIM bought for this, on the
+// WhatsApp API; else the Govianu number): only a casual "Hi Ravi, how are you doing?" (an approved template – WhatsApp
+// allows nothing else as a first message). When they reply, the assistant says we have a project and need a good team
+// for their trade, and chats with them (casual, short, their language) and collects their details:
 // trade, experience, rate, team, area, when they can start. It rates them against our labour price list; a good one
 // (4 or 5 out of 5) is emailed to the people picked in the settings and pops up for the Architecture and Site Engineer
 // teams, who follow up. Nothing is sent until someone presses Start; then at most perDay a day, in office hours.
@@ -9,9 +10,9 @@
 const { db, save, now, normPhone } = require('./store');
 const myop = require('./myop');
 
-const TPL_NAME = 'govianu_labour_v1';
-const TPL_TEXT = 'Hi {{name}}, this is Govianu, a construction and real estate company in Bengaluru. We have a project coming up and need a good team for {{trade}}. Would you like to work with us? Just reply here and we will share the details.';
-const TEMPLATE = { name: TPL_NAME, language: 'en', category: 'marketing', type: 'template', components: [{ type: 'BODY', format: 'TEXT', text: TPL_TEXT, example: { name: 'Ravi', trade: 'shuttering work' } }] };
+const TPL_NAME = 'govianu_labour_hi_v1';
+const TPL_TEXT = 'Hi {{name}}, how are you doing?';
+const TEMPLATE = { name: TPL_NAME, language: 'en', category: 'marketing', type: 'template', components: [{ type: 'BODY', format: 'TEXT', text: TPL_TEXT, example: { name: 'Ravi' } }] };
 const OPT_OUT = /^\s*(stop|unsubscribe|not interested|no thanks|no|not now|remove me|don'?t message)[\s.!]*$/i;
 // tabs that are not workers (price lists, meetings, empty sheets) are never offered; material suppliers start unticked
 const NEVER = /price\s*list|meeting|pan\s*details|^sheet\s*\d+$|interview$/i;
@@ -41,7 +42,12 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kol
 const istNow = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })); return { min: d.getHours() * 60 + d.getMinutes(), day: d.getDay() }; };
 const OFFICE = () => { const t = istNow(); return t.day !== 0 && t.min >= 10 * 60 && t.min < 19 * 60; };
 const firstName = (n) => { const s = clean(n); if (!s || BUSINESS.test(s)) return 'there'; const f = s.split(/\s+/)[0]; return /^[A-Za-z][A-Za-z.]{1,20}$/.test(f) ? f[0].toUpperCase() + f.slice(1).toLowerCase() : 'there'; };
-const sendKey = () => myop.sendKey('govianu') || (myop.DRY_RUN ? 'govianu' : '');
+const mainKey = () => myop.sendKey('govianu') || (myop.DRY_RUN ? 'govianu' : '');
+// the number the workers are written to from: the one picked in the settings ('govianu@<id>', added under Re-approach →
+// WhatsApp numbers), else the Govianu number. Templates belong to that number's WhatsApp account.
+const sendKey = () => { const f = settings().from; return f && (myop.sendKey(f) || (myop.DRY_RUN && myop.reachNumbers().some((n) => 'govianu@' + n.id === f))) ? f : mainKey(); };
+const tplKey = () => (myop.ownReach(sendKey()) ? sendKey() : mainKey());
+const numbers = () => [{ key: '', number: String(process.env.GOVIANU_WA_NUMBER || '8069156374').replace(/\D/g, '').slice(-10), label: 'Govianu number' }, ...myop.reachNumbers().map((n) => ({ key: 'govianu@' + n.id, number: n.number, label: '' }))];
 const sheetIdOf = (link) => (String(link || '').match(/\/d\/([A-Za-z0-9_-]{20,})/) || [])[1] || (/^[A-Za-z0-9_-]{25,}$/.test(String(link || '').trim()) ? String(link).trim() : '');
 
 // ── the sheet (read with the hub's Google service account, like the re-approach) ──
@@ -121,13 +127,13 @@ async function importRows() {
 // ── sending ──
 async function templateStatus() {
   if (myop.DRY_RUN) return tplTest.status || 'approved';
-  const list = await myop.listTemplates(sendKey()).catch(() => null);
+  const list = await myop.listTemplates(tplKey()).catch(() => null);
   return list ? String(list.find((t) => t.name === TPL_NAME)?.status || 'not created').toLowerCase() : 'unknown';
 }
 const tplTest = {};
 async function createTemplate() {
   if (!sendKey()) throw new Error('The Govianu WhatsApp number is not set up on the hub');
-  try { await myop.createTemplate(TEMPLATE, sendKey()); } catch (e) { if (!/exist/i.test(e.message)) throw e; }
+  try { await myop.createTemplate(TEMPLATE, tplKey()); } catch (e) { if (!/exist/i.test(e.message)) throw e; }
   return { name: TPL_NAME, status: await templateStatus() };
 }
 const nextQueued = () => Object.values(st().rows).filter((r) => r.status === 'queued' && tabOn(r.tab)).sort((a, b) => a.addedAt - b.addedAt)[0];
@@ -150,8 +156,9 @@ async function sendOne(r) {
   const s = st(), name = firstName(r.name);
   if (s.day.date !== today()) s.day = { date: today(), n: 0 };
   try {
-    const res = await myop.sendTemplate(r.phone, TPL_NAME, { body: { name, trade: r.trade }, brand: sendKey() });
-    r.chat.push({ id: res.messageId, ref: res.refId, dir: 'out', by: 'campaign', text: TPL_TEXT.replace('{{name}}', name).replace('{{trade}}', r.trade), at: now(), status: 'queued' });
+    const res = await myop.sendTemplate(r.phone, TPL_NAME, { body: { name }, brand: sendKey() });
+    r.chat.push({ id: res.messageId, ref: res.refId, dir: 'out', by: 'campaign', text: TPL_TEXT.replace('{{name}}', name), at: now(), status: 'queued' });
+    r.from = sendKey();
     Object.assign(r, { status: 'sent', sentAt: now() });
     s.day.n++;
   } catch (e) {
@@ -165,8 +172,13 @@ async function sendOne(r) {
 
 // ── their replies (called by engine.handleWhatsApp before anything else; true = handled here) ──
 const aiTimers = new Map();
-function handle(type, phone, { p = {}, conv = {}, text = () => '' } = {}) {
-  const r = st().rows[phone];
+function handle(type, phone, { p = {}, conv = {}, text = () => '', wid = '' } = {}) {
+  let r = st().rows[phone];
+  // a worker writing to the labour number on their own (someone passed it on): they join the list
+  const toLabour = Boolean(settings().from && wid && myop.viaOfWaId(wid) === settings().from);
+  if ((!r || !r.sentAt) && toLabour && type === 'message.received' && !db.leads[phone]) {
+    r = st().rows[phone] = { ...(r || {}), phone, name: clean(conv.customer_name).slice(0, 80) || (r || {}).name || '', tab: (r || {}).tab || 'Wrote to us', trade: (r || {}).trade || '', rate: (r || {}).rate || '', area: (r || {}).area || '', notes: (r || {}).notes || '', status: 'replied', addedAt: (r || {}).addedAt || now(), sentAt: now(), inbound: true, chat: (r || {}).chat || [] };
+  }
   if (!r || !r.sentAt) return false;
   const find = () => r.chat.find((m) => (p.id && m.id === p.id) || (p.metadata?.myop_ref_id && m.ref === p.metadata.myop_ref_id));
   if (type === 'message.received') {
@@ -234,11 +246,14 @@ async function draftReply(r) {
     verdict: z.string().describe('one short line for our site team: who they are, their rate compared with our price list, and whether to call them'),
   });
   const set = settings(), chat = r.chat.slice(-40).map((m) => `${m.dir === 'in' ? 'Worker' : 'Govianu'}: ${m.text}`).join('\n');
-  const system = `You are the Govianu site team's assistant, chatting on WhatsApp with a construction worker or contractor from our labour network list. Govianu is a construction and real estate company in Bengaluru. We messaged them first to ask if they would like to work with us.
+  const system = `You are the Govianu site team's assistant, chatting on WhatsApp with a construction worker or contractor from our labour network list. Govianu is a construction and real estate company in Bengaluru. ${r.inbound ? 'They wrote to this number on their own (someone may have passed it on).' : 'Our first message was only a casual "Hi, how are you doing?" – it did not say who we are or why.'}
+
+## Your first reply
+${r.inbound ? 'Greet them, ask what work they do' : `Answer their reply naturally (if they say "fine, who is this?", answer that), then get to the point in the same message: we have a construction project and need a good team for ${r.trade || 'construction work'} – are they free to take it up?`} Keep it like a supervisor texting, e.g. "Good bro! We have a building project in Bengaluru and need a good shuttering team. Are you free to take it up?" Say you are from Govianu when they ask who this is, or when it helps them trust the message; never pretend to be someone else.
 
 ## The work
 ${clean(set.need) || 'Upcoming Govianu construction projects (residential buildings) in and around Bengaluru.'}
-What we have on file for them (from our sheet, may be old): trade ${r.trade}${r.rate ? `; rate noted earlier: ${r.rate}` : ''}${r.area ? `; area: ${r.area}` : ''}${r.notes ? `; notes: ${r.notes}` : ''}.
+What we have on file for them (from our sheet, may be old): trade ${r.trade || 'not known'}${r.rate ? `; rate noted earlier: ${r.rate}` : ''}${r.area ? `; area: ${r.area}` : ''}${r.notes ? `; notes: ${r.notes}` : ''}.
 
 ## What to find out, one question at a time
 1. Are they interested and free to take work now?
@@ -306,7 +321,7 @@ function view(r, { chat = false } = {}) {
 function stats() {
   const s = st(), rows = Object.values(s.rows), by = {};
   for (const r of rows) by[r.status] = (by[r.status] || 0) + 1;
-  return { settings: { ...s.settings, sheetId: undefined }, linked: Boolean(s.settings.sheetId), tabs: s.tabs.map((t) => ({ ...t, on: tabOn(t.title), material: MATERIAL.test(t.title) })), counts: by, total: rows.length,
+  return { settings: { ...s.settings, sheetId: undefined, from: sendKey() === mainKey() ? '' : sendKey() }, numbers: numbers(), linked: Boolean(s.settings.sheetId), tabs: s.tabs.map((t) => ({ ...t, on: tabOn(t.title), material: MATERIAL.test(t.title) })), counts: by, total: rows.length,
     today: s.day.date === today() ? s.day.n : 0, why: s.why?.text || '', lastImport: s.lastImport || null, prices: Boolean(s.prices), serviceEmail: serviceEmail(), template: { name: TPL_NAME, text: TPL_TEXT } };
 }
 // everyone who has been messaged (the queue is only counted); good ones first, then the newest chats
@@ -315,8 +330,9 @@ function list({ all = true } = {}) {
   return Object.values(st().rows).filter((r) => r.sentAt && (all || ['good', 'wants a call', 'details in', 'chatting', 'replied'].includes(r.status)))
     .sort((a, b) => rank(a) - rank(b) || (b.lastInAt || b.sentAt) - (a.lastInAt || a.sentAt)).slice(0, 400).map((r) => view(r));
 }
-function setSettings({ tabs, need, perDay, notify } = {}) {
+function setSettings({ tabs, need, perDay, notify, from } = {}) {
   const set = settings();
+  if (from !== undefined) { if (from && !numbers().some((n) => n.key === from)) throw new Error('Add that number under Re-approach → WhatsApp numbers first'); set.from = String(from || ''); }
   if (tabs && typeof tabs === 'object') for (const [k, v] of Object.entries(tabs)) if (st().tabs.some((t) => t.title === k)) set.tabs[k] = Boolean(v);
   if (need !== undefined) set.need = clean(need).slice(0, 800);
   if (perDay) set.perDay = Math.max(1, Math.min(250, Math.round(+perDay)));
@@ -339,4 +355,4 @@ function start() {
 }
 
 module.exports = { TPL_NAME, TPL_TEXT, TEMPLATE, tradeOf, firstName, pickTab, columns, sheetIdOf, link, importRows, templateStatus, createTemplate, sendTick, sendOne, handle, aiReply, view, stats, list, setSettings, setOn, reply, setAi, followed, row, start,
-  setHooks: (h) => { hooks = { ...hooks, ...h }; }, setApi: (f) => { api = f; }, setDraft: (f) => { draft = f; }, tplTest, OFFICE };
+  numbers, sendKey, setHooks: (h) => { hooks = { ...hooks, ...h }; }, setApi: (f) => { api = f; }, setDraft: (f) => { draft = f; }, tplTest, OFFICE };
