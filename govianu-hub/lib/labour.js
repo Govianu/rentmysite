@@ -138,7 +138,17 @@ async function createTemplate() {
   try { await myop.createTemplate(TEMPLATE, tplKey()); } catch (e) { if (!/exist/i.test(e.message)) throw e; }
   return { name: TPL_NAME, status: await templateStatus() };
 }
-const nextQueued = () => Object.values(st().rows).filter((r) => r.status === 'queued' && tabOn(r.tab)).sort((a, b) => (b.batch || 0) - (a.batch || 0) || a.addedAt - b.addedAt || (a.seq || 0) - (b.seq || 0))[0];
+// rows imported before batches existed: one batch per import, told apart by a gap of over 10 minutes in addedAt
+function batchOld() {
+  const s = st(), old = Object.values(s.rows).filter((r) => r.batch == null && r.addedAt).sort((a, b) => a.addedAt - b.addedAt);
+  if (!old.length) return;
+  const base = Math.min(0, ...Object.values(s.rows).filter((r) => r.batch != null).map((r) => r.batch)) - 1000;
+  let b = base, last = 0, i = 0;
+  for (const r of old) { if (r.addedAt - last > 10 * 60_000) b++; last = r.addedAt; r.batch = b; r.seq = i++; }
+  // they were imported before any batched import, so they stay behind those
+  save();
+}
+const nextQueued = () => (batchOld(), Object.values(st().rows).filter((r) => r.status === 'queued' && tabOn(r.tab)).sort((a, b) => (b.batch || 0) - (a.batch || 0) || a.addedAt - b.addedAt || (a.seq || 0) - (b.seq || 0))[0]);
 async function sendTick() {
   const s = st(), set = settings();
   const idle = (why) => { s.why = why ? { at: now(), text: why } : null; return null; };
@@ -356,5 +366,5 @@ function start() {
   setInterval(() => { if (settings().sheetId && now() - (st().importedAt || 0) > 20 * 3600_000) importRows().catch((e) => console.error('[labour import]', e.message)); }, 60 * 60_000).unref();
 }
 
-module.exports = { TPL_NAME, TPL_TEXT, TEMPLATE, tradeOf, firstName, pickTab, columns, sheetIdOf, link, importRows, templateStatus, createTemplate, sendTick, sendOne, handle, aiReply, view, stats, list, setSettings, setOn, reply, setAi, followed, row, start,
+module.exports = { TPL_NAME, nextQueued, TPL_TEXT, TEMPLATE, tradeOf, firstName, pickTab, columns, sheetIdOf, link, importRows, templateStatus, createTemplate, sendTick, sendOne, handle, aiReply, view, stats, list, setSettings, setOn, reply, setAi, followed, row, start,
   numbers, sendKey, setHooks: (h) => { hooks = { ...hooks, ...h }; }, setApi: (f) => { api = f; }, setDraft: (f) => { draft = f; }, tplTest, OFFICE };
