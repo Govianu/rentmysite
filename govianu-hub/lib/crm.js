@@ -855,14 +855,20 @@ router.get('/helper.ps1', (req, res) => res.set('Cache-Control', 'no-store').typ
 // the Chrome extension (every laptop): a zip to load in chrome://extensions, until it is on the Chrome Web Store
 router.get('/govianu-popups.zip', (req, res) => res.set('Cache-Control', 'no-store').type('application/zip').sendFile(path.join(__dirname, '..', 'public', 'govianu-popups.zip')));
 router.get('/helper-install.ps1', (req, res) => res.set('Cache-Control', 'no-store').type('text/plain; charset=utf-8').sendFile(path.join(__dirname, '..', 'public', 'govianu-helper-install.ps1')));
+// the Windows program compares this with its own copy and restarts itself (start.ps1 fetches the new one) when it changed
+let hv = { at: 0, ver: '' };
+function helperVer() {
+  try { const f = path.join(__dirname, '..', 'public', 'govianu-helper.ps1'), m = require('fs').statSync(f).mtimeMs; if (m !== hv.at) hv = { at: m, ver: crypto.createHash('sha256').update(require('fs').readFileSync(f)).digest('hex') }; } catch { /* no file */ }
+  return hv.ver;
+}
 router.get('/api/helper/state', h((req) => {
   const u = helperUser(req), s = worktime.state(u);
   const line = s.loggedOut ? 'logged out for the day' : !s.working ? 'not logged in for the day' : s.checkDue ? '3-hour check due' : s.dueAt ? 'next check ' + T12(s.dueAt) : 'on';
   const al = alertsFor(u);
   return { name: u.name, email: u.email || '', working: s.working, loggedOut: s.loggedOut, checkDue: Boolean(s.checkDue), checkEvery: s.checkEvery || 180, dueAt: s.dueAt, line,
-    alerts: al.items.slice(-10).map((x) => ({ id: x.id, at: x.at, title: x.title, text: x.text, phone: x.phone || '', assign: Boolean(x.assign), who: x.who || '', givenTo: x.givenTo || '' })), team: al.team };
+    alerts: al.items.slice(-10).map((x) => ({ id: x.id, at: x.at, title: x.title, text: x.text, phone: x.phone || '', assign: Boolean(x.assign), who: x.who || '', givenTo: x.givenTo || '', enq: x.enq || '' })), team: al.team, ver: helperVer() };
 }));
-router.post('/api/helper/assign', express.json(), h(async (req) => popupAssign(helperUser(req), String(req.body?.phone || ''), String(req.body?.uid || ''))));
+router.post('/api/helper/assign', express.json(), h(async (req) => popupAssign(helperUser(req), String(req.body?.phone || ''), String(req.body?.uid || ''), String(req.body?.enq || ''))));
 router.post('/api/helper/now', express.json(), h((req) => { const u = helperUser(req); worktime.checkIn(u, { did: req.body?.did, next: req.body?.next }); return { ok: true }; }));
 router.post('/api/helper/seen', h((req) => { const u = helperUser(req); for (const x of db.alertInbox?.[u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 
@@ -1492,9 +1498,17 @@ router.post('/api/potsheet', mgr, h(async (req) => {
 }));
 // pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
 // for the people who assign: a caller nobody has yet gets an Assign box in the pop-up (dashboard, Windows program, Chrome)
+const webEnqFor = (phone, at) => (db.webEnq || []).filter((e) => !e.hidden && tail10(e.phone) === tail10(phone)).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
 function alertsFor(u) {
   const can = isManager(u) || reachMgr(u), seen = new Set();
   const items = myAlerts(u).map((x) => {
+    if (can && x.kind === 'web' && x.phone) { // a website enquiry: its own list (Website enquiries), given out the same way
+      const e = webEnqFor(x.phone, x.at);
+      if (!e) return x;
+      if (e.salesId) return { ...x, givenTo: userById(e.salesId)?.name || 'someone' };
+      if (seen.has('w' + e.id)) return x; seen.add('w' + e.id);
+      return { ...x, assign: true, who: e.name || phoneText(e.phone), enq: e.id };
+    }
     const lead = x.phone && hubDb().leads[x.phone];
     if (!lead || !can || x.kind === 'labour' || !govOf().everGov(lead) || lead.spam || lead.govRemoved) return x;
     if (lead.salesId) return { ...x, givenTo: lead.salesName || 'someone' };
@@ -1504,8 +1518,15 @@ function alertsFor(u) {
   return { items, team: items.some((x) => x.assign) ? govOf().salesTeam().map((t) => ({ id: t.id, name: t.name })) : [] };
 }
 // give a caller to someone in Sales from a pop-up; the lead card comes back, to send to a WhatsApp group
-async function popupAssign(u, phone, to) {
+async function popupAssign(u, phone, to, enq) {
   if (!isManager(u) && !reachMgr(u)) throw err(403, 'Only the people who assign leads can do this');
+  if (enq) {
+    const e = (db.webEnq || []).find((x) => x.id === enq);
+    if (!e || e.hidden) throw err(404, 'This enquiry is not on the list any more');
+    if (e.salesId) throw err(409, `Already given to ${userById(e.salesId)?.name || 'someone'}`);
+    const r = await webenq.assign(e.id, to, u.name);
+    return { ok: true, given: r.salesName, card: cardFor('website enquiry', e.phone, e.at).text };
+  }
   const lead = hubDb().leads[require('./store').normPhone(phone) || phone];
   if (!lead || !govOf().everGov(lead)) throw err(404, 'This lead is not on the list any more');
   if (lead.salesId) throw err(409, `Already given to ${lead.salesName || 'someone'}`);
@@ -1515,6 +1536,7 @@ async function popupAssign(u, phone, to) {
   return { ok: true, given: lead.salesName, card: await assignCardText(lead, govOf().salesById(to), u.name).catch(() => '') };
 }
 router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', ...alertsFor(req.u) })));
+router.post('/api/my-alerts/assign', h((req) => popupAssign(req.u, String(req.body?.phone || ''), String(req.body?.uid || ''), String(req.body?.enq || ''))));
 // the pop-up helper's setup file for this person: a .cmd that writes the key, fetches the helper and starts it with Windows
 router.post('/api/helper/new', h((req, res) => {
   // the dashboard's address as the person's browser sees it (behind the web server this app only sees 127.0.0.1):

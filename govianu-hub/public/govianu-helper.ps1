@@ -153,7 +153,7 @@ function Show-Alerts($st) {
   $ok.Add_Click({ try { [void](Invoke-Hub 'POST' 'seen' @{}) } catch {}; Close-Alert })
   $fm.Controls.AddRange(@($tb, $ok))
   if ($canAsg) {
-    $script:asgPhone = [string]$asg[0].phone; $script:asgTeam = $team
+    $script:asgPhone = [string]$asg[0].phone; $script:asgEnq = [string]$asg[0].enq; $script:asgTeam = $team
     $lb = New-Object System.Windows.Forms.Label; $lb.Text = 'Give ' + [string]$asg[0].who + ' to:'; $lb.Font = New-Font 10.5 $true; $lb.SetBounds(24, 386, 610, 22)
     $script:asgBox = New-Object System.Windows.Forms.ComboBox; $script:asgBox.DropDownStyle = 'DropDownList'; $script:asgBox.Font = New-Font 11 $false; $script:asgBox.SetBounds(24, 410, 250, 30)
     foreach ($t in $team) { [void]$script:asgBox.Items.Add([string]$t.name) }
@@ -164,7 +164,7 @@ function Show-Alerts($st) {
       if ($i -lt 0) { [void][System.Windows.Forms.MessageBox]::Show('Choose who to give it to.', 'Govianu'); return }
       $uid = [string]$script:asgTeam[$i].id; $script:asgBtn.Enabled = $false; $script:asgBtn.Text = 'Assigning...'
       try {
-        $r = Invoke-Hub 'POST' 'assign' @{ phone = $script:asgPhone; uid = $uid }
+        $r = Invoke-Hub 'POST' 'assign' @{ phone = $script:asgPhone; uid = $uid; enq = $script:asgEnq }
         $script:asgBtn.Text = 'Given to ' + [string]$r.given
         $card = [string]$r.card
         if (-not $card) { $card = 'Given to ' + [string]$r.given + ': +' + $script:asgPhone }
@@ -181,12 +181,30 @@ function Show-Alerts($st) {
   $tb.SelectionLength = 0
 }
 
+# a newer version on the dashboard: restart through start.vbs (start.ps1 downloads it) - at most every 30 minutes
+$script:myVer = ''
+try { $script:myVer = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash } catch {}
+$script:updTried = [datetime]::MinValue
+function Update-Self($st) {
+  $v = [string]$st.ver
+  if (-not $v -or -not $script:myVer -or $v -eq $script:myVer) { return $false }
+  if ($script:checkForm -or ((Get-Date) - $script:updTried).TotalMinutes -lt 30) { return $false }
+  $vbs = Join-Path $Dir 'start.vbs'
+  if (-not (Test-Path -LiteralPath $vbs)) { return $false }
+  $script:updTried = Get-Date
+  try { $script:mutex.ReleaseMutex(); $script:mutex.Dispose() } catch {}
+  Start-Process -FilePath (Join-Path $env:WINDIR 'System32\wscript.exe') -ArgumentList ('"' + $vbs + '"')
+  $tray.Visible = $false; [System.Windows.Forms.Application]::Exit()
+  return $true
+}
+
 function Invoke-Tick {
   if ($script:busy) { return }
   $script:busy = $true
   try {
     $st = Invoke-Hub 'GET' 'state' $null
     $script:gone = $false
+    if (Update-Self $st) { return }
     $tray.Text = ('Govianu pop-ups - ' + [string]$st.line).Substring(0, [math]::Min(63, ('Govianu pop-ups - ' + [string]$st.line).Length))
     $miState.Text = 'Govianu pop-ups are on - ' + [string]$st.name
     if ($st.checkDue -and (Get-Date) -ge $script:snoozeUntil) { Show-Check $st } elseif (-not $st.checkDue) { Close-Check }

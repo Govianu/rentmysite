@@ -46,7 +46,7 @@ async function assign(st) {
   if (!to) { $('aerr').textContent = 'Choose who gets this lead.'; $('to').focus(); return; }
   $('asg').disabled = true; $('aerr').textContent = '';
   try {
-    const r = await call('/api/helper/assign', { phone: a.phone, uid: to });
+    const r = await call('/api/helper/assign', { phone: a.phone, uid: to, enq: a.enq || '' });
     if (r.card) chrome.tabs.create({ url: 'https://wa.me/?text=' + encodeURIComponent(r.card) });
     $('aerr').style.color = '#1b8a55'; $('aerr').textContent = 'Given to ' + (r.given || 'them') + '.';
     setTimeout(load, 1500);

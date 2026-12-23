@@ -2446,7 +2446,7 @@ function alCheck(){
     d.className = "aldlg albigwrap";
     d.innerHTML = '<div class="alc albig" role="dialog" aria-modal="true" aria-labelledby="alh"><div class="albh" id="alh">' + (lab === n ? (n === 1 ? "Good worker found – please follow up" : n + " good workers found – please follow up") : n === 1 ? "New lead alert" : n + " new lead alerts") + "<small>Check your email" + (r.email ? " – " + esc(r.email) : "") + (bad ? " · WhatsApp could not deliver " + (bad === n ? (n === 1 ? "it" : "them") : bad + " of them") : "") + "</small></div>" +
       '<div class="alcards">' + r.items.slice(-3).reverse().map(function(x, i){ return '<div class="alcard' + (i === 0 ? " alnow" : "") + '"><span class="meta">' + (i === 0 && n > 1 ? "<b>Latest</b> · " : "") + time(x.at) + (x.title ? " · " + esc(x.title) : "") + "</span><pre>" + esc(x.text) + "</pre>" +
-        (x.assign ? '<div class="alasg"><select data-alto="' + esc(x.phone) + '" aria-label="Give to"><option value="">Give to…</option>' + (r.team || []).map(function(u){ return '<option value="' + esc(u.id) + '">' + esc(u.name) + "</option>"; }).join("") + '</select><button class="btn" type="button" data-alasg="' + esc(x.phone) + '">Assign and send on WhatsApp</button></div>' : x.givenTo ? '<p class="meta"><b>Given to ' + esc(x.givenTo) + "</b></p>" : "") + "</div>"; }).join("") + (n > 3 ? '<p class="meta">+ ' + (n - 3) + " more in your email</p>" : "") + "</div>" +
+        (x.assign ? '<div class="alasg"><select data-alto="' + esc(x.phone) + '" aria-label="Give to"><option value="">Give to…</option>' + (r.team || []).map(function(u){ return '<option value="' + esc(u.id) + '">' + esc(u.name) + "</option>"; }).join("") + '</select><button class="btn" type="button" data-alasg="' + esc(x.phone) + '" data-alenq="' + esc(x.enq || "") + '">Assign and send on WhatsApp</button></div>' : x.givenTo ? '<p class="meta"><b>Given to ' + esc(x.givenTo) + "</b></p>" : "") + "</div>"; }).join("") + (n > 3 ? '<p class="meta">+ ' + (n - 3) + " more in your email</p>" : "") + "</div>" +
       '<div class="albf"><button class="btn" type="button" id="alok">' + (lab === n ? "OK, I’ll follow up" : "OK, I’ll call them") + "</button></div></div>";
     document.body.appendChild(d); wtBlink(true); pipShow("alert", r);
     document.getElementById("alok").onclick = function(){ d.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); if (S.pipState === "alert") pipShow("idle"); };
@@ -2455,7 +2455,7 @@ function alCheck(){
       var ph = b.dataset.alasg, sel = d.querySelector('[data-alto="' + ph + '"]'), to = sel.value;
       if (!to) { toast("Choose who to give it to"); sel.focus(); return; }
       var w = window.open("", "_blank"); b.disabled = true; b.textContent = "Assigning…";
-      api("/govcalls/" + encodeURIComponent(ph) + "/assign", {method: "POST", body: {uid: to}}).then(function(x){
+      api("/my-alerts/assign", {method: "POST", body: {phone: ph, uid: to, enq: b.dataset.alenq || ""}}).then(function(x){
         var name = sel.options[sel.selectedIndex].text;
         b.parentNode.innerHTML = '<p class="meta"><b>Given to ' + esc(name) + "</b> – WhatsApp opened: pick the group and send.</p>";
         var url = "https://wa.me/?text=" + encodeURIComponent(x.card || ("Given to " + name + ": " + (x.name || "") + " +" + ph));
