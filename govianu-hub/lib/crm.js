@@ -872,6 +872,59 @@ router.post('/api/helper/assign', express.json(), h(async (req) => popupAssign(h
 router.post('/api/helper/now', express.json(), h((req) => { const u = helperUser(req); worktime.checkIn(u, { did: req.body?.did, next: req.body?.next }); return { ok: true }; }));
 router.post('/api/helper/seen', h((req) => { const u = helperUser(req); for (const x of db.alertInbox?.[u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 
+// ───────── Careers: the 3 recruitment forms candidates fill on their phone (lib/crm-recruit.js) – public, no login.
+// /careers/apply?dept=sales – the open link (govianu.com → Careers); /careers/f/<token> – a candidate's own link from HR.
+const RC = require('./crm-recruit');
+const careersBase = () => String(process.env.CRM_URL || 'https://hub.govianu.com/crm').replace(/\/+$/, '');
+const careersPage = (req, res) => res.set('Cache-Control', 'no-store').type('html').sendFile(path.join(__dirname, '..', 'public', 'careers.html'));
+router.get('/careers', (req, res) => res.redirect(302, careersBase() + '/careers/apply'));
+router.get('/careers/apply', careersPage);
+router.get('/careers/f/:t', careersPage);
+const rcHits = new Map();
+function rcLimit(req) {
+  const ip = String(req.get('x-forwarded-for') || req.ip || '').split(',')[0].trim(), t = now(), list = (rcHits.get(ip) || []).filter((x) => t - x < 3600e3);
+  if (list.length >= 40) throw err(429, 'Too many tries – please wait a while and try again');
+  list.push(t); if (rcHits.size > 5000) rcHits.clear(); rcHits.set(ip, list);
+}
+const rcByToken = (t) => (t && t.length >= 8 ? ivList().find((x) => x.formToken === t) : null);
+const RC_GONE = 'This link is not valid any more – please ask Govianu HR for a new one';
+const RC_INTRO = { background: 'About you, your education and work, and what you know about our field.', self: 'Rate your own skills for the team you are applying to – be honest, it helps us plan your training.', network: 'Who you know in the industry and how you would use your network.' };
+router.get('/careers/api/def', h((req) => {
+  const t = String(req.query.t || ''), x = rcByToken(t);
+  if (t && !x) throw err(404, RC_GONE);
+  const dept = x ? RC.candDept(x) : RC.deptKey(req.query.dept);
+  return { depts: RC.DEPTS, dept, forms: RC.defs(dept || 'other'), intro: RC_INTRO, done: x ? RC.done(x) : {}, cand: x ? { name: x.name } : null,
+    prefill: x ? { name: x.name || '', email: x.email || '', phone: String(x.phone || '').slice(-10), role: x.role || '', dept: RC.DEPT_NAME[dept] || '' } : dept ? { dept: RC.DEPT_NAME[dept] } : {} };
+}));
+router.post('/careers/api/submit', h((req) => {
+  const b = req.body || {};
+  if (b.website) return { ok: true }; // the hidden field only robots fill
+  rcLimit(req);
+  const form = String(b.form || '');
+  if (!RC.FORM_KEYS.includes(form)) throw err(400, 'Unknown form');
+  let x = rcByToken(String(b.t || ''));
+  if (b.t && !x) throw err(404, RC_GONE);
+  if (!x && form !== 'background') throw err(400, 'Please fill form 1 first');
+  const dept = form === 'self' ? RC.candDept(x) : '';
+  const ans = RC.check(form, dept, b.answers);
+  let fresh = false;
+  if (!x) { // an application from the Careers page: a new candidate every HR person sees
+    const ph = RC.digits(ans.phone), before = ivList().find((y) => ph && y.phone === ph);
+    x = { id: uid(), status: 'applied', hrRating: 0, at: now(), by: 'Website', byId: '', web: true, source: 'Careers page', formToken: RC.token(), forms: {}, ...(before ? { dupOf: before.id } : {}) };
+    ivList().push(x); fresh = true;
+  }
+  const wasAll = RC.allDone(x);
+  x.forms ||= {};
+  x.forms[form] = { at: now(), answers: ans, ...(form === 'self' ? { dept } : {}) };
+  if (form === 'background') RC.cardFields(ans, Boolean(x.web))(x);
+  save();
+  const hr = x.byId ? [x.byId] : db.users.filter((u) => u.active !== false && u.role === 'hr').map((u) => u.id);
+  const line = `${x.name}${x.dept ? ' – ' + x.dept : ''}`;
+  if (fresh) for (const id of hr) worktime.pushTo(id, { title: 'New job application', body: `${line} applied on the website. Open Interviews.`, tag: 'iv-' + x.id, url: './' }).catch(() => null);
+  if (!wasAll && RC.allDone(x)) for (const id of hr) worktime.pushTo(id, { title: `${x.name} filled all 3 forms`, body: 'Open Interviews to read the answers.', tag: 'ivf-' + x.id, url: './' }).catch(() => null);
+  return { ok: true, t: x.formToken, done: RC.done(x) };
+}));
+
 // Everything below needs a signed-in employee
 // the page's version: changes when crm.html changes (an update + restart) – open pages reload themselves
 const HUB_BUILD = (() => { try { return String(Math.round(fs.statSync(path.join(__dirname, '..', 'public', 'crm.html')).mtimeMs)); } catch { return String(Date.now()); } })();
@@ -1275,7 +1328,7 @@ const ivFields = (b, x = {}) => {
 const admins = () => db.users.filter((u) => u.active !== false && u.role === 'admin');
 // whose candidate: the HR person who added or imported it (older rows: by their name)
 const ivMine = (x, u) => (x.byId ? x.byId === u.id : String(x.by || '').replace(/ \(import\)$/, '').trim().toLowerCase() === String(u.name || '').trim().toLowerCase());
-const ivSees = (x, u) => (u.role === 'admin' ? Boolean(x.sentAt) : ivMine(x, u));
+const ivSees = (x, u) => (u.role === 'admin' ? Boolean(x.sentAt) : ivMine(x, u) || Boolean(x.web)); // website applicants: every HR person
 const ivGet = (id, u) => { const x = ivFind(id); if (!ivSees(x, u)) throw err(404, 'Candidate not found'); return x; };
 router.get('/api/interviews', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
@@ -1584,12 +1637,32 @@ router.post('/api/interviews/:id/send', h((req) => {
   if (to) deliver(to, `Candidate to rate: ${cut(x.name, 60)}`, `${req.u.name} has sent a candidate for your rating on the Govianu dashboard.\n\n${IV.summary(x)}\n\nOpen Interviews → Waiting for your rating.`).catch(() => null);
   return IV.view(x);
 }));
+// the candidate's personal link to the 3 forms (made the first time), with the WhatsApp message HR sends
+router.post('/api/interviews/:id/forms', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const x = ivGet(req.params.id, req.u);
+  if (!x.formToken) { x.formToken = RC.token(); save(); }
+  const url = `${careersBase()}/careers/f/${x.formToken}`, left = RC.missing(x);
+  const msg = `Hi ${String(x.name || '').split(' ')[0] || 'there'}, thank you for your interest in Govianu.\n\nPlease fill ${left.length === 3 ? 'these 3 short forms' : 'the remaining form' + (left.length > 1 ? 's' : '') + ' (' + left.join(', ') + ')'} before your interview – about 10 minutes on your phone:\n${url}\n\n– Govianu HR`;
+  return { url, msg, done: RC.done(x), phone: x.phone || '', email: x.email || '' };
+}));
+router.get('/api/interviews/:id/answers', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  const x = ivGet(req.params.id, req.u);
+  return { name: x.name, dept: RC.DEPT_NAME[RC.candDept(x)], forms: RC.answers(x), missing: RC.missing(x), scores: RC.scores(x) };
+}));
+// the forms and the open links (per department) – for the "Forms & links" tab
+router.get('/api/recruit', h((req) => {
+  if (!canAssign(req.u)) throw err(403, 'HR or admin only');
+  return { depts: RC.DEPTS, names: RC.FORM_NAME, forms: Object.fromEntries(RC.DEPTS.map(([k]) => [k, RC.defs(k)])), apply: careersBase() + '/careers/apply', site: 'https://govianu.com/careers/' };
+}));
 // admin: rating 1–5 and the decision; the person who sent it is told
 router.post('/api/interviews/:id/rate', h((req) => {
   if (req.u.role !== 'admin') throw err(403, 'Only an admin rates candidates');
   const x = ivFind(req.params.id), rating = Math.round(Number(req.body.rating) || 0), decision = String(req.body.decision || '');
   if (rating < 1 || rating > 5) throw err(400, 'Choose a rating from 1 to 5');
   if (!IV.DECISION[decision]) throw err(400, 'Choose Select, Hold or Not selected');
+  if (decision === 'select' && !RC.allDone(x)) throw err(400, `All 3 forms must be filled before selecting – still missing: ${RC.missing(x).join(', ')}. HR can send the link from the candidate’s card.`);
   Object.assign(x, { rating, decision, adminNotes: IV.clean(req.body.notes, 1000), ratedBy: req.u.name, ratedAt: now() });
   if (decision === 'select') x.onboarding ||= {};
   save();

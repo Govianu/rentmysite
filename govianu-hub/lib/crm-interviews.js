@@ -1,7 +1,7 @@
 // HR → Interviews: interview calls, the admin's rating, and onboarding of the people selected.
 // Stored in db.interviews. HR (and admin) add candidates by hand or import them from a Google Sheet; HR sends a
 // candidate to the admins, who rate them (1–5) and decide (select / hold / reject); selected people move to Onboarding.
-const STATUS = { scheduled: 'Scheduled', done: 'Interview taken', noshow: 'Did not come', resched: 'Rescheduled', cancelled: 'Cancelled' };
+const STATUS = { applied: 'Applied online', scheduled: 'Scheduled', done: 'Interview taken', noshow: 'Did not come', resched: 'Rescheduled', cancelled: 'Cancelled' };
 const DECISION = { select: 'Selected', hold: 'On hold', reject: 'Not selected' };
 const STEPS = [['offer', 'Offer letter sent'], ['docs', 'Documents collected'], ['joined', 'Joined'], ['account', 'Added to the dashboard']];
 
@@ -207,7 +207,8 @@ function summary(x) {
 
 // what the page shows for one candidate
 function view(x) {
-  const steps = x.onboarding || {};
-  return { ...x, statusText: STATUS[x.status] || x.status, decisionText: x.decision ? DECISION[x.decision] : '', stage: x.decision === 'select' ? (steps.joined ? 'joined' : 'onboarding') : x.decision ? 'decided' : x.sentAt ? 'waiting' : 'calls' };
+  const steps = x.onboarding || {}, RC = require('./crm-recruit');
+  const { forms, formToken, ...rest } = x; // the answers are opened one candidate at a time; the link only from "Send forms"
+  return { ...rest, formsDone: RC.done(x), formScores: RC.scores(x), formsAll: RC.allDone(x), statusText: STATUS[x.status] || x.status, decisionText: x.decision ? DECISION[x.decision] : '', stage: x.decision === 'select' ? (steps.joined ? 'joined' : 'onboarding') : x.decision ? 'decided' : x.sentAt ? 'waiting' : 'calls' };
 }
 module.exports = { cellText, meetings, ivDay, parseRows, SHEET_KEY, sheetValue, STATUS, DECISION, STEPS, SCORES, GOOD, parse, parseText, score, overall, summary, day, digits, keyOf, view, clean };

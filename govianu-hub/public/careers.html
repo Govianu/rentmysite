@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Careers at Govianu – application forms</title><meta name="robots" content="noindex">
+<style>
+:root{--navy:#13213a;--navy2:#1d3357;--gold:#fcbb55;--gold2:#ffac44;--ink:#1f2430;--muted:#6b7280;--line:#e5e7eb;--bg:#f6f5f1;--ok:#1f9d55;--bad:#d92d20}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 "Open Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+.top{background:linear-gradient(135deg,var(--navy),var(--navy2));color:#fff;padding:22px 18px 70px;position:relative;overflow:hidden}
+.top:after{content:"";position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(252,187,85,.35),transparent 70%)}
+.top .in{max-width:760px;margin:0 auto;position:relative;z-index:1}.top img{height:34px;background:#fff;border-radius:8px;padding:4px 8px}
+.top h1{margin:18px 0 6px;font-size:28px;line-height:1.15}.top p{margin:0;opacity:.85}.eyebrow{color:var(--gold);text-transform:uppercase;letter-spacing:.18em;font-size:12px;font-weight:700;margin-top:18px}
+main{max-width:760px;margin:-48px auto 40px;padding:0 14px;position:relative;z-index:2}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.step{background:#fff;border-radius:14px;padding:10px 12px;box-shadow:0 8px 24px rgba(19,33,58,.08);border:2px solid transparent;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.step b{display:block;font-size:13px;line-height:1.25}.step small{color:var(--muted);font-size:12px}.step .n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#eef1f6;color:var(--navy);font-weight:800;font-size:13px;margin-bottom:6px}
+.step.on{border-color:var(--gold)}.step.done .n{background:var(--ok);color:#fff}.step:disabled{cursor:default;opacity:.55}
+.card{background:#fff;border-radius:18px;padding:22px 20px;box-shadow:0 10px 30px rgba(19,33,58,.08)}
+.card h2{margin:0 0 4px;font-size:22px;color:var(--navy)}.card .sub{color:var(--muted);margin:0 0 10px}
+.sec{margin:24px 0 8px;padding-top:16px;border-top:1px dashed var(--line);font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--gold2);font-weight:800}
+.q{margin:14px 0}.q>label,.q>.ql{display:block;font-weight:600;margin-bottom:6px}.q .req{color:var(--bad)}
+input[type=text],input[type=tel],input[type=email],select,textarea{width:100%;font:inherit;padding:11px 12px;border:2px solid #dfe3ea;border-radius:12px;background:#fff;color:inherit}
+textarea{min-height:88px;resize:vertical}input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold)}
+.opts{display:flex;flex-wrap:wrap;gap:8px}.opts label{display:flex;align-items:center;gap:8px;border:2px solid #dfe3ea;border-radius:999px;padding:7px 14px;cursor:pointer;font-weight:500;font-size:15px}
+.opts input{accent-color:var(--navy);width:17px;height:17px;margin:0}.opts label:has(input:checked){border-color:var(--navy);background:#eef2f9}
+.scale{display:flex;gap:6px}.scale label{flex:1;text-align:center;border:2px solid #dfe3ea;border-radius:12px;padding:8px 0;cursor:pointer;font-weight:700}.scale input{position:absolute;opacity:0;pointer-events:none}
+.scale label:has(input:checked){background:var(--navy);border-color:var(--navy);color:#fff}.scalehint{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:3px}
+.q.bad input,.q.bad select,.q.bad textarea,.q.bad .opts label,.q.bad .scale label{border-color:var(--bad)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;padding:13px 22px;font:inherit;font-weight:800;cursor:pointer;background:var(--gold);color:var(--navy);font-size:16px}
+.btn:disabled{opacity:.6}.btn.ghost{background:#eef1f6}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:20px}
+.err{color:var(--bad);font-weight:600;min-height:1.2em;margin:12px 0 0}.hp{position:absolute;left:-9999px}
+.thanks{text-align:center;padding:30px 10px}.thanks .big{font-size:54px}.depts{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:12px}
+.depts a{display:block;text-decoration:none;color:inherit;border:2px solid #dfe3ea;border-radius:14px;padding:14px}.depts a:hover{border-color:var(--gold)}.depts b{color:var(--navy)}
+.saved{color:var(--muted);font-size:13px}footer{text-align:center;color:var(--muted);font-size:13px;margin:22px 0}
+@media(max-width:520px){.top h1{font-size:23px}.step b{font-size:12px}.card{padding:18px 15px}}
+</style></head>
+<body>
+<div class="top"><div class="in"><a href="https://govianu.com/careers/"><img src="https://govianu.com/assets/img/logo.png" alt="Govianu"></a>
+<p class="eyebrow">Careers at Govianu</p><h1 id="hd">Apply to join our team</h1><p id="hp">Three short forms – about 10 minutes. Your answers are saved as you go.</p></div></div>
+<main><div class="steps" id="steps"></div><div class="card" id="app"><p>Loading…</p></div>
+<footer>Govianu Wealth Management Pvt Ltd · Bengaluru · Your answers are used only for hiring.</footer></main>
+<script>
+(function(){
+var $ = function(id){ return document.getElementById(id); };
+var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); };
+var p = location.pathname, base = p.slice(0, p.indexOf("/careers")), m = p.match(/\/careers\/f\/([\w-]{8,})/);
+var T = m ? m[1] : "", qs = new URLSearchParams(location.search), DEPT = qs.get("dept") || "", D = null, cur = "";
+function api(path, body){
+  return fetch(base + "/careers/api/" + path, {method: body ? "POST" : "GET", headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined, cache: "no-store"})
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) { var e = new Error(j.error || "Something went wrong – please try again"); e.field = j.field; throw e; } return j; }); });
+}
+function load(){
+  api("def?t=" + encodeURIComponent(T) + "&dept=" + encodeURIComponent(DEPT)).then(function(d){
+    D = d; if (d.cand && d.cand.name) { $("hd").textContent = "Hi " + d.cand.name.split(" ")[0] + " – your Govianu application"; }
+    if (!T && !DEPT && !d.cand) return pick();
+    var next = d.forms.filter(function(f){ return !d.done[f.key]; })[0];
+    if (!next) return thanks();
+    show(cur && !d.done[cur] ? cur : next.key);
+  }).catch(function(e){ $("app").innerHTML = "<p class='err'>" + esc(e.message) + "</p>"; });
+}
+// open link without a department: choose one first
+function pick(){
+  $("steps").innerHTML = "";
+  $("app").innerHTML = "<h2>Which team would you like to join?</h2><p class='sub'>Choose one – the questions in form 2 are for that team.</p><div class='depts'>" +
+    D.depts.map(function(x){ return "<a href='?dept=" + esc(x[0]) + "'><b>" + esc(x[1]) + "</b></a>"; }).join("") + "</div>";
+}
+function steps(){
+  $("steps").innerHTML = D.forms.map(function(f, i){
+    var ok = !!D.done[f.key], open = ok || f.key === "background" || T;
+    return "<button type='button' class='step" + (f.key === cur ? " on" : "") + (ok ? " done" : "") + "' data-f='" + f.key + "'" + (open ? "" : " disabled") + "><span class='n'>" + (ok ? "✓" : i + 1) + "</span><b>" + esc(f.name) + "</b><small>" + (ok ? "Done" : f.key === cur ? "Filling now" : "To do") + "</small></button>";
+  }).join("");
+  $("steps").querySelectorAll("[data-f]").forEach(function(b){ b.onclick = function(){ if (!b.disabled) show(b.dataset.f); }; });
+}
+function field(q, v){
+  var id = "q_" + q.id, star = q.req ? " <span class='req'>*</span>" : "", h = q.sec ? "<div class='sec'>" + esc(q.sec) + "</div>" : "";
+  h += "<div class='q' data-q='" + q.id + "'>";
+  if (q.t === "long") h += "<label for='" + id + "'>" + esc(q.q) + star + "</label><textarea id='" + id + "' name='" + q.id + "'>" + esc(v || "") + "</textarea>";
+  else if (q.t === "select") h += "<label for='" + id + "'>" + esc(q.q) + star + "</label><select id='" + id + "' name='" + q.id + "'><option value=''>Choose…</option>" + q.opts.map(function(o){ return "<option" + (o === v ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>";
+  else if (q.t === "radio" || q.t === "checks") { var tp = q.t === "radio" ? "radio" : "checkbox", vv = [].concat(v || []);
+    h += "<span class='ql'>" + esc(q.q) + star + "</span><div class='opts'>" + q.opts.map(function(o){ return "<label><input type='" + tp + "' name='" + q.id + "' value='" + esc(o) + "'" + (vv.indexOf(o) > -1 ? " checked" : "") + "> " + esc(o) + "</label>"; }).join("") + "</div>"; }
+  else if (q.t === "scale") { h += "<span class='ql'>" + esc(q.q) + star + "</span><div class='scale'>"; for (var i = 1; i <= 5; i++) h += "<label><input type='radio' name='" + q.id + "' value='" + i + "'" + (+v === i ? " checked" : "") + ">" + i + "</label>"; h += "</div><div class='scalehint'><span>Beginner</span><span>Expert</span></div>"; }
+  else h += "<label for='" + id + "'>" + esc(q.q) + star + "</label><input id='" + id + "' name='" + q.id + "' type='" + (q.t === "tel" ? "tel" : q.t === "email" ? "email" : "text") + "'" + (q.t === "tel" ? " inputmode='tel'" : "") + " value='" + esc(v || "") + "'" + (q.ph ? " placeholder='" + esc(q.ph) + "'" : "") + ">";
+  return h + "</div>";
+}
+var key = function(f){ return "gvf:" + (T || "new") + ":" + f; };
+function read(form, qsList){
+  var a = {}; qsList.forEach(function(q){
+    if (q.t === "checks") a[q.id] = [].map.call(form.querySelectorAll("[name='" + q.id + "']:checked"), function(x){ return x.value; });
+    else if (q.t === "radio" || q.t === "scale") { var c = form.querySelector("[name='" + q.id + "']:checked"); a[q.id] = c ? c.value : ""; }
+    else { var e = form.querySelector("[name='" + q.id + "']"); a[q.id] = e ? e.value : ""; }
+  }); return a;
+}
+function show(k){
+  cur = k; steps();
+  var f = D.forms.filter(function(x){ return x.key === k; })[0], draft = {};
+  try { draft = JSON.parse(localStorage.getItem(key(k)) || "{}"); } catch (e) {}
+  var pre = D.prefill && k === "background" ? D.prefill : {};
+  var i = D.forms.indexOf(f);
+  $("app").innerHTML = "<h2>" + (i + 1) + ". " + esc(f.name) + "</h2><p class='sub'>" + esc(D.intro[k]) + "</p><form id='f' novalidate><div class='hp' aria-hidden='true'><label>Website <input name='website' tabindex='-1' autocomplete='off'></label></div>" +
+    f.qs.map(function(q){ return field(q, draft[q.id] != null && draft[q.id] !== "" ? draft[q.id] : pre[q.id]); }).join("") +
+    "<p class='err' id='er'></p><div class='row'><button class='btn' type='submit'>" + (i < 2 ? "Save and continue →" : "Submit my application") + "</button><span class='saved' id='sv'></span></div></form>";
+  var form = $("f"), t0;
+  form.oninput = form.onchange = function(){ clearTimeout(t0); t0 = setTimeout(function(){ try { localStorage.setItem(key(k), JSON.stringify(read(form, f.qs))); $("sv").textContent = "Saved on this phone"; } catch (e) {} }, 400); };
+  form.onsubmit = function(e){
+    e.preventDefault(); var b = form.querySelector("button[type=submit]"), a = read(form, f.qs);
+    form.querySelectorAll(".q.bad").forEach(function(x){ x.classList.remove("bad"); });
+    var miss = f.qs.filter(function(q){ var v = a[q.id]; return q.req && (Array.isArray(v) ? !v.length : !String(v || "").trim()); })[0];
+    if (miss) { $("er").textContent = "Please answer: " + miss.q; var el = form.querySelector("[data-q='" + miss.id + "']"); el.classList.add("bad"); el.scrollIntoView({behavior: "smooth", block: "center"}); return; }
+    b.disabled = true; b.textContent = "Saving…";
+    api("submit", {t: T, dept: DEPT, form: k, answers: a, website: form.website.value}).then(function(r){
+      try { localStorage.removeItem(key(k)); } catch (x) {}
+      if (r.t && r.t !== T) { T = r.t; history.replaceState(null, "", base + "/careers/f/" + T); }
+      cur = ""; window.scrollTo({top: 0, behavior: "smooth"}); load();
+    }).catch(function(x){ b.disabled = false; b.textContent = "Try again"; $("er").textContent = x.message; if (x.field) { var el = form.querySelector("[data-q='" + x.field + "']"); if (el) { el.classList.add("bad"); el.scrollIntoView({behavior: "smooth", block: "center"}); } } });
+  };
+}
+function thanks(){
+  cur = ""; steps();
+  $("app").innerHTML = "<div class='thanks'><div class='big'>🎉</div><h2>Thank you" + (D.cand && D.cand.name ? ", " + esc(D.cand.name.split(" ")[0]) : "") + "!</h2><p>All three forms are in. Our HR team will read them and call you on WhatsApp or phone about the next step.</p><p class='saved'>You can open this page again from the same link to see your forms.</p><div class='row' style='justify-content:center'><a class='btn ghost' href='https://govianu.com/'>Visit govianu.com</a></div></div>";
+}
+load();
+})();
+</script>
+</body></html>
