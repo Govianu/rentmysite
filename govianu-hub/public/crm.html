@@ -2412,10 +2412,11 @@ function alCheck(){
     if (!r.items || !r.items.length || document.getElementById("aldlg")) return;
     var d = document.createElement("div"); d.id = "aldlg"; d.className = "aldlg";
     var bad = r.items.filter(function(x){ return x.failed; }).length, n = r.items.length;
+    var lab = r.items.filter(function(x){ return x.kind === "labour"; }).length;
     d.className = "aldlg albigwrap";
-    d.innerHTML = '<div class="alc albig" role="dialog" aria-modal="true" aria-labelledby="alh"><div class="albh" id="alh">' + (n === 1 ? "New lead alert" : n + " new lead alerts") + "<small>Check your email" + (r.email ? " – " + esc(r.email) : "") + (bad ? " · WhatsApp could not deliver " + (bad === n ? (n === 1 ? "it" : "them") : bad + " of them") : "") + "</small></div>" +
+    d.innerHTML = '<div class="alc albig" role="dialog" aria-modal="true" aria-labelledby="alh"><div class="albh" id="alh">' + (lab === n ? (n === 1 ? "Good worker found – please follow up" : n + " good workers found – please follow up") : n === 1 ? "New lead alert" : n + " new lead alerts") + "<small>Check your email" + (r.email ? " – " + esc(r.email) : "") + (bad ? " · WhatsApp could not deliver " + (bad === n ? (n === 1 ? "it" : "them") : bad + " of them") : "") + "</small></div>" +
       '<div class="alcards">' + r.items.slice(-3).reverse().map(function(x){ return '<div class="alcard"><span class="meta">' + time(x.at) + (x.title ? " · " + esc(x.title) : "") + "</span><pre>" + esc(x.text) + "</pre></div>"; }).join("") + (n > 3 ? '<p class="meta">+ ' + (n - 3) + " more in your email</p>" : "") + "</div>" +
-      '<div class="albf"><button class="btn" type="button" id="alok">OK, I’ll call them</button></div></div>';
+      '<div class="albf"><button class="btn" type="button" id="alok">' + (lab === n ? "OK, I’ll follow up" : "OK, I’ll call them") + "</button></div></div>";
     document.body.appendChild(d); wtBlink(true); pipShow("alert", r);
     document.getElementById("alok").onclick = function(){ d.remove(); api("/my-alerts/seen", {method: "POST"}).catch(function(){}); if (S.pipState === "alert") pipShow("idle"); };
   }).catch(function(){});
@@ -2554,13 +2555,102 @@ function ivHrSheets(el){
     el.querySelectorAll("[data-hrview]").forEach(function(b){ b.onclick = function(){ var box = el.querySelector("#ivhrsheet"); ivSheet(box, b.dataset.hrview); box.scrollIntoView({behavior: "smooth", block: "start"}); }; });
   }).catch(function(e){ el.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
 }
+/* ───────── Labour network: workers from the labour sheet, messaged on WhatsApp; good ones for the site teams ───────── */
+var LAB_ST = {good: ["Good – call them", "ok"], "wants a call": ["Wants a call", "ok"], "details in": ["Details in", ""], chatting: ["Chatting", ""], replied: ["Replied", ""], sent: ["Messaged", ""], failed: ["Not delivered", "bad"], "not interested": ["Not interested", "bad"], queued: ["Waiting", ""]};
+function labCss(){
+  if (document.getElementById("labcss")) return;
+  var st = document.createElement("style"); st.id = "labcss";
+  st.textContent = ".labrun{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;background:var(--wash,#f3f5f8);border-radius:8px;padding:.7rem .9rem;margin:0 0 .8rem}.labrun b{font-size:1rem}" +
+    ".labset{display:grid;gap:.8rem}.labset h4{margin:0 0 .3rem;font-size:.92rem}.labtabs{display:flex;flex-wrap:wrap;gap:.3rem .9rem}.labtabs label,.labppl label{display:flex;gap:.35rem;align-items:center;margin:0;font-weight:500;font-size:.86rem}.labtabs input,.labppl input{width:16px;height:16px}" +
+    ".labppl{display:flex;flex-wrap:wrap;gap:.3rem .9rem}.labtpl{background:#fff;border:1px solid var(--line);border-radius:8px;padding:.6rem .8rem;font-size:.88rem}" +
+    ".labl{display:flex;flex-direction:column;gap:.5rem}.labc{border:1px solid var(--line);border-radius:6px;background:#fff;padding:.7rem .9rem;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.4fr) auto;gap:.3rem 1rem;align-items:start}" +
+    "@media(max-width:800px){.labc{grid-template-columns:1fr}}.labc h3{margin:0;font-size:.98rem}.labc .meta{margin:.12rem 0 0}.labc.good{border-left:4px solid #1b8a55}" +
+    ".labchat{display:flex;flex-direction:column;gap:.4rem;max-height:52vh;overflow:auto;padding:.6rem;background:#f4f1ea;border-radius:8px;margin:.6rem 0}.labm{max-width:80%;padding:.45rem .65rem;border-radius:8px;background:#fff;white-space:pre-wrap;font-size:.9rem}.labm.out{align-self:flex-end;background:#dcf5d9}.labm small{display:block;color:#6b7280;font-size:.72rem;margin-top:.15rem}" +
+    ".labdet{display:flex;flex-wrap:wrap;gap:.2rem .9rem;font-size:.86rem}.labdet i{font-style:normal;color:#9aa3af}";
+  document.head.appendChild(st);
+}
+function labDetails(x){
+  var d = x.details || {}, f = [["Experience", d.experience], ["Team", d.team], ["Rate", d.rate || x.rate], ["Area", d.area || x.area], ["Can start", d.start], ["Past work", d.projects]].filter(function(p){ return p[1]; });
+  return f.length ? '<div class="labdet">' + f.map(function(p){ return "<span><i>" + p[0] + "</i> " + esc(p[1]) + "</span>"; }).join("") + "</div>" : "";
+}
+function labourView(box, admin){
+  labCss();
+  box.innerHTML = '<p class="meta">Loading…</p>';
+  var filt = S.labF || (admin ? "all" : "good");
+  api("/labour" + (admin ? "" : "?all=" + (filt === "all" ? 1 : 0))).then(function(d){
+    S.lab = d;
+    var rows = d.rows, cnt = function(k){ return rows.filter(function(r){ return k === "all" || (k === "good" ? (r.status === "good" || r.status === "wants a call") : k === "chat" ? /chatting|replied|details in/.test(r.status) : k === "no" ? /not interested|failed/.test(r.status) : r.status === k); }).length; };
+    var chips = [["good", "Good – call them"], ["chat", "Chatting"], ["sent", "Messaged, no reply yet"], ["no", "Not interested / failed"], ["all", "All"]];
+    var list = rows.filter(function(r){ return filt === "all" || (filt === "good" ? (r.status === "good" || r.status === "wants a call") : filt === "chat" ? /chatting|replied|details in/.test(r.status) : filt === "no" ? /not interested|failed/.test(r.status) : r.status === filt); });
+    var h = "";
+    if (d.manager) {
+      var c = d.counts || {}, queued = c.queued || 0, on = d.settings.on;
+      h += '<div class="labrun"><b>' + (on ? "Sending is ON" : "Sending is OFF") + '</b><span class="meta">' + (d.today || 0) + " of " + d.settings.perDay + " sent today · " + queued + " waiting to be messaged · " + (d.total - queued) + " messaged so far" +
+        (d.why ? " · " + esc(d.why) : "") + (d.settings.pausedReason ? " · " + esc(d.settings.pausedReason) : "") + "</span>" +
+        (d.linked ? '<button class="btn sm' + (on ? " ghost" : "") + '" type="button" id="labrun">' + (on ? "Pause" : "Start messaging") + "</button>" : "") + "</div>";
+      h += '<details class="ivset"' + (!d.linked || S.labSet ? " open" : "") + ' id="labsetd"><summary>⚙ Settings – labour sheet, WhatsApp message, who is told</summary><div class="labset">' +
+        '<div><h4>1. The labour sheet</h4><div class="ivauto" style="margin:0"><input id="lablink" placeholder="Paste the Google Sheet link" value="' + esc(d.settings.link || "") + '"><button class="btn sm" type="button" id="lablinkb">' + (d.linked ? "Update" : "Link") + "</button>" + (d.linked ? '<button class="btn ghost sm" type="button" id="labimp">Read the sheet again</button>' : "") + "</div>" +
+        '<p class="meta">Share the sheet (Viewer is enough) with <b>' + esc(d.serviceEmail || "the hub’s Google account") + "</b> first." + (d.lastImport ? " Last read " + time(d.lastImport.at) + ": " + plural(d.lastImport.added, "new number") + ", " + d.lastImport.skipped.dead + " skipped (not interested / number not working), " + (d.lastImport.skipped.customer || 0) + " already our customers." : "") + (d.linked && !d.prices ? " No “Labour price list” tab found – the assistant judges rates by what is usual." : "") + "</p></div>" +
+        (d.tabs.length ? '<div><h4>2. Which tabs to message</h4><p class="meta" style="margin:0 0 .3rem">Material suppliers start unticked. Each tab’s trade goes in the message, e.g. “we need a good team for plumbing work”.</p><div class="labtabs">' + d.tabs.map(function(t){ return '<label><input type="checkbox" data-labtab="' + esc(t.title) + '"' + (t.on ? " checked" : "") + "> " + esc(t.title.trim()) + (t.n != null ? ' <span class="meta">(' + t.n + ")</span>" : "") + "</label>"; }).join("") + "</div></div>" : "") +
+        '<div><h4>3. About the work</h4><textarea id="labneed" rows="2" placeholder="e.g. 5-floor residential building in Yelahanka, starting mid-January; need shuttering, bar bending and masonry teams">' + esc(d.settings.need || "") + '</textarea><p class="meta">The assistant tells them this. Empty = “upcoming Govianu construction projects in and around Bengaluru”.</p></div>' +
+        '<div><h4>4. Who gets the email when a good worker is found</h4><div class="labppl">' + d.people.map(function(p){ return '<label><input type="checkbox" data-labwho="' + esc(p.id) + '"' + ((d.settings.notify || []).indexOf(p.id) > -1 ? " checked" : "") + "> " + esc(p.name) + (p.email ? "" : ' <span class="meta">(no email)</span>') + "</label>"; }).join("") + '</div><p class="meta">Nobody ticked = the admins. The Architecture and Site Engineer teams' + (d.team.length ? " (" + esc(d.team.join(", ")) + ")" : "") + " also get a pop-up on their dashboard.</p></div>" +
+        '<div class="row" style="gap:.6rem;align-items:center"><label for="labpd" style="margin:0">Messages a day</label><input id="labpd" type="number" min="1" max="250" value="' + d.settings.perDay + '" style="width:90px"><button class="btn" type="button" id="labsave">Save</button></div>' +
+        '<div class="labtpl"><b>The first WhatsApp message</b> <span class="pill ' + (d.templateStatus === "approved" ? "ok" : "warn") + '">' + esc(d.templateStatus) + "</span><p style=\"margin:.3rem 0\">" + esc(d.template.text.replace("{{name}}", "Ravi").replace("{{trade}}", "plumbing work")) + '</p><p class="meta">WhatsApp must approve it before anything is sent (usually minutes to a few hours). Monday–Saturday, 10 AM – 7 PM only.</p>' + (d.templateStatus !== "approved" ? '<button class="btn sm" type="button" id="labtpl">Ask WhatsApp to approve the message</button>' : "") + "</div>" +
+        "</div></details>";
+    }
+    h += '<div class="subtabs keep" role="tablist">' + chips.map(function(c){ return '<button role="tab" data-labf="' + c[0] + '" aria-selected="' + (c[0] === filt) + '">' + c[1] + " <span>" + cnt(c[0]) + "</span></button>"; }).join("") + "</div>";
+    h += '<div class="labl" style="margin-top:.8rem">' + (list.map(function(x){
+      var s = LAB_ST[x.status] || [x.status, ""];
+      return '<div class="labc' + (x.status === "good" ? " good" : "") + '"><div><h3>' + esc(x.name || "Name not given") + '</h3><p class="meta">' + esc(x.trade) + " · " + esc(showPhone(x.phone)) + '</p><p class="meta">From “' + esc(String(x.tab).trim()) + "” tab</p></div>" +
+        "<div>" + (x.verdict ? "<b>" + esc(x.verdict) + "</b>" : "") + labDetails(x) + (x.last ? '<p class="meta">Last: “' + esc(x.last) + "”</p>" : "") + (x.error ? '<p class="meta" style="color:var(--bad)">' + esc(x.error) + "</p>" : "") + "</div>" +
+        '<div class="ivacts"><span class="pill ' + s[1] + '">' + esc(s[0]) + (x.score ? " · " + x.score + "/5" : "") + "</span>" + (x.followedBy ? '<span class="pill">Followed up by ' + esc(x.followedBy) + "</span>" : "") + '<button class="btn sm" type="button" data-labchat="' + esc(x.phone) + '">Open chat</button></div></div>';
+    }).join("") || '<p class="empty">' + (filt === "good" ? "No good workers yet – when the assistant finds one, they show here and you get a pop-up." : rows.length ? "Nobody here." : d.manager ? "Nobody messaged yet. Link the sheet, get the message approved, then press Start messaging." : "Nobody yet.") + "</p>") + "</div>";
+    box.innerHTML = h + '<dialog id="labdlg" class="pd" aria-label="Chat"></dialog>';
+    box.querySelectorAll("[data-labf]").forEach(function(b){ b.onclick = function(){ S.labF = b.dataset.labf; labourView(box, admin); }; });
+    box.querySelectorAll("[data-labchat]").forEach(function(b){ b.onclick = function(){ labChat(b.dataset.labchat, box, admin); }; });
+    if (!d.manager) return;
+    var sd = box.querySelector("#labsetd"); sd.ontoggle = function(){ S.labSet = sd.open; };
+    var busy = function(b, t){ b.disabled = true; b.textContent = t; };
+    var rb = box.querySelector("#labrun"); if (rb) rb.onclick = function(){
+      var on = !d.settings.on;
+      if (on && !confirm("Start sending the WhatsApp message to the workers in the ticked tabs? Up to " + d.settings.perDay + " a day, in office hours.")) return;
+      busy(rb, "…"); api("/labour/run", {method: "POST", body: {on: on}}).then(function(){ toast(on ? "Started – messages go out through the day" : "Paused"); labourView(box, admin); }).catch(function(e){ fail(e); labourView(box, admin); }); };
+    box.querySelector("#lablinkb").onclick = function(){ var b = this, url = box.querySelector("#lablink").value.trim(); if (!url) { toast("Paste the sheet link first"); return; } busy(b, "Reading…");
+      api("/labour/link", {method: "POST", body: {link: url}}).then(function(x){ toast("Linked – " + plural(x.import.added, "worker") + " ready to message"); labourView(box, admin); }).catch(function(e){ fail(e); b.disabled = false; b.textContent = "Link"; }); };
+    var ib = box.querySelector("#labimp"); if (ib) ib.onclick = function(){ busy(ib, "Reading…"); api("/labour/import", {method: "POST"}).then(function(x){ toast(plural(x.import.added, "new worker") + " added"); labourView(box, admin); }).catch(function(e){ fail(e); labourView(box, admin); }); };
+    box.querySelector("#labsave").onclick = function(){ var b = this, tabs = {}, who = [];
+      box.querySelectorAll("[data-labtab]").forEach(function(c){ tabs[c.dataset.labtab] = c.checked; });
+      box.querySelectorAll("[data-labwho]").forEach(function(c){ if (c.checked) who.push(c.dataset.labwho); });
+      b.disabled = true; api("/labour/settings", {method: "POST", body: {tabs: tabs, notify: who, need: box.querySelector("#labneed").value, perDay: +box.querySelector("#labpd").value}}).then(function(){ toast("Saved"); labourView(box, admin); }).catch(function(e){ b.disabled = false; fail(e); }); };
+    var tb = box.querySelector("#labtpl"); if (tb) tb.onclick = function(){ busy(tb, "Asking…"); api("/labour/template", {method: "POST"}).then(function(x){ toast("Sent to WhatsApp – status: " + x.status); labourView(box, admin); }).catch(function(e){ fail(e); labourView(box, admin); }); };
+  }).catch(function(e){ box.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
+}
+function labChat(phone, box, admin){
+  var dlg = document.getElementById("labdlg");
+  api("/labour/chat/" + encodeURIComponent(phone)).then(function(x){
+    var s = LAB_ST[x.status] || [x.status, ""];
+    dlg.innerHTML = '<div class="pd-head"><h2>' + esc(x.name || "Worker") + " – " + esc(x.trade) + '</h2><button class="btn ghost sm" type="button" data-x aria-label="Close">✕</button></div>' +
+      '<p class="meta"><a href="tel:+' + esc(x.phone) + '">' + esc(showPhone(x.phone)) + "</a> · " + esc(s[0]) + (x.score ? " · rated " + x.score + "/5" : "") + (x.sheetName && x.sheetName !== x.name ? " · on the sheet as " + esc(x.sheetName) : "") + "</p>" +
+      (x.verdict ? "<p><b>" + esc(x.verdict) + "</b></p>" : "") + labDetails(x) +
+      '<div class="labchat">' + x.chat.map(function(m){ return '<div class="labm ' + m.dir + '">' + esc(m.text) + "<small>" + (m.dir === "out" ? (m.by === "ai" ? "Assistant" : m.by === "campaign" ? "First message" : m.by === "system" ? "Auto" : "Team") + " · " : "") + new Date(m.at).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) + (m.status && m.dir === "out" ? " · " + esc(m.status) : "") + "</small></div>"; }).join("") + "</div>" +
+      (x.aiError ? '<p class="meta" style="color:var(--bad)">Assistant: ' + esc(x.aiError) + "</p>" : "") +
+      (x.open ? '<div class="row" style="gap:.5rem"><textarea id="labtxt" rows="2" placeholder="Write to them (the assistant then stops for this chat)" style="flex:1"></textarea><button class="btn" type="button" id="labsend">Send</button></div>' : '<p class="meta">More than 24 hours since they last wrote – WhatsApp lets us write again only after they reply. Call them instead.</p>') +
+      '<div class="row" style="gap:.5rem;margin-top:.6rem;flex-wrap:wrap"><button class="btn ghost sm" type="button" id="labai">' + (x.aiOff ? "Let the assistant carry on" : "Stop the assistant for this chat") + '</button><button class="btn ghost sm" type="button" id="labfol">' + (x.followedBy ? "Followed up by " + esc(x.followedBy) + " – mark again" : "I called them – mark as followed up") + "</button></div>";
+    if (!dlg.open) dlg.showModal();
+    var ch = dlg.querySelector(".labchat"); ch.scrollTop = ch.scrollHeight;
+    dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); labourView(box, admin); };
+    var sb = dlg.querySelector("#labsend"); if (sb) sb.onclick = function(){ var t = dlg.querySelector("#labtxt").value.trim(); if (!t) return; sb.disabled = true; api("/labour/reply", {method: "POST", body: {phone: x.phone, text: t}}).then(function(){ toast("Sent"); labChat(phone, box, admin); }).catch(function(e){ sb.disabled = false; fail(e); }); };
+    dlg.querySelector("#labai").onclick = function(){ api("/labour/ai", {method: "POST", body: {phone: x.phone, on: x.aiOff}}).then(function(){ toast(x.aiOff ? "The assistant carries on" : "Assistant stopped for this chat"); labChat(phone, box, admin); }).catch(fail); };
+    dlg.querySelector("#labfol").onclick = function(){ api("/labour/followed", {method: "POST", body: {phone: x.phone}}).then(function(){ toast("Marked as followed up"); labChat(phone, box, admin); }).catch(fail); };
+  }).catch(fail);
+}
 function ivDraw(){
   var d = S.iv, rows = d.rows, pane = S.ivPane || (d.admin ? "waiting" : "calls");
   if (d.admin && pane === "calls") pane = "waiting";
   var ia = document.getElementById("ivimp"), ib = document.getElementById("ivadd"); if (d.admin) { if (ia) ia.remove(); if (ib) ib.remove(); }
   var by = {calls: [], waiting: [], onboarding: [], all: rows};
   rows.forEach(function(r){ if (r.stage === "calls") by.calls.push(r); else if (r.stage === "waiting") by.waiting.push(r); else if (r.stage === "onboarding") by.onboarding.push(r); });
-  var panes = d.admin ? [["waiting", "Waiting for your rating"], ["onboarding", "Onboarding"], ["all", "All sent to you"]] : [["calls", "Interview calls"], ["waiting", "Waiting for admin"], ["onboarding", "Onboarding"], ["all", "All candidates"]].concat(d.src ? [["sheet", "My sheet"]] : []);
+  var panes = d.admin ? [["waiting", "Waiting for your rating"], ["onboarding", "Onboarding"], ["all", "All sent to you"], ["labour", "Labour network"]] : [["calls", "Interview calls"], ["waiting", "Waiting for admin"], ["onboarding", "Onboarding"], ["all", "All candidates"]].concat(d.src ? [["sheet", "My sheet"]] : []);
   var list = by[pane] || [], today = S.me.today; by.sheet = [];
   var card = function(r){
     var when = r.date ? (r.date === today ? "Today" : shortDate(r.date)) + (r.time ? " · " + esc(r.time) : "") : "No date";
@@ -2587,17 +2677,19 @@ function ivDraw(){
   var sendBar = '<div class="ivauto"><span>Every day at ' + esc(d.sendAt || "6:00 PM") + ", candidates rated <b>" + (d.good || 3.5) + "+</b> overall go to the admin for rating, and the list is emailed to</span>" +
     '<input id="ivmail" value="' + esc(d.mailTo || "") + '" placeholder="emails, separated by commas (empty = the admins)"><button class="btn ghost sm" type="button" id="ivmailsave">Save</button>' + (d.admin ? "" : '<button class="btn sm" type="button" id="ivgood">Send today’s ' + (d.good || 3.5) + "+ now</button>") + "</div>";
   // the admin: the email list and the HR sheets are settings – folded away, opened only when needed
-  var setup = d.admin ? '<details class="ivset"' + (S.ivSet ? " open" : "") + '><summary>⚙ Settings – emails and HR sheets</summary>' + sendBar + '<div id="ivhrbox"><p class="meta">Loading HR sheets…</p></div></details>' : sendBar;
-  document.getElementById("ivbox").innerHTML = '<section class="card">' + setup + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + (p[0] === "sheet" ? "" : " <span>" + by[p[0]].length + "</span>") + "</button>"; }).join("") + "</div>" + ivSyncLine(d) +
-    (pane === "sheet" ? '<div id="ivsheet" style="margin-top:.8rem"></div>' : '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div>") + "</section>";
+  var setup = pane === "labour" ? "" : d.admin ? '<details class="ivset"' + (S.ivSet ? " open" : "") + '><summary>⚙ Settings – emails and HR sheets</summary>' + sendBar + '<div id="ivhrbox"><p class="meta">Loading HR sheets…</p></div></details>' : sendBar;
+  document.getElementById("ivbox").innerHTML = '<section class="card">' + setup + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + (p[0] === "sheet" || p[0] === "labour" ? "" : " <span>" + by[p[0]].length + "</span>") + "</button>"; }).join("") + "</div>" + ivSyncLine(d) +
+    (pane === "sheet" ? '<div id="ivsheet" style="margin-top:.8rem"></div>' : pane === "labour" ? '<div id="labbox" style="margin-top:.8rem"></div>' : '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div>") + "</section>";
   var box = document.getElementById("ivbox"), find = function(id){ return rows.filter(function(r){ return r.id === id; })[0]; };
-  if (d.admin) { var ivs = box.querySelector(".ivset"); ivs.ontoggle = function(){ S.ivSet = ivs.open; if (ivs.open && !ivs.dataset.on) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }; if (ivs.open) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }
+  if (d.admin && pane !== "labour") { var ivs = box.querySelector(".ivset"); ivs.ontoggle = function(){ S.ivSet = ivs.open; if (ivs.open && !ivs.dataset.on) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }; if (ivs.open) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }
+  if (pane === "labour") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; }); labourView(document.getElementById("labbox"), true); return; }
   document.getElementById("ivmailsave").onclick = function(){ var b = this; b.disabled = true; api("/interviews/settings", {method: "POST", body: {mailTo: document.getElementById("ivmail").value}}).then(function(x){ b.disabled = false; d.mailTo = x.mailTo; toast("Saved"); }).catch(function(e){ b.disabled = false; fail(e); }); };
   var ig = document.getElementById("ivgood"); if (ig) ig.onclick = function(){ ig.disabled = true; api("/interviews/send-good", {method: "POST"}).then(function(x){ toast(x.sent ? x.sent + " sent to the admin" + (x.to ? " and emailed" : "") : "Nobody new rated " + (d.good || 3.5) + "+ in the last few days"); S.ivLoad(); }).catch(function(e){ ig.disabled = false; fail(e); }); };
   var patch = function(id, body, msg){ return api("/interviews/" + encodeURIComponent(id), {method: "PATCH", body: body}).then(function(x){ var i = rows.indexOf(find(id)); rows[i] = x; if (x.sheetWarn) ivWarn(x.sheetWarn); else if (msg) toast(msg); ivDraw(); }).catch(fail); };
   box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; });
   var sn = document.getElementById("ivsyncnow"); if (sn) sn.onclick = function(){ sn.disabled = true; sn.textContent = "Syncing…"; api("/interviews/sync", {method: "POST"}).then(function(x){ toast("Synced – " + plural(x.added, "new candidate") + ", " + plural(x.updated, "change") + " from the sheet"); S.ivLoad(); }).catch(function(e){ sn.disabled = false; sn.textContent = "Sync now"; fail(e); }); };
   if (pane === "sheet") { ivSheet(document.getElementById("ivsheet")); return; }
+  if (pane === "labour") { labourView(document.getElementById("labbox"), true); return; }
   box.querySelectorAll("[data-ivst]").forEach(function(s){ s.onchange = function(){ patch(s.dataset.ivst, {status: s.value}, "Saved"); }; });
   box.querySelectorAll("[data-ivhr]").forEach(function(sp){ sp.querySelectorAll("[data-star]").forEach(function(b){ b.onclick = function(){ patch(sp.dataset.ivhr, {hrRating: +b.dataset.star}, "HR rating saved"); }; }); });
   box.querySelectorAll("[data-ivedit]").forEach(function(b){ b.onclick = function(){ ivForm(find(b.dataset.ivedit)); }; });
@@ -2929,6 +3021,7 @@ function deptViews(d, key){
   var emp = !S.me.manager, v = [["overview", "Overview", ""]];
   v.push(["tasks", emp ? "My tasks" : "Tasks", ""]); if (emp) v.push(["dprs", "My DPRs", ""]);
   (d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).forEach(function(t){ v.push([t.tab, t.label, t.total]); });
+  if (key === "architecture" || key === "siteeng") v.push(["labour", "Labour network", ""]);
   v.push(["induction", "Induction", ""]);
   return v;
 }
@@ -2957,6 +3050,7 @@ function dept(){
     else if (v === "tasks") deptTasks(box, key);
     else if (v === "dprs") deptDprs(box, key);
     else if (v === "induction") inductionView(box, key);
+    else if (v === "labour") labourView(box, false);
     else tableView(box, key, v);
   }).catch(fail);
 }

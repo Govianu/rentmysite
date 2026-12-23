@@ -835,9 +835,9 @@ function helperUser(req) {
 const popupIds = () => (Array.isArray(db.settings.leadPopup) ? db.settings.leadPopup : govOf().reachLeadIds()).filter((id) => userById(id));
 // pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
 function myAlerts(u) {
-  if (!popupIds().includes(u.id)) return [];
+  const leads = popupIds().includes(u.id); // lead alerts: only the people picked; a good worker from the labour network: whoever it was sent to
   const s = u.role === 'admin' ? null : worktime.state(u);
-  return (db.alertInbox?.[u.id] || []).filter((x) => !x.seenAt && (!s || (s.working && x.at >= s.inAt)));
+  return (db.alertInbox?.[u.id] || []).filter((x) => !x.seenAt && (leads || x.kind === 'labour') && (!s || (s.working && x.at >= s.inAt)));
 }
 // the setup file: a plain, readable Windows batch file – writes this laptop's key, fetches the installer and runs it
 function helperSetup(base, key) {
@@ -2338,6 +2338,38 @@ router.delete('/api/govreach/numbers/:n', reachAdmin, h((req) => { try { reachOf
 router.post('/api/govreach/test', mgr, h((req) => { try { return { ...reachOf().makeTest(String(req.body.phone || ''), req.u.name), ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/bring-back', mgr, h((req) => { try { return { ...reachOf().bringBack(String(req.body.phone || ''), req.u.name), ...reachOf().stats() }; } catch (e) { throw err(400, e.message); } }));
 router.post('/api/govreach/ai-on', mgr, h((req) => ({ turnedOn: reachOf().aiOnAll(req.u.name), ...reachOf().stats() })));
+// ── Labour network (lib/labour.js): workers from the labour sheet are messaged; good ones go to the site teams ──
+const labourOf = () => require('./labour');
+const LABOUR_DEPTS = ['architecture', 'siteeng'];
+const labourTeam = () => db.users.filter((u) => u.active !== false && (u.departments || []).some((k) => LABOUR_DEPTS.includes(k)));
+const labourSees = (u) => isManager(u) || labourTeam().some((x) => x.id === u.id);
+const labourOk = (req, res, next) => (labourSees(req.u) ? next() : res.status(403).json({ error: 'Architecture, Site Engineer, HR or admin only' }));
+const labourWho = () => { const ids = labourOf().stats().settings.notify || []; const picked = ids.map(userById).filter((u) => u && u.active !== false); return picked.length ? picked : admins(); };
+const labourText = (x) => [`${x.name || 'Name not given'} – ${x.trade}${x.score ? ` (rated ${x.score}/5 by the assistant)` : ''}`, `Phone: ${phoneText(x.phone)}`,
+  ...[['Experience', x.details.experience], ['Team', x.details.team], ['Rate', x.details.rate || x.rate], ['Area', x.details.area || x.area], ['Can start', x.details.start], ['Past work', x.details.projects]].filter((f) => f[1]).map((f) => `${f[0]}: ${f[1]}`),
+  x.verdict ? `\n${x.verdict}` : '', `From the "${x.tab}" tab of the labour sheet.`].filter(Boolean).join('\n');
+labourOf().setHooks({ good: async (r) => {
+  const x = labourOf().view(r), text = labourText(x), title = `Good worker – ${x.name || phoneText(x.phone)} (${x.trade})`;
+  const mailTo = labourWho().map((u) => u.email).filter(Boolean);
+  if (mailTo.length) await deliver(mailTo.join(', '), `Labour network: ${title}`, `The WhatsApp assistant found a worker who wants to work with us and looks good.\n\n${text}\n\nArchitecture / site team: please call them and follow up.\nThe whole chat: Govianu dashboard → Department → Labour network (admin: Interviews → Labour network).\nhttps://hub.govianu.com/crm`).catch((e) => console.error('[labour mail]', e.message));
+  db.alertInbox ||= {};
+  for (const u of new Map([...labourWho(), ...labourTeam()].map((u) => [u.id, u])).values()) db.alertInbox[u.id] = [...(db.alertInbox[u.id] || []).filter((y) => now() - y.at < 3 * 864e5), { id: 'lab-' + r.phone, at: now(), kind: 'labour', title, text: text + '\n\nPlease call them and follow up (Department → Labour network).' }].slice(-30);
+  save();
+} });
+const labourErr = (fn) => h(async (req) => { try { return await fn(req); } catch (e) { throw e.status ? e : err(400, e.message); } });
+router.get('/api/labour', labourOk, labourErr(async (req) => {
+  const mgrView = isManager(req.u), st = labourOf().stats();
+  return { manager: mgrView, ...(mgrView ? { ...st, templateStatus: await soon('labourTpl', labourOf().templateStatus(), 'checking…'), people: db.users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name, email: Boolean(u.email) })), team: labourTeam().map((u) => u.name) } : { counts: st.counts }), rows: labourOf().list({ all: mgrView || req.query.all === '1' }) };
+}));
+router.post('/api/labour/link', mgr, labourErr(async (req) => ({ import: await labourOf().link(String(req.body.link || '')), ...labourOf().stats() })));
+router.post('/api/labour/import', mgr, labourErr(async () => ({ import: await labourOf().importRows(), ...labourOf().stats() })));
+router.post('/api/labour/settings', mgr, labourErr((req) => labourOf().setSettings(req.body || {})));
+router.post('/api/labour/template', mgr, labourErr(() => labourOf().createTemplate()));
+router.post('/api/labour/run', mgr, labourErr((req) => labourOf().setOn(Boolean(req.body.on))));
+router.get('/api/labour/chat/:phone', labourOk, labourErr((req) => { const r = labourOf().row(req.params.phone); if (!r) throw err(404, 'Not in the labour list'); return labourOf().view(r, { chat: true }); }));
+router.post('/api/labour/reply', labourOk, labourErr((req) => labourOf().reply(String(req.body.phone || ''), String(req.body.text || ''), req.u.id)));
+router.post('/api/labour/ai', labourOk, labourErr((req) => labourOf().setAi(String(req.body.phone || ''), Boolean(req.body.on))));
+router.post('/api/labour/followed', labourOk, labourErr((req) => labourOf().followed(String(req.body.phone || ''), req.u.name)));
 // what the assistant knows about our projects (HR / admin edit it; empty = the default file)
 router.get('/api/govknowledge', mgr, h(() => { const ai = require('./ai'); return { text: ai.projectKnowledge(), own: Boolean(String(require('./store').db.settings.govKnowledge || '').trim()) }; }));
 router.post('/api/govknowledge', mgr, h((req) => { const st = require('./store'); st.db.settings.govKnowledge = String(req.body.text || '').slice(0, 60000); st.save(); return { ok: true, text: require('./ai').projectKnowledge() }; }));

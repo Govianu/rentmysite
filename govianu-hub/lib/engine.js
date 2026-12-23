@@ -303,6 +303,8 @@ async function handleWhatsApp(ev) {
   if (!phone) return;
   const isStaff = employeePhones().has(phone);
   const find = () => db.messages.find((m) => (p.id && m.myopId === p.id) || (p.metadata?.myop_ref_id && m.refId === p.metadata.myop_ref_id));
+  // a worker from the labour network list (lib/labour.js): their chat is kept there, away from Sales
+  if (!isStaff && require('./labour').handle(ev.event_type, phone, { p, conv, text: () => textOf(p.data) })) return save();
 
   switch (ev.event_type) {
     case 'message.received': {
@@ -1239,6 +1241,7 @@ function startEngine() {
   setInterval(() => retryAlerts().catch((e) => console.error('[alert retry]', e.message)), 10 * 60_000);
   setInterval(() => gov.callbackTick().then(() => gov.givenTick()).catch((e) => console.error('[govianu call-backs]', e.message)), 60_000);
   reach().start();
+  require('./labour').start();
   setInterval(() => autopilotTick().catch((e) => console.error('[autopilot]', e.message)), 5 * 60_000);
   setInterval(() => require('./outreach').autopilotTick(require('./leads').skipReason).catch((e) => console.error('[outreach]', e.message)), 5 * 60_000);
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);
