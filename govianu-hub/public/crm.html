@@ -4047,7 +4047,7 @@ function helpPage(){
     var gv = document.getElementById("gvid"); gv.onerror = function(){ gv.hidden = true; document.getElementById("gvmiss").hidden = false; };
     wire(); return;
   }
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Guidance</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div>' + (/Windows/.test(navigator.userAgent) ? '<button class="btn" type="button" onclick="ghOpen()">🔔 Pop-ups on this laptop</button>' : '') + '</div>' + gtabs +
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Guidance</h1><p class="meta">The Govianu CRM training video – three minutes. Watch it once; jump to any part below, and the steps further down are a quick reference.</p></div>' + (!GH_MOBILE ? '<button class="btn" type="button" id="gdpop">🔔 Pop-ups on this laptop</button>' : '') + '</div>' + gtabs +
     '<section class="card vidcard"><div class="vhead"><b>Govianu CRM – employee training</b><span>3 min · with sound</span></div>' +
       '<div class="vbox"><video id="hvid" controls preload="metadata" playsinline poster="' + base + '/how-it-works.jpg?v=7" src="' + base + '/how-it-works.mp4?v=7"></video></div>' +
       '<div class="chaps" role="list">' + chaps.map(function(c, i){ return '<button type="button" role="listitem" data-ch="' + i + '">' + esc(c[1]) + " <span>" + mmss(c[0]) + "</span></button>"; }).join("") + "</div></section>" +
@@ -4071,6 +4071,7 @@ function helpPage(){
       step("", "On your phone", "Open hub.govianu.com/crm in your browser and add it to your home screen.") +
       (mgr ? step("", "For admin", "Overview shows who is in, late or missing a DPR. Approvals has leave and late/early requests. DPR & tasks and Attendance have the full records.") : "") +
     "</section></div>";
+  var gp = document.getElementById("gdpop"); if (gp) gp.onclick = function(){ ghOpen(); }; // not onclick="…": the page's code is not global
   var v = document.getElementById("hvid"), btns = V().querySelectorAll("[data-ch]");
   btns.forEach(function(b){ b.onclick = function(){ v.currentTime = chaps[+b.dataset.ch][0]; v.play(); v.scrollIntoView({behavior: "smooth", block: "center"}); }; });
   v.ontimeupdate = function(){ var cur = 0; chaps.forEach(function(c, i){ if (v.currentTime >= c[0]) cur = i; }); btns.forEach(function(b, i){ b.classList.toggle("on", i === cur && v.currentTime > 0); }); };
