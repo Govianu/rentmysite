@@ -85,12 +85,32 @@ const byId = (id) => list().find((x) => x.id === String(id));
 function rowOut(e) {
   const u = e.salesId ? C.userById(e.salesId) : null;
   return { id: e.id, at: e.at, kind: e.kind, name: e.name, phone: e.phone, email: e.email, project: e.project, msg: e.msg, page: e.page, brochure: e.brochure, n: e.n || 1,
-    salesId: e.salesId || '', salesName: u ? u.name : '', assignedAt: e.assignedAt || null, assignedBy: e.assignedBy || '', status: e.status || '', statusText: STATUS[e.status || ''], statusAt: e.statusAt || null };
+    salesId: e.salesId || '', salesName: u ? u.name : '', assignedAt: e.assignedAt || null, assignedBy: e.assignedBy || '', status: e.status || '', statusText: STATUS[e.status || ''], statusAt: e.statusAt || null, statusBy: e.statusBy || '', statusAuto: Boolean(e.statusAuto) };
 }
 // all = HR / admin / assigners: everything; otherwise only the ones given to this person
 function rows(u, all, days = 60) {
-  const since = C.now() - days * 86400e3;
-  return list().filter((e) => !e.hidden && e.at >= since && (all || e.salesId === u.id)).map(rowOut);
+  const since = C.now() - days * 86400e3, out = list().filter((e) => !e.hidden && e.at >= since && (all || e.salesId === u.id));
+  autoMark(out);
+  return out.map(rowOut);
+}
+// a call to their number after the enquiry came in (MyOperator or the Callyzer app on the Sales phones) marks the call
+// result by itself, like the missed calls and the re-approach: picked up / talked = Called, rang out = No answer.
+// A result chosen by hand is never changed; an automatic "No answer" moves to "Called" when a later call connects.
+function autoMark(es) {
+  if (!C.callIndex) return 0;
+  let callsOf = null, n = 0;
+  for (const e of es) {
+    if (!e.phone || (e.status && !e.statusAuto)) continue;
+    callsOf ||= C.callIndex();
+    const tried = callsOf(e.phone).filter((c) => c.at >= e.at - 60e3 && (c.direction === 'outgoing' || c.status === 'bridged')).sort((a, b) => a.at - b.at);
+    if (!tried.length) continue;
+    const ok = tried.filter((c) => c.status === 'bridged' || c.talk > 0).pop(), c = ok || tried[tried.length - 1], s = ok ? 'called' : 'noanswer';
+    if (e.status === s && e.statusAt === c.at) continue;
+    Object.assign(e, { status: s, statusAt: c.at, statusBy: c.who || 'call log', statusAuto: true });
+    n++;
+  }
+  if (n) C.save();
+  return n;
 }
 
 async function assign(id, toId, byName) {
@@ -98,7 +118,7 @@ async function assign(id, toId, byName) {
   const u = C.userById(String(toId || ''));
   if (!u || !C.salesTeam().some((x) => x.id === u.id)) throw Object.assign(new Error('Choose someone in Sales'), { status: 400 });
   if (e.salesId === u.id) return rowOut(e);
-  e.salesId = u.id; e.assignedAt = C.now(); e.assignedBy = byName || ''; e.status = ''; e.statusAt = null;
+  e.salesId = u.id; e.assignedAt = C.now(); e.assignedBy = byName || ''; if (!e.statusAuto) { e.status = ''; e.statusAt = null; }
   C.save();
   await tell([u], `🌐 Website enquiry given to you by ${byName || 'the office'}\n\n${card(e)}\n\nPlease call them today and mark how it went in the dashboard (My calls → Website enquiries).\n${C.crmUrl()}`, e.phone);
   return rowOut(e);
@@ -107,7 +127,7 @@ function setStatus(id, status, u, all) {
   const e = byId(id); if (!e) throw Object.assign(new Error('That enquiry is not there any more'), { status: 404 });
   if (!all && e.salesId !== u.id) throw Object.assign(new Error('This enquiry is not given to you'), { status: 403 });
   const s = String(status || ''); if (!(s in STATUS)) throw Object.assign(new Error('Unknown status'), { status: 400 });
-  e.status = s; e.statusAt = s ? C.now() : null; e.statusBy = u.name; C.save();
+  e.status = s; e.statusAt = s ? C.now() : null; e.statusBy = u.name; delete e.statusAuto; C.save();
   return rowOut(e);
 }
 function hide(id, on = true) {
@@ -115,4 +135,4 @@ function hide(id, on = true) {
   e.hidden = Boolean(on); C.save(); return { ok: true };
 }
 
-module.exports = { init, add, put, rows, assign, setStatus, hide, STATUS, normPhone };
+module.exports = { init, add, put, rows, autoMark, assign, setStatus, hide, STATUS, normPhone };

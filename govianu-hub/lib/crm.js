@@ -2428,7 +2428,14 @@ webenq.init({ db, save: () => save(), now, uid, userById, jsonl: require('path')
   salesTeam: () => govOf().salesTeam(),
   assigners: () => { const all = govOf().reachLeads().filter((u) => u.phone), on = all.filter(workingToday); return on.length ? on : all; },
   alert: (u, text, phone) => require('./engine').alertEmployee(govOf().asEmp(u), text, phone),
-  crmUrl: () => process.env.CRM_URL || 'https://hub.govianu.com/crm' });
+  crmUrl: () => process.env.CRM_URL || 'https://hub.govianu.com/crm',
+  // every logged call (MyOperator + Callyzer) by the last 10 digits of the number, read once per list
+  callIndex: () => {
+    const st = require('./store'), m = new Map();
+    for (const l of [Object.values(hubDb().calls || {}), callyzer.list()]) for (const c of l) { const k = tail10(c.phone); if (k) (m.get(k) || m.set(k, []).get(k)).push(c); }
+    return (phone) => (m.get(tail10(phone)) || []).map((c) => ({ at: c.startedAt || c.createdAt || 0, direction: c.direction, status: c.status, talk: c.talk || 0,
+      who: c.agentName || st.employee(c.employeeId)?.name || c.empName || '' }));
+  } });
 router.get('/api/webenq', h((req) => {
   if (!canReach(req) && !isSales(req.u)) throw err(403, 'For the Sales team');
   const all = canReach(req), days = Math.min(365, Math.max(1, parseInt(req.query.days, 10) || 60));
