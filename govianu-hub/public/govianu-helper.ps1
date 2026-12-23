@@ -141,13 +141,41 @@ function Show-Alerts($st) {
   $sub = 'Also sent to your email' + $(if ($st.email) { ' (' + $st.email + ')' } else { '' }) + ' - please call them.'
   $fm = New-PopForm 'Govianu - new lead alert' ([System.Drawing.Color]::FromArgb(29, 78, 216)) $big $sub 520
   $tb = New-Object System.Windows.Forms.TextBox; $tb.Multiline = $true; $tb.ReadOnly = $true; $tb.ScrollBars = 'Vertical'
-  $tb.Font = New-Font 10.5 $false; $tb.BackColor = [System.Drawing.Color]::FromArgb(245, 247, 250); $tb.SetBounds(24, 126, 610, 316)
+  # the people who assign: the newest caller nobody has yet can be given out right here, then WhatsApp opens with the card
+  $asg = @($items | Where-Object { $_.assign } | Select-Object -Last 1)
+  $team = @($st.team)
+  $canAsg = ($asg.Count -gt 0 -and $team.Count -gt 0)
+  $tb.Font = New-Font 10.5 $false; $tb.BackColor = [System.Drawing.Color]::FromArgb(245, 247, 250); $tb.SetBounds(24, 126, 610, $(if ($canAsg) { 250 } else { 316 }))
   $shown = @($items | Select-Object -Last 5); [array]::Reverse($shown)
   $tb.Text = (($shown | ForEach-Object { ([string]$_.text) -replace "`r?`n", "`r`n" }) -join "`r`n`r`n------------------------------`r`n`r`n")
   $ok = New-Object System.Windows.Forms.Button; $ok.Text = "OK, I'll call them"; $ok.Font = New-Font 12 $true; $ok.SetBounds(24, 456, 220, 44)
   $ok.BackColor = [System.Drawing.Color]::FromArgb(20, 32, 58); $ok.ForeColor = [System.Drawing.Color]::White; $ok.FlatStyle = 'Flat'
   $ok.Add_Click({ try { [void](Invoke-Hub 'POST' 'seen' @{}) } catch {}; Close-Alert })
   $fm.Controls.AddRange(@($tb, $ok))
+  if ($canAsg) {
+    $script:asgPhone = [string]$asg[0].phone; $script:asgTeam = $team
+    $lb = New-Object System.Windows.Forms.Label; $lb.Text = 'Give ' + [string]$asg[0].who + ' to:'; $lb.Font = New-Font 10.5 $true; $lb.SetBounds(24, 386, 610, 22)
+    $script:asgBox = New-Object System.Windows.Forms.ComboBox; $script:asgBox.DropDownStyle = 'DropDownList'; $script:asgBox.Font = New-Font 11 $false; $script:asgBox.SetBounds(24, 410, 250, 30)
+    foreach ($t in $team) { [void]$script:asgBox.Items.Add([string]$t.name) }
+    $script:asgBtn = New-Object System.Windows.Forms.Button; $script:asgBtn.Text = 'Assign and send on WhatsApp'; $script:asgBtn.Font = New-Font 11 $true; $script:asgBtn.SetBounds(284, 408, 300, 34)
+    $script:asgBtn.BackColor = [System.Drawing.Color]::FromArgb(27, 138, 85); $script:asgBtn.ForeColor = [System.Drawing.Color]::White; $script:asgBtn.FlatStyle = 'Flat'
+    $script:asgBtn.Add_Click({
+      $i = $script:asgBox.SelectedIndex
+      if ($i -lt 0) { [void][System.Windows.Forms.MessageBox]::Show('Choose who to give it to.', 'Govianu'); return }
+      $uid = [string]$script:asgTeam[$i].id; $script:asgBtn.Enabled = $false; $script:asgBtn.Text = 'Assigning...'
+      try {
+        $r = Invoke-Hub 'POST' 'assign' @{ phone = $script:asgPhone; uid = $uid }
+        $script:asgBtn.Text = 'Given to ' + [string]$r.given
+        $card = [string]$r.card
+        if (-not $card) { $card = 'Given to ' + [string]$r.given + ': +' + $script:asgPhone }
+        Start-Process ('https://wa.me/?text=' + [Uri]::EscapeDataString($card))
+      } catch {
+        $script:asgBtn.Enabled = $true; $script:asgBtn.Text = 'Assign and send on WhatsApp'
+        [void][System.Windows.Forms.MessageBox]::Show((Get-ErrText $_), 'Govianu')
+      }
+    })
+    $fm.Controls.AddRange(@($lb, $script:asgBox, $script:asgBtn))
+  }
   $script:alertForm = $fm; $script:alertIds = $ids
   Show-Front $fm
   $tb.SelectionLength = 0

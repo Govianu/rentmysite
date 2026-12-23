@@ -858,8 +858,11 @@ router.get('/helper-install.ps1', (req, res) => res.set('Cache-Control', 'no-sto
 router.get('/api/helper/state', h((req) => {
   const u = helperUser(req), s = worktime.state(u);
   const line = s.loggedOut ? 'logged out for the day' : !s.working ? 'not logged in for the day' : s.checkDue ? '3-hour check due' : s.dueAt ? 'next check ' + T12(s.dueAt) : 'on';
-  return { name: u.name, email: u.email || '', working: s.working, loggedOut: s.loggedOut, checkDue: Boolean(s.checkDue), checkEvery: s.checkEvery || 180, dueAt: s.dueAt, line, alerts: myAlerts(u).slice(-10).map((x) => ({ id: x.id, at: x.at, title: x.title, text: x.text })) };
+  const al = alertsFor(u);
+  return { name: u.name, email: u.email || '', working: s.working, loggedOut: s.loggedOut, checkDue: Boolean(s.checkDue), checkEvery: s.checkEvery || 180, dueAt: s.dueAt, line,
+    alerts: al.items.slice(-10).map((x) => ({ id: x.id, at: x.at, title: x.title, text: x.text, phone: x.phone || '', assign: Boolean(x.assign), who: x.who || '', givenTo: x.givenTo || '' })), team: al.team };
 }));
+router.post('/api/helper/assign', express.json(), h(async (req) => popupAssign(helperUser(req), String(req.body?.phone || ''), String(req.body?.uid || ''))));
 router.post('/api/helper/now', express.json(), h((req) => { const u = helperUser(req); worktime.checkIn(u, { did: req.body?.did, next: req.body?.next }); return { ok: true }; }));
 router.post('/api/helper/seen', h((req) => { const u = helperUser(req); for (const x of db.alertInbox?.[u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 
@@ -1488,18 +1491,30 @@ router.post('/api/potsheet', mgr, h(async (req) => {
   return link ? potSheetTick() : { added: 0 };
 }));
 // pop-ups only while the person is logged in for the day (attendance in, not out) – and only for alerts since that login
-// for the people who assign: a caller nobody has yet gets an Assign box in the pop-up
-router.get('/api/my-alerts', h((req) => {
-  const can = req.mgr || reachMgr(req.u), seen = new Set();
-  const items = myAlerts(req.u).map((x) => {
+// for the people who assign: a caller nobody has yet gets an Assign box in the pop-up (dashboard, Windows program, Chrome)
+function alertsFor(u) {
+  const can = isManager(u) || reachMgr(u), seen = new Set();
+  const items = myAlerts(u).map((x) => {
     const lead = x.phone && hubDb().leads[x.phone];
     if (!lead || !can || x.kind === 'labour' || !govOf().everGov(lead) || lead.spam || lead.govRemoved) return x;
     if (lead.salesId) return { ...x, givenTo: lead.salesName || 'someone' };
     if (seen.has(lead.phone)) return x; seen.add(lead.phone);
-    return { ...x, assign: true };
+    return { ...x, assign: true, who: lead.name || phoneText(lead.phone) };
   });
-  return { email: req.u.email || '', items, team: items.some((x) => x.assign) ? govOf().salesTeam().map((u) => ({ id: u.id, name: u.name })) : [] };
-}));
+  return { items, team: items.some((x) => x.assign) ? govOf().salesTeam().map((t) => ({ id: t.id, name: t.name })) : [] };
+}
+// give a caller to someone in Sales from a pop-up; the lead card comes back, to send to a WhatsApp group
+async function popupAssign(u, phone, to) {
+  if (!isManager(u) && !reachMgr(u)) throw err(403, 'Only the people who assign leads can do this');
+  const lead = hubDb().leads[require('./store').normPhone(phone) || phone];
+  if (!lead || !govOf().everGov(lead)) throw err(404, 'This lead is not on the list any more');
+  if (lead.salesId) throw err(409, `Already given to ${lead.salesName || 'someone'}`);
+  if (!govOf().salesById(to)) throw err(400, 'Choose someone in the Sales team');
+  await govOf().assign(lead, { to, by: u.name, byId: u.id, why: 'given by ' + u.name });
+  if (govOf().isReachPot(lead)) await sendGroupCard(u, [lead]).catch((e) => console.error('[group card]', e.message));
+  return { ok: true, given: lead.salesName, card: await assignCardText(lead, govOf().salesById(to), u.name).catch(() => '') };
+}
+router.get('/api/my-alerts', h((req) => ({ email: req.u.email || '', ...alertsFor(req.u) })));
 // the pop-up helper's setup file for this person: a .cmd that writes the key, fetches the helper and starts it with Windows
 router.post('/api/helper/new', h((req, res) => {
   // the dashboard's address as the person's browser sees it (behind the web server this app only sees 127.0.0.1):

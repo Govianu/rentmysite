@@ -34,12 +34,31 @@ function check(st) {
   };
   $('later').onclick = async () => { await chrome.storage.local.set({ snooze: Date.now() + 10 * 60_000 }); window.close(); };
 }
+// people who assign leads: give the newest caller to someone in Sales, then send the card on WhatsApp
+const asgOf = (st) => [...st.alerts].reverse().find((a) => a.assign && a.phone);
+function asgBox(st) {
+  const a = asgOf(st), team = st.team || [];
+  if (!a || !team.length) return '';
+  return `<div class="asg"><label for="to">Give ${esc(a.who || 'this lead')} to:</label><div class="row"><select id="to"><option value="">Choose…</option>${team.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select><button class="go" id="asg">Assign and send on WhatsApp</button></div><p class="err" id="aerr"></p></div>`;
+}
+async function assign(st) {
+  const a = asgOf(st), to = $('to').value;
+  if (!to) { $('aerr').textContent = 'Choose who gets this lead.'; $('to').focus(); return; }
+  $('asg').disabled = true; $('aerr').textContent = '';
+  try {
+    const r = await call('/api/helper/assign', { phone: a.phone, uid: to });
+    if (r.card) chrome.tabs.create({ url: 'https://wa.me/?text=' + encodeURIComponent(r.card) });
+    $('aerr').style.color = '#1b8a55'; $('aerr').textContent = 'Given to ' + (r.given || 'them') + '.';
+    setTimeout(load, 1500);
+  } catch (e) { $('asg').disabled = false; $('aerr').textContent = e.message; }
+}
 function alerts(st) {
   const lab = st.alerts.every((a) => /^Good worker/.test(a.title || ''));
   const n = st.alerts.length;
   $('app').innerHTML = `<header class="${lab ? 'green' : 'blue'}"><h1>${lab ? (n === 1 ? 'GOOD WORKER FOUND' : n + ' GOOD WORKERS FOUND') : n === 1 ? 'NEW LEAD ALERT' : n + ' NEW LEAD ALERTS'}</h1><p>${st.email ? 'Also in your email – ' + esc(st.email) : 'Open the dashboard for details'}</p></header>
-  <main>${st.alerts.slice(-5).reverse().map((a) => `<div class="card"><small>${time(a.at)}${a.title ? ' · ' + esc(a.title) : ''}</small><pre>${esc(a.text)}</pre></div>`).join('')}
-  <div class="row"><button id="ok">${lab ? 'OK, I’ll follow up' : 'OK, I’ll call them'}</button><button class="ghost" id="open">Open the dashboard</button></div></main>`;
+  <main>${st.alerts.slice(-5).reverse().map((a) => `<div class="card"><small>${time(a.at)}${a.title ? ' · ' + esc(a.title) : ''}${a.givenTo ? ' · given to ' + esc(a.givenTo) : ''}</small><pre>${esc(a.text)}</pre></div>`).join('')}
+  ${asgBox(st)}<div class="row"><button id="ok">${lab ? 'OK, I’ll follow up' : 'OK, I’ll call them'}</button><button class="ghost" id="open">Open the dashboard</button></div></main>`;
+  if ($('asg')) $('asg').onclick = () => assign(st);
   $('ok').onclick = async () => { try { await call('/api/helper/seen', {}); } catch { /* next minute */ } chrome.action.setBadgeText({ text: '' }); window.close(); };
   $('open').onclick = () => chrome.tabs.create({ url: S.base + '/' });
 }
