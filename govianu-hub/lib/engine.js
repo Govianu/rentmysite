@@ -80,8 +80,8 @@ const teamDash = (phone) => {
 const isInterested = (lead) => Boolean(lead && lead.potential !== false && (['self', 'investor'].includes(lead.funding) || lead.agreedAt));
 // PMB institutions we approached: no investment involved, so agreeing to go ahead makes them a potential lead
 // RentMySite: potential only when all three are done – the site is ready (site readiness from the owner's end is
-// mandatory; there is no plan 2 right now), the CTA is signed and the COMPLETE KYC is sent (Aadhaar, PAN, bank details,
-// their documents and the legal opinion on the property – until then the site is on hold)
+// mandatory; there is no plan 2 right now), the CTA is signed and the KYC is sent (Aadhaar and PAN with
+// their cards, and the legal opinion on the property – until then the site is on hold; bank details come later)
 const rmsSteps = (lead) => ({ ready: Boolean(lead.siteReadyAt), cta: Boolean(lead.ctaSignedAt), kyc: Boolean(lead.kycFullAt) });
 const rmsDone = (lead) => { const s = rmsSteps(lead); return s.ready && s.cta && s.kyc; };
 const isHot = (lead) => Boolean(lead && lead.potential !== false && (lead.potential === true

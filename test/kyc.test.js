@@ -114,3 +114,16 @@ test('"All filled, send to RentMySite" emails info@ with the documents, and it s
   const other = await User.findOne({ email: 'asha@example.com' });
   assert.equal((await call('GET', '/kyc/all', other)).status, 403);
 });
+
+test('a space owner can send Aadhaar, PAN and the legal opinion without bank details; the site is on hold until then', async () => {
+  const u = await User.create({ role: 'business', name: 'Meena', email: 'meena@example.com', status: 'approved', business: { businessName: 'Meena Plot' } });
+  await call('POST', '/kyc/details', u, { aadhaar: '2345 6789 0124', pan: 'ABCDE1234F' });
+  for (const kind of ['aadhaar', 'pan']) assert.equal((await upload(`/kyc/docs/${kind}`, u, PNG, `${kind}.png`)).status, 200);
+  let k = (await call('GET', '/kyc', u)).body.kyc;
+  assert.equal(k.onHold, true); assert.deepEqual(k.readyMissing, ['Legal opinion on the property (from your lawyer)']);
+  assert.equal((await call('POST', '/kyc/submit', u)).status, 400, 'not without the legal opinion');
+  assert.equal((await upload('/kyc/docs/legal', u, PNG, 'legal.png')).status, 200);
+  const r = await call('POST', '/kyc/submit', u);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.kyc.onHold, false); assert.equal(r.body.kyc.complete, false, 'bank details still to come, later');
+});

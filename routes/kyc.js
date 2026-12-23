@@ -31,8 +31,8 @@ router.post('/docs/:kind', rateLimit(20, 60 * 60 * 1000), uploadMiddleware, asyn
 // "All filled, send to RentMySite": everything goes to info@rentmysite.ai with the documents attached
 router.post('/submit', rateLimit(10, 60 * 60 * 1000), async (req, res) => {
   const u = req.user;
-  // the KYC goes only when it is complete: Aadhaar, PAN, bank details, their documents and (space owners) the legal opinion
-  if (!kyc.kycComplete(u)) throw fail(`Fill in these first: ${kyc.kycSummary(u).missing.join(', ')}.`);
+  // the KYC goes only when Aadhaar, PAN, their cards and (space owners) the legal opinion are in – bank details come later
+  if (!kyc.readyComplete(u)) throw fail(`Fill in these first: ${kyc.kycSummary(u).readyMissing.join(', ')}.`);
   const result = await kyc.sendTeamKyc(u);
   if (result?.error) {
     const { sendFailureMessage } = require('../utils/mailer');

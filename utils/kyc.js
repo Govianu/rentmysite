@@ -87,12 +87,16 @@ function idMissing(k = {}) {
   return need;
 }
 const idComplete = user => idMissing(user?.kyc).length === 0;
+// What takes a site off hold: Aadhaar and PAN with their cards and, for space owners, the legal opinion (bank details
+// are not needed for this – they come later, once there is a customer)
+const readyMissing = (k = {}, role) => [...idMissing(k), ...(needsLegal(role) && !k.docs?.legal ? [DOCS.legal] : [])];
+const readyComplete = user => readyMissing(user?.kyc, user?.role).length === 0;
 
 // What the owner (and the RentMySite team) see: masked, never the full numbers
 function kycSummary(user) {
   const k = user?.kyc || {};
   return {
-    complete: kycComplete(user), missing: missing(k, user?.role), legalNeeded: needsLegal(user?.role), onHold: needsLegal(user?.role) && !(kycComplete(user) && k.submittedAt), verifiedAt: k.verifiedAt || null, submittedAt: k.submittedAt || null,
+    complete: kycComplete(user), missing: missing(k, user?.role), legalNeeded: needsLegal(user?.role), readyComplete: readyComplete(user), readyMissing: readyMissing(k, user?.role), onHold: needsLegal(user?.role) && !(readyComplete(user) && k.submittedAt), verifiedAt: k.verifiedAt || null, submittedAt: k.submittedAt || null,
     idComplete: idComplete(user), idMissing: idMissing(k), idVerifiedAt: k.idVerifiedAt || k.verifiedAt || null,
     aadhaar: k.aadhaarLast4 ? `•••• •••• ${k.aadhaarLast4}` : '',
     pan: k.pan ? `${k.pan.slice(0, 2)}•••••${k.pan.slice(-3)}` : '',
@@ -191,4 +195,4 @@ function kycTeamView(u) {
   return { ...kycSummary(u), pan: k.pan || '', accountNumber: k.accountNumber || '', updatedDocs: k.docs || {} };
 }
 
-module.exports = { needsLegal, idComplete, kycTeamView, notifyTeam, sendTeamKyc, cleanDetails, kycComplete, kycSummary, requireKyc, storeDoc, docPath, validAadhaar, DOCS };
+module.exports = { readyComplete, needsLegal, idComplete, kycTeamView, notifyTeam, sendTeamKyc, cleanDetails, kycComplete, kycSummary, requireKyc, storeDoc, docPath, validAadhaar, DOCS };

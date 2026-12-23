@@ -23,11 +23,12 @@
       </div>`;
     };
     box.innerHTML = `
-      <h3>KYC ${k.verifiedAt ? '<span class="pill ok">Verified</span>' : k.complete && k.submittedAt ? '<span class="pill">Sent, being checked</span>' : k.legalNeeded ? '<span class="pill warn">Site on hold – KYC needed</span>' : '<span class="pill warn">KYC needed</span>'}</h3>
-      ${k.onHold ? `<div class="kyc-hold" role="status"><strong>⏸ Your site is on hold.</strong> Until you upload your complete KYC and the legal opinion on your property, your site will be on hold and our team cannot take it forward. Fill in everything below – Aadhaar, PAN, bank details, the documents and the legal opinion – then press <strong>All filled, send to ${B}</strong>.</div>` : ''}
+      <h3>KYC ${k.verifiedAt ? '<span class="pill ok">Verified</span>' : k.readyComplete && k.submittedAt ? '<span class="pill">Sent, being checked</span>' : k.legalNeeded ? '<span class="pill warn">Site on hold – KYC needed</span>' : '<span class="pill warn">KYC needed</span>'}</h3>
+      ${k.onHold ? `<div class="kyc-hold" role="status"><strong>⏸ Your site is on hold.</strong> Until you upload your KYC (Aadhaar and PAN) and the legal opinion on your property, your site will be on hold and our team cannot take it forward. Fill in Aadhaar and PAN, upload both cards and the legal opinion below, then press <strong>All filled, send to ${B}</strong>.</div>` : ''}
       <p class="meta">Aadhaar, PAN and bank details are needed before you can make, accept or apply for any booking, so we can pay you safely.
         We keep only the last 4 digits of your Aadhaar. Your documents are private: only you and the RentMySite team can see them.</p>
-      ${k.complete ? '' : `<p class="error-box" style="display:block">Still needed: ${esc(k.missing.join(', '))}.</p>`}
+      ${k.readyComplete ? '' : `<p class="error-box" style="display:block">Needed now: ${esc(k.readyMissing.join(', '))}.</p>`}
+      <p class="meta"><strong>Now:</strong> Aadhaar and PAN with a photo of each card${k.legalNeeded ? ', and the legal opinion on your property' : ''}. <strong>Later:</strong> bank details, only when you get your first customer.</p>
       <form id="kycForm" class="kyc-form">
         <div class="error-box" role="alert"></div>
         <div class="row">
@@ -38,7 +39,7 @@
         </div>
         <div class="row">
         </div>
-        <h4 style="margin:1rem 0 .2rem">Bank details</h4>
+        <h4 style="margin:1rem 0 .2rem">Bank details <span class="hint">only needed when you get your first customer – you can leave these empty for now</span></h4>
         <div class="row">
           <div class="field"><label for="kName">Account holder name</label><input id="kName" name="accountName" maxlength="120" value="${esc(k.accountName)}"></div>
           <div class="field"><label for="kBank">Bank name</label><input id="kBank" name="bankName" maxlength="80" value="${esc(k.bankName)}"></div>
@@ -51,15 +52,16 @@
         <button class="btn" type="submit">Save KYC details</button>
       </form>
       <h4 style="margin:1.2rem 0 .4rem">Documents <span class="hint">JPG, PNG or PDF, up to 8 MB. Please hide the first 8 digits of your Aadhaar.</span></h4>
-      <div class="kyc-docs">${['aadhaar', 'pan', 'bank'].map(doc).join('')}</div>
+      <div class="kyc-docs">${['aadhaar', 'pan'].map(doc).join('')}</div>
       ${k.legalNeeded ? `<h4 style="margin:1.2rem 0 .2rem">Legal opinion <span class="hint">mandatory</span></h4>
       <p class="meta" style="margin:0 0 .4rem">A legal opinion on your property from your lawyer (title, ownership and that it can be given out for use). Upload it as a PDF or photo.</p>
       <div class="kyc-docs">${doc('legal')}</div>` : ''}
+      <p class="meta" style="margin:.6rem 0 .2rem">Later, with your bank details:</p><div class="kyc-docs">${doc('bank')}</div>
       <div class="kyc-send">
         ${k.submittedAt
           ? `<p><span class="pill approved">Sent to RentMySite</span> <span class="meta">on ${fmtDate(k.submittedAt)}. The RentMySite team will check it. If you change anything, send it again.</span></p>`
-          : `<p class="meta">${k.complete ? 'Everything is filled in. Send it to the RentMySite team to check.' : 'Fill in everything above and upload every document' + (k.legalNeeded ? ' and the legal opinion' : '') + ', then send it to RentMySite.'}</p>`}
-        <button class="btn" type="button" data-kyc-send ${k.complete && !k.submittedAt ? '' : 'disabled'}>${k.submittedAt ? 'Sent' : 'All filled, send to RentMySite'}</button>
+          : `<p class="meta">${k.readyComplete ? 'Aadhaar and PAN' + (k.legalNeeded ? ' and the legal opinion are' : ' are') + ' in. Send it to the RentMySite team to check.' : 'Fill in Aadhaar and PAN and upload both cards' + (k.legalNeeded ? ' and the legal opinion' : '') + ', then send it to RentMySite.'}</p>`}
+        <button class="btn" type="button" data-kyc-send ${k.readyComplete && !k.submittedAt ? '' : 'disabled'}>${k.submittedAt ? 'Sent' : 'All filled, send to RentMySite'}</button>
       </div>`;
 
     onSubmit(box.querySelector('#kycForm'), async data => {
@@ -85,7 +87,7 @@
     let el = document.getElementById('holdBanner');
     if (!k.onHold) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'holdBanner'; el.className = 'kyc-hold'; el.setAttribute('role', 'status'); main.insertBefore(el, main.firstChild); }
-    el.innerHTML = '<strong>⏸ Your site is on hold.</strong> Until you upload your complete KYC and the legal opinion on your property, your site will be on hold. <a href="#profile">Upload them now →</a>';
+    el.innerHTML = '<strong>⏸ Your site is on hold.</strong> Until you upload your KYC (Aadhaar and PAN) and the legal opinion on your property, your site will be on hold. <a href="#profile">Upload them now →</a>';
   }
   const render0 = render;
   render = (k) => { render0(k); banner(k); };

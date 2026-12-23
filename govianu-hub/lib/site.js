@@ -151,8 +151,7 @@ async function handleSiteEvent(ev) {
     const lead = db.leads[phone] || upsertLead(phone, { name: ev.name, email: ev.email, source: 'Website' }, { brand }).lead;
     if (!lead.brand) lead.brand = brand;
     if (!lead.kycAt) lead.kycAt = now();
-    // the website sends the KYC only when it is complete (Aadhaar, PAN, bank details, documents and, for space owners,
-    // the legal opinion): only then is the site off hold and the team takes it forward
+    // the website sends the KYC only when Aadhaar, PAN, their cards and, for space owners, the legal opinion are in: only then is the site off hold and the team takes it forward
     if (ev.complete && !lead.kycFullAt) {
       lead.kycFullAt = now();
       const what = `🪪 Sent the complete KYC${ev.legal ? ' and the legal opinion' : ''} from the dashboard – off hold`;
@@ -273,7 +272,7 @@ async function opportunityTick({ send = false } = {}) {
   return rows;
 }
 
-// "Your site is on hold": the complete KYC (Aadhaar, PAN, bank details and documents) and the legal opinion are mandatory
+// "Your site is on hold": the KYC (Aadhaar and PAN with their cards) and the legal opinion are mandatory
 // before the team takes a site forward. Sent once to every ready potential (potential leads and owners who signed the
 // CTA) who has not sent them yet – inside WhatsApp's 24-hour window as a message, otherwise as the approved template.
 // send=false only lists who would get it (scripts/kyc-hold.js).
@@ -281,7 +280,7 @@ const holdUrl = (lead) => (lead.brand === 'pmb' ? 'https://partnermybusiness.ai'
 function holdMessage(lead) {
   const name = firstName(lead.name), pmb = lead.brand === 'pmb', what = pmb ? 'space' : 'site';
   return { template: pmb ? 'pmb_kyc_hold' : 'rms_kyc_hold', body: { name },
-    text: `Hi ${name}, thank you for going ahead with ${pmb ? 'PartnerMyBusiness.ai' : 'RentMySite.ai'}.\n\nTo take your ${what} forward, two things are mandatory:\n1. Complete KYC in your dashboard (Profile & KYC): Aadhaar, PAN, bank details and a photo of each.\n2. A legal opinion on your property from your lawyer, uploaded in the same place.\n\nUntil you upload your KYC and legal opinion, your ${what} will be on hold. When everything is in, press "All filled, send to ${pmb ? 'PMB' : 'RentMySite'}".\n\nDashboard: ${holdUrl(lead)}` };
+    text: `Hi ${name}, thank you for going ahead with ${pmb ? 'PartnerMyBusiness.ai' : 'RentMySite.ai'}.\n\nTo take your ${what} forward, two things are mandatory:\n1. KYC in your dashboard (Profile & KYC): Aadhaar and PAN with a photo of each card.\n2. A legal opinion on your property from your lawyer, uploaded in the same place.\n\nUntil you upload your KYC and legal opinion, your ${what} will be on hold. When everything is in, press "All filled, send to ${pmb ? 'PMB' : 'RentMySite'}".\n\nDashboard: ${holdUrl(lead)}` };
 }
 const holdWaiting = (lead, engine) => Boolean(lead && ['rentmysite', 'pmb', undefined, ''].includes(lead.brand) && lead.segment !== 'seeker' && !lead.kycFullAt
   && lead.stage !== 'lost' && lead.potential !== false && !engine.ignored(lead) && (lead.hot || lead.potential === true || lead.ctaSignedAt));

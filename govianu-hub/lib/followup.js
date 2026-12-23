@@ -248,7 +248,7 @@ const TEMPLATES = [
     language: 'en',
     category: 'utility',
     type: 'template',
-    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for going ahead with RentMySite.ai.\n\nTo take your site forward, two things are mandatory:\n1. Complete KYC in your dashboard (Profile & KYC): Aadhaar, PAN, bank details and a photo of each.\n2. A legal opinion on your property from your lawyer, uploaded in the same place.\n\nUntil you upload your KYC and legal opinion, your site will be on hold. When everything is in, press "All filled, send to RentMySite".\n\nDashboard: https://rentmysite.ai/login?next=business%23profile' }],
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for going ahead with RentMySite.ai.\n\nTo take your site forward, two things are mandatory:\n1. KYC in your dashboard (Profile & KYC): Aadhaar and PAN with a photo of each card.\n2. A legal opinion on your property from your lawyer, uploaded in the same place.\n\nUntil you upload your KYC and legal opinion, your site will be on hold. When everything is in, press "All filled, send to RentMySite".\n\nDashboard: https://rentmysite.ai/login?next=business%23profile' }],
   },
   {
     // ready potentials without the complete KYC + legal opinion: the space is on hold (lib/site.js kycHold)
@@ -256,7 +256,7 @@ const TEMPLATES = [
     language: 'en',
     category: 'utility',
     type: 'template',
-    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for going ahead with PartnerMyBusiness.ai.\n\nTo take your space forward, two things are mandatory:\n1. Complete KYC in your dashboard (Profile & KYC): Aadhaar, PAN, bank details and a photo of each.\n2. A legal opinion on your property from your lawyer, uploaded in the same place.\n\nUntil you upload your KYC and legal opinion, your space will be on hold. When everything is in, press "All filled, send to PMB".\n\nDashboard: https://partnermybusiness.ai/login?next=business%23profile' }],
+    components: [{ type: 'BODY', format: 'TEXT', example: { name: 'Ravi' }, text: 'Hi {{name}}, thank you for going ahead with PartnerMyBusiness.ai.\n\nTo take your space forward, two things are mandatory:\n1. KYC in your dashboard (Profile & KYC): Aadhaar and PAN with a photo of each card.\n2. A legal opinion on your property from your lawyer, uploaded in the same place.\n\nUntil you upload your KYC and legal opinion, your space will be on hold. When everything is in, press "All filled, send to PMB".\n\nDashboard: https://partnermybusiness.ai/login?next=business%23profile' }],
   },
 ];
 
