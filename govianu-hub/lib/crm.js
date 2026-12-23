@@ -921,7 +921,12 @@ router.post('/careers/api/submit', h((req) => {
   const hr = x.byId ? [x.byId] : db.users.filter((u) => u.active !== false && u.role === 'hr').map((u) => u.id);
   const line = `${x.name}${x.dept ? ' – ' + x.dept : ''}`;
   if (fresh) for (const id of hr) worktime.pushTo(id, { title: 'New job application', body: `${line} applied on the website. Open Interviews.`, tag: 'iv-' + x.id, url: './' }).catch(() => null);
-  if (!wasAll && RC.allDone(x)) for (const id of hr) worktime.pushTo(id, { title: `${x.name} filled all 3 forms`, body: 'Open Interviews to read the answers.', tag: 'ivf-' + x.id, url: './' }).catch(() => null);
+  if (!wasAll && RC.allDone(x)) {
+    const to = x.formsSentBy && userById(x.formsSentBy) ? [x.formsSentBy] : hr; // whoever sent the link (website applicants: HR)
+    for (const id of to) worktime.pushTo(id, { title: `${x.name} filled all 3 forms`, body: 'Open Interviews to read the answers.', tag: 'ivf-' + x.id, url: './' }).catch(() => null);
+    const text = RC.summaryText(x, careersBase());
+    for (const id of to) { const u = userById(id); if (u?.phone) require('./engine').alertEmployee(govOf().asEmp(u), text).catch((e) => console.error('[forms] whatsapp', e.message)); }
+  }
   return { ok: true, t: x.formToken, done: RC.done(x) };
 }));
 
@@ -1641,7 +1646,8 @@ router.post('/api/interviews/:id/send', h((req) => {
 router.post('/api/interviews/:id/forms', h((req) => {
   if (!canAssign(req.u)) throw err(403, 'HR or admin only');
   const x = ivGet(req.params.id, req.u);
-  if (!x.formToken) { x.formToken = RC.token(); save(); }
+  if (!x.formToken) x.formToken = RC.token();
+  Object.assign(x, { formsSentBy: req.u.id, formsSentAt: now() }); save(); // their WhatsApp gets the answers when all 3 are in
   const url = `${careersBase()}/careers/f/${x.formToken}`, left = RC.missing(x);
   const msg = `Hi ${String(x.name || '').split(' ')[0] || 'there'}, thank you for your interest in Govianu.\n\nPlease fill ${left.length === 3 ? 'these 3 short forms' : 'the remaining form' + (left.length > 1 ? 's' : '') + ' (' + left.join(', ') + ')'} before your interview – about 10 minutes on your phone:\n${url}\n\n– Govianu HR`;
   return { url, msg, done: RC.done(x), phone: x.phone || '', email: x.email || '' };
@@ -1718,7 +1724,7 @@ async function ivSyncOne(id) {
   // what is scheduled: interviews still to happen (from the candidate tabs) and meetings (a Meetings tab)
   const from = new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const ivs = ivList().filter((x) => ivMine(x, u) && x.src?.sheet === src.id && x.status === 'scheduled' && x.date >= from)
-    .map((x) => ({ kind: 'interview', date: x.date, time: x.time || '', title: x.name, detail: [x.role, x.phone && '+' + x.phone].filter(Boolean).join(' · '), tab: x.src.tab, row: x.src.row }));
+    .map((x) => ({ kind: 'interview', id: x.id, date: x.date, time: x.time || '', title: x.name, detail: [x.role, x.phone && '+' + x.phone].filter(Boolean).join(' · '), tab: x.src.tab, row: x.src.row }));
   const sched = [...ivs, ...meets.filter((m) => m.date >= from)].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 300);
   Object.assign(src, { at: now(), error: '', title: raw.title || src.title || '', tabs, sched, office: Boolean(raw.office) });
   save();
@@ -1795,7 +1801,8 @@ router.get('/api/interviews/sheets', h((req) => {
 // today's (and coming) interviews and meetings from the sheets: your own – the admin sees everyone's
 router.get('/api/schedule', h((req) => {
   const t = today(), all = req.u.role === 'admin';
-  const people = Object.entries(ivSrc()).filter(([id]) => all || id === req.u.id).map(([id, s]) => ({ id, name: userById(id)?.name || '', items: (s.sched || []).filter((x) => x.date >= t).slice(0, 60) })).filter((p) => p.name && p.items.length);
+  const formsOf = (x) => { const c = x.kind === 'interview' && x.id && ivList().find((y) => y.id === x.id); return c ? { ...x, formsDone: RC.done(c) } : x; };
+  const people = Object.entries(ivSrc()).filter(([id]) => all || id === req.u.id).map(([id, s]) => ({ id, name: userById(id)?.name || '', items: (s.sched || []).filter((x) => x.date >= t).slice(0, 60).map(formsOf) })).filter((p) => p.name && p.items.length);
   return { today: t, people, all };
 }));
 router.post('/api/schedule/settings', h((req) => {

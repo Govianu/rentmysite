@@ -2532,8 +2532,9 @@ function ivCss(){
     ".ivc.st-waiting{border-left-color:#fcbb55}.ivc.st-onboarding,.ivc.st-joined{border-left-color:#1f9d55}.ivc.st-decided{border-left-color:#9aa3af}.ivc.web{border-left-color:#2f6fec}" +
     ".ivhead{display:flex;gap:.7rem;align-items:flex-start}.ivav{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;flex:0 0 auto;font-size:.95rem;letter-spacing:.02em}" +
     ".fchips{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.45rem}.fchip{font-size:.74rem;border-radius:999px;padding:.08rem .55rem;background:#fdeceb;color:#b42318;font-weight:600}.fchip.ok{background:#e5f5ec;color:#1b6b43}.fchip.info{background:#eef2f9;color:#13213a}" +
-    ".pill.web{background:#e8f0fe;color:#1d4ed8}.ivneed{font-size:.8rem;color:#b42318;flex-basis:100%}" +
-    ".rcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.7rem}.rcd{border:1px solid #e6e9ef;border-radius:14px;padding:.85rem .9rem;background:#fff}.rcd h4{margin:0 0 .15rem;font-size:.98rem;color:#13213a}.rcbtns{display:flex;gap:.35rem;margin-top:.5rem;flex-wrap:wrap}.rcbtns .btn{width:auto;flex:0 0 auto}" +
+    ".pill.web{background:#e8f0fe;color:#1d4ed8}.btn.wa{background:#1f9d55;border-color:#1f9d55;color:#fff}.btn.wa:hover{background:#178a49}.schfm{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin-left:auto}.schrow{flex-wrap:wrap}.ivneed{font-size:.8rem;color:#b42318;flex-basis:100%}" +
+    ".rcsteps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem;margin-bottom:1rem}.rcsteps div{display:flex;gap:.6rem;align-items:flex-start;background:#f5f7fb;border-radius:12px;padding:.7rem .8rem;font-size:.9rem}.rcsteps>div>b{flex:0 0 auto;width:26px;height:26px;border-radius:50%;background:#13213a;color:#fcbb55;display:grid;place-items:center;font-size:.85rem}" +
+    ".rcbox{border:1px solid #e6e9ef;border-radius:14px;padding:1rem 1.1rem;background:#fff;max-width:760px}.rcbox h3{margin:0;font-size:1.05rem;color:#13213a}.rcbox input{margin-bottom:.2rem}.rcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.7rem}.rcd{border:1px solid #e6e9ef;border-radius:14px;padding:.85rem .9rem;background:#fff}.rcd h4{margin:0 0 .15rem;font-size:.98rem;color:#13213a}.rcbtns{display:flex;gap:.35rem;margin-top:.5rem;flex-wrap:wrap}.rcbtns .btn{width:auto;flex:0 0 auto}" +
     ".rctop{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:.7rem;margin-bottom:1rem}.rcbig{border-radius:14px;padding:1rem;background:#fff8ec;border:1px solid #fde3b4}.rcbig input{margin:.4rem 0}" +
     ".rcq{margin:.5rem 0 0;font-size:.86rem}.rcq h5{margin:.7rem 0 .2rem;font-size:.84rem;color:#13213a}.rcq ol{margin:0;padding-left:1.2rem}.rcq li{margin:.1rem 0}" +
     ".ansf{border:1px solid #e6e9ef;border-radius:12px;padding:.7rem .9rem;margin:.6rem 0}.ansf h3{margin:0 0 .3rem;font-size:1rem;color:#13213a}.ansr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:.2rem 1rem;padding:.35rem 0;border-top:1px dashed #eef0f3;font-size:.9rem}.ansr b{font-weight:600;color:#4b5563}.ansr span{white-space:pre-wrap}.anss{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:#c58a1d;font-weight:800;margin:.6rem 0 .1rem}" +
@@ -2721,8 +2722,9 @@ function ivAv(name, key){
   return '<span class="ivav" style="background:hsl(' + hsh + ',48%,40%)" aria-hidden="true">' + esc(ini) + "</span>";
 }
 // HR: the candidate's own link to the 3 forms – WhatsApp, email or copy
-function ivSendForms(r){
+function ivSendForms(r, after){
   var dlg = document.getElementById("ivdlg");
+  if (!dlg) { ivCss(); dlg = document.createElement("dialog"); dlg.id = "ivdlg"; dlg.className = "pd"; document.body.appendChild(dlg); }
   api("/interviews/" + encodeURIComponent(r.id) + "/forms", {method: "POST"}).then(function(x){
     var fd = x.done || {}, ph = String(x.phone || "").replace(/\D/g, "");
     dlg.innerHTML = '<div class="pd-head"><h2>3 forms – ' + esc(r.name) + '</h2><button class="btn ghost sm" type="button" data-x aria-label="Close">✕</button></div>' +
@@ -2730,11 +2732,14 @@ function ivSendForms(r){
       '<label for="ivfl">Their personal link</label><input id="ivfl" readonly value="' + esc(x.url) + '">' +
       '<label for="ivfmsg">Message</label><textarea id="ivfmsg" rows="6">' + esc(x.msg) + "</textarea>" +
       '<div class="row" style="gap:.5rem;margin-top:.8rem;flex-wrap:wrap"><a class="btn" id="ivfwa" target="_blank" rel="noopener">Send on WhatsApp</a>' + (x.email ? '<a class="btn ghost" id="ivfem">Send by email</a>' : "") + '<button class="btn ghost" type="button" id="ivfcp">Copy link</button></div>' +
-      '<p class="meta" style="margin-top:.7rem">' + (ph ? "WhatsApp opens the chat with " + esc(showPhone(x.phone)) + "." : "No phone number on the card – WhatsApp opens so you can choose the chat.") + " Answers show on the card as they come in.</p>";
+      '<p class="meta" style="margin-top:.7rem">' + (ph ? "WhatsApp opens the chat with " + esc(showPhone(x.phone)) + "." : "No phone number on the card – WhatsApp opens so you can choose the chat.") + "</p>" +
+      '<p class="meta"><b>When they finish:</b> the answers show on their card in Interviews, and you get a summary on your WhatsApp.</p>';
     var upd = function(){ var t = dlg.querySelector("#ivfmsg").value; dlg.querySelector("#ivfwa").href = "https://wa.me/" + (ph.length >= 12 ? ph : "") + "?text=" + encodeURIComponent(t); var em = dlg.querySelector("#ivfem"); if (em) em.href = "mailto:" + encodeURIComponent(x.email) + "?subject=" + encodeURIComponent("Govianu – 3 short forms before your interview") + "&body=" + encodeURIComponent(t); };
     upd(); dlg.querySelector("#ivfmsg").oninput = upd;
     dlg.querySelector("#ivfcp").onclick = function(){ var i = dlg.querySelector("#ivfl"); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(x.url) : Promise.reject()).then(function(){ toast("Link copied"); }).catch(function(){ document.execCommand("copy"); toast("Link copied"); }); };
     dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
+    dlg.querySelector("#ivfwa").addEventListener("click", function(){ toast("WhatsApp opened – press send there"); });
+    dlg.onclose = function(){ if (after) after(); };
     if (!dlg.open) dlg.showModal();
   }).catch(fail);
 }
@@ -2756,14 +2761,16 @@ function ivFormsPane(el){
   el.innerHTML = '<p class="meta">Loading…</p>';
   api("/recruit").then(function(d){
     var copy = function(t){ (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function(){ toast("Link copied"); }).catch(function(){ toast(t); }); };
-    var link = function(k){ return d.apply + "?dept=" + encodeURIComponent(k); };
-    var qlist = function(k){ return d.forms[k].map(function(f, i){ return "<h5>" + (i + 1) + ". " + esc(f.name) + "</h5><ol>" + f.qs.map(function(q){ return "<li>" + esc(q.q) + (q.req ? " *" : "") + (q.t === "scale" ? ' <span class="meta">(1–5)</span>' : "") + "</li>"; }).join("") + "</ol>"; }).join(""); };
-    el.innerHTML = '<div class="rctop"><div class="rcbig"><b>Careers page on govianu.com</b><p class="meta" style="margin:.2rem 0 0">Candidates choose a team and fill the 3 forms. They show under <b>Website applications</b>.</p><input readonly value="' + esc(d.site) + '"><div class="rcbtns"><a class="btn sm" href="' + esc(d.site) + '" target="_blank" rel="noopener">Open</a><button class="btn ghost sm" type="button" data-cp="' + esc(d.site) + '">Copy</button></div></div>' +
-      '<div class="rcbig"><b>For a candidate you already have</b><p class="meta" style="margin:.2rem 0 0">Use <b>Send forms</b> on their card – they get their own link, and the answers land on that card.</p><p class="meta" style="margin:.5rem 0 0">Every candidate must fill all 3 forms before the admin can select them.</p></div></div>' +
-      '<h3 style="margin:0 0 .5rem;font-size:1rem">Open links by department</h3><div class="rcgrid">' + d.depts.map(function(x){ var k = x[0], msg = "Hi, Govianu is hiring for " + x[1] + ". Apply here – 3 short forms on your phone (about 10 minutes): " + link(k);
-        return '<div class="rcd"><h4>' + esc(x[1]) + '</h4><p class="meta" style="margin:0;word-break:break-all">' + esc(link(k)) + '</p><div class="rcbtns"><button class="btn ghost sm" type="button" data-cp="' + esc(link(k)) + '">Copy</button><a class="btn ghost sm" href="https://wa.me/?text=' + encodeURIComponent(msg) + '" target="_blank" rel="noopener">WhatsApp</a><a class="btn ghost sm" href="' + esc(link(k)) + '" target="_blank" rel="noopener">Preview</a></div>' +
-          '<details class="rcq"><summary>See the questions</summary>' + qlist(k) + "</details></div>"; }).join("") + "</div>" +
-      '<p class="meta" style="margin-top:.9rem">These are sample questions to start with. Tell us what the candidates and the team say, and the questions will be improved.</p>';
+    var k = S.rcDept || "sales", link = d.apply + "?dept=" + encodeURIComponent(k), name = (d.depts.filter(function(x){ return x[0] === k; })[0] || ["", ""])[1];
+    var msg = "Hi, Govianu is hiring for " + name + ". Apply here – 3 short forms on your phone, about 10 minutes: " + link;
+    el.innerHTML = '<div class="rcsteps"><div><b>1</b><span>Press the green <u>Send 3 forms on WhatsApp</u> on the candidate’s card – or next to their interview on My day.</span></div><div><b>2</b><span>They fill the forms on their phone.</span></div><div><b>3</b><span>Answers land on their card here, and you get a summary on your WhatsApp.</span></div></div>' +
+      '<div class="rcbox"><h3>Share a job opening</h3><p class="meta" style="margin:.1rem 0 .7rem">For posting in groups or sending to new people. Whoever applies shows under <b>Website applications</b>.</p>' +
+      '<label for="rcdept">Department</label><select id="rcdept" style="max-width:320px">' + d.depts.map(function(x){ return opt(x[0], x[1], k); }).join("") + "</select>" +
+      '<label for="rclink">Link</label><input id="rclink" readonly value="' + esc(link) + '">' +
+      '<div class="rcbtns"><a class="btn sm wa" href="https://wa.me/?text=' + encodeURIComponent(msg) + '" target="_blank" rel="noopener">Share on WhatsApp</a><button class="btn ghost sm" type="button" data-cp="' + esc(link) + '">Copy link</button><a class="btn ghost sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open the form</a></div>' +
+      '<details class="rcq"><summary>See the questions for ' + esc(name) + "</summary>" + d.forms[k].map(function(f, i){ return "<h5>" + (i + 1) + ". " + esc(f.name) + "</h5><ol>" + f.qs.map(function(q){ return "<li>" + esc(q.q) + (q.req ? " *" : "") + (q.t === "scale" ? ' <span class="meta">(1–5)</span>' : "") + "</li>"; }).join("") + "</ol>"; }).join("") + "</details></div>" +
+      '<p class="meta" style="margin-top:.8rem">The same openings are on the website: <a href="' + esc(d.site) + '" target="_blank" rel="noopener">govianu.com/careers</a> <button class="linkbtn" type="button" data-cp="' + esc(d.site) + '">copy</button>. The questions are samples – tell us what to change.</p>';
+    el.querySelector("#rcdept").onchange = function(){ S.rcDept = this.value; ivFormsPane(el); };
     el.querySelectorAll("[data-cp]").forEach(function(b){ b.onclick = function(){ copy(b.dataset.cp); }; });
   }).catch(function(e){ el.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
 }
@@ -2787,7 +2794,7 @@ function ivDraw(){
     var fd = r.formsDone || {}, nd = ["background", "self", "network"].filter(function(k){ return fd[k]; }).length;
     var chips = '<div class="fchips">' + [["background", "Background"], ["self", "Self-assessment"], ["network", "Networking"]].map(function(f){ return '<span class="fchip' + (fd[f[0]] ? " ok" : "") + '">' + (fd[f[0]] ? "✓ " : "○ ") + f[1] + "</span>"; }).join("") +
       (r.formScores && r.formScores.self ? '<span class="fchip info">Self ' + r.formScores.self + "/5</span>" : "") + (r.formScores && r.formScores.network ? '<span class="fchip info">Network ' + r.formScores.network + "/5</span>" : "") + "</div>";
-    var fbtn = (d.admin ? "" : '<button class="btn ghost sm" type="button" data-ivfm="' + esc(r.id) + '">' + (nd === 3 ? "Forms ✓" : "Send forms " + nd + "/3") + "</button>") + (nd ? '<button class="btn ghost sm" type="button" data-ivans="' + esc(r.id) + '">Answers</button>' : "");
+    var fbtn = (d.admin || nd === 3 ? "" : '<button class="btn sm wa" type="button" data-ivfm="' + esc(r.id) + '">' + (nd ? "Send the rest (" + nd + "/3) on WhatsApp" : "Send 3 forms on WhatsApp") + "</button>") + (nd ? '<button class="btn ghost sm" type="button" data-ivans="' + esc(r.id) + '">Answers</button>' : "");
     var h = '<div class="ivc st-' + esc(r.stage) + (r.web && r.stage === "calls" ? " web" : "") + '" data-iv="' + esc(r.id) + '"><div><div class="ivhead">' + ivAv(r.name, r.dept || r.role) + "<div><h3>" + esc(r.name) + (r.web ? ' <span class="pill web">🌐 Website</span>' : "") + (r.dupOf ? ' <span class="pill warn">Applied before</span>' : "") + "</h3>" +
       '<p class="meta">' + [r.role, r.exp && r.exp + " experience", r.dept, r.mode].filter(Boolean).map(esc).join(" · ") + "</p>" +
       '<p class="meta">' + (r.phone ? '<a href="tel:+' + esc(r.phone) + '">' + esc(showPhone(r.phone)) + "</a>" : "") + (r.email ? (r.phone ? " · " : "") + esc(r.email) : "") + "</p>" +
@@ -2856,6 +2863,7 @@ function ivForm(r){
     sc("ivs1", "sOverall", "Overall rating") + sc("ivs2", "sKnow", "Work knowledge") + sc("ivs3", "sComm", "Communication skills") + sc("ivs4", "sLang", "Language") +
     '<div class="w"><label for="ivno">Note</label><textarea id="ivno" rows="2" placeholder="e.g. Sent to … for the 2nd round">' + v("notes") + '</textarea></div><div class="w"><label for="ivhn">Overall feedback</label><textarea id="ivhn" rows="2">' + v("hrNotes") + "</textarea></div>" +
     '<p class="meta w">Rated ' + (d.good || 3.5) + " or more overall → goes to the admin by itself at " + esc(d.sendAt || "6:00 PM") + ".</p>" +
+    (r ? "" : '<label class="w" style="display:flex;gap:.45rem;align-items:center;font-weight:500"><input type="checkbox" id="ivsendf" checked style="width:16px;height:16px;margin:0"> After adding, send them the 3 forms on WhatsApp</label>') +
     '<p class="err w" id="ive"></p><div class="w row" style="gap:.5rem"><button class="btn" type="submit">' + (r ? "Save" : "Add") + "</button>" + (r ? '<button class="btn bad" type="button" id="ivdel">Delete</button>' : "") + "</div></form>";
   dlg.querySelector("[data-x]").onclick = function(){ dlg.close(); };
   var g = function(id){ return document.getElementById(id).value; }, set = function(id, val){ if (val != null && val !== "") document.getElementById(id).value = val; };
@@ -2871,7 +2879,8 @@ function ivForm(r){
     var body = {name: g("ivn"), phone: g("ivph"), email: g("ivem"), role: g("ivro"), date: g("ivdt"), interviewer: g("ivby"), current: g("ivcur"), canJoin: g("ivcj"), wheeler: g("ivwh"), exp: g("ivex"), prevSal: g("ivps"), expSal: g("ives"), langs: g("ivla"), reason: g("ivre"),
       sOverall: g("ivs1"), sKnow: g("ivs2"), sComm: g("ivs3"), sLang: g("ivs4"), notes: g("ivno"), hrNotes: g("ivhn")};
     if (!r) body.status = body.sOverall ? "done" : "scheduled";
-    api(r ? "/interviews/" + encodeURIComponent(r.id) : "/interviews", {method: r ? "PATCH" : "POST", body: body}).then(function(x){ dlg.close(); if (x && x.sheetWarn) ivWarn(x.sheetWarn); else toast(r ? "Saved" + (r.src ? " – and in your sheet" : "") : "Added"); S.ivLoad(); }).catch(function(x){ document.getElementById("ive").textContent = x.message; });
+    var sendF = !r && document.getElementById("ivsendf") && document.getElementById("ivsendf").checked;
+    api(r ? "/interviews/" + encodeURIComponent(r.id) : "/interviews", {method: r ? "PATCH" : "POST", body: body}).then(function(x){ dlg.close(); if (x && x.sheetWarn) ivWarn(x.sheetWarn); else toast(r ? "Saved" + (r.src ? " – and in your sheet" : "") : "Added"); S.ivLoad(); if (sendF && x && x.id) setTimeout(function(){ ivSendForms(x, S.ivLoad); }, 300); }).catch(function(x){ document.getElementById("ive").textContent = x.message; });
   };
   var del = document.getElementById("ivdel"); if (del) del.onclick = function(){ if (!confirm("Delete " + r.name + "?")) return; api("/interviews/" + encodeURIComponent(r.id), {method: "DELETE"}).then(function(){ dlg.close(); toast("Deleted"); S.ivLoad(); }).catch(fail); };
   dlg.showModal();
@@ -4089,10 +4098,17 @@ function reqMailNote(){
 }
 // the year's holidays, under Leave & permission
 // My day: interviews and meetings from the person's sheet – today's, and the next few days (the admin sees everyone's)
+// a scheduled interview: how many of the 3 forms are in, and the button to send the link on WhatsApp
+function schedForms(x){
+  if (x.kind !== "interview" || !x.id || !x.formsDone) return "";
+  var n = ["background", "self", "network"].filter(function(k){ return x.formsDone[k]; }).length;
+  return '<div class="schfm"><span class="fchip' + (n === 3 ? " ok" : "") + '">' + (n === 3 ? "✓ 3 forms in" : "Forms " + n + "/3") + "</span>" + (n < 3 ? '<button class="btn sm wa" type="button" data-schfm="' + esc(x.id) + '" data-name="' + esc(x.title) + '">' + (n ? "Send the rest on WhatsApp" : "Send 3 forms on WhatsApp") + "</button>" : "") + "</div>";
+}
 function schedCard(){
   var el = document.getElementById("schedbox"); if (!el) return;
+  ivCss(); // the forms chip and the green WhatsApp button
   api("/schedule").then(function(d){
-    var t = d.today, row = function(x, who){ return '<div class="schrow"><span class="pill ' + (x.kind === "interview" ? "ok" : "warn") + '">' + (x.kind === "interview" ? "Interview" : "Meeting") + "</span><div><b>" + esc(x.title) + "</b>" + (x.time ? " · " + esc(x.time) : "") + (x.detail ? '<span class="meta"> · ' + esc(x.detail) + "</span>" : "") + (who ? '<span class="meta"> · ' + esc(who) + "</span>" : "") + "</div></div>"; };
+    var t = d.today, row = function(x, who){ return '<div class="schrow"><span class="pill ' + (x.kind === "interview" ? "ok" : "warn") + '">' + (x.kind === "interview" ? "Interview" : "Meeting") + "</span><div><b>" + esc(x.title) + "</b>" + (x.time ? " · " + esc(x.time) : "") + (x.detail ? '<span class="meta"> · ' + esc(x.detail) + "</span>" : "") + (who ? '<span class="meta"> · ' + esc(who) + "</span>" : "") + "</div>" + schedForms(x) + "</div>"; };
     var todays = [], later = [];
     d.people.forEach(function(p){ p.items.forEach(function(x){ (x.date === t ? todays : later).push({x: x, who: d.all ? p.name : ""}); }); });
     if (!todays.length && !later.length) { el.innerHTML = ""; return; }
@@ -4102,6 +4118,7 @@ function schedCard(){
       (todays.length ? todays.map(function(o){ return row(o.x, o.who); }).join("") : '<p class="meta">Nothing scheduled for today.</p>') +
       (soon.length ? '<h3 style="font-size:.92rem;margin:.9rem 0 .2rem">Coming up</h3>' + soon.map(function(o){ return '<div class="schday">' + esc(shortDate(o.x.date)) + "</div>" + row(o.x, o.who); }).join("") : "") +
       '<p class="meta" style="margin:.6rem 0 0">From ' + (d.all ? "the HR sheets" : "your sheet") + " – updated every 10 minutes.</p></section>";
+    el.querySelectorAll("[data-schfm]").forEach(function(b){ b.onclick = function(){ ivSendForms({id: b.dataset.schfm, name: b.dataset.name}, schedCard); }; });
   }).catch(function(){ el.innerHTML = ""; });
 }
 function holCard(){

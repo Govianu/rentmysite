@@ -154,4 +154,16 @@ function scores(x) {
   return { self: vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : 0, network: n?.netScale || 0 };
 }
 
-module.exports = { FORM_KEYS, FORM_NAME, FORM_SHORT, DEPTS, DEPT_NAME, deptKey, questions, defs, check, cardFields, token, done, allDone, missing, candDept, answers, scores, digits };
+// the WhatsApp to the HR person when a candidate has filled all 3 forms: the main answers, then where to read the rest
+function summaryText(x, link) {
+  const b = x.forms?.background?.answers || {}, sc = scores(x), net = x.forms?.network?.answers || {};
+  const L = [`Forms filled: ${x.name || b.name || 'A candidate'} has filled all 3 Govianu forms.`, `Applying for: ${[b.role, DEPT_NAME[candDept(x)]].filter(Boolean).join(' – ') || '-'}`];
+  const add = (k, v) => { if (v) L.push(`${k}: ${String(v).replace(/\s+/g, ' ').slice(0, 160)}`); };
+  add('Mobile', x.phone ? '+' + x.phone : b.phone); add('Experience', b.exp); add('Education', [b.edu, b.eduDetail].filter(Boolean).join(', ')); add('Expected salary', b.expSal); add('Can join', b.canJoin);
+  add('Self-assessment', sc.self ? sc.self + ' / 5 average' : ''); add('Networking', [sc.network ? sc.network + ' / 5' : '', net.size ? net.size + ' contacts' : '', net.reach].filter(Boolean).join(', '));
+  add('About Govianu', b.knowGov);
+  L.push('', `All the answers: Interviews on the dashboard – ${link}`);
+  return L.join('\n');
+}
+
+module.exports = { summaryText, FORM_KEYS, FORM_NAME, FORM_SHORT, DEPTS, DEPT_NAME, deptKey, questions, defs, check, cardFields, token, done, allDone, missing, candDept, answers, scores, digits };
