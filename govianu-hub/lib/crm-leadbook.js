@@ -113,6 +113,11 @@ function save(uid, tabs, from) {
   const use = tabs.filter((t) => pick.tabs.includes(t.name || ''));
   const map = {}, statuses = {}, cols = [], byDate = {};
   let noDate = 0, potRows = null;
+  // A new row in the potential tab often has no date yet (the date is typed in later, or only on the first row of a day).
+  // It counts from the day the hub first saw it, so it shows under My calls that day. On the first read after this
+  // was added, only undated rows at the top or bottom edge of the tab (where new rows go) count as today's.
+  const prevB = book()[uid] || {}, firstRun = !prevB.seen, seenPrev = prevB.seen || {}, seen = {};
+  const todayK = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   for (const t of use) {
     // the potential-leads tab as it is (all columns), for the Team Wise view
     if (pick.mode === 'tab' && !potRows) {
@@ -122,20 +127,26 @@ function save(uid, tabs, from) {
     }
     const r = readTab(t.rows);
     cols.push((t.name ? t.name + ': ' : '') + [r.phoneCol && 'numbers from ' + r.phoneCol, r.dateCol && 'dates from ' + r.dateCol, pick.mode === 'status' && r.statusCol && 'status from ' + r.statusCol].filter(Boolean).join(', '));
+    const dIdx = r.leads.map((l, i) => (l.date ? i : -1)).filter((i) => i > -1), firstD = dIdx.length ? dIdx[0] : -1, lastD = dIdx.length ? dIdx[dIdx.length - 1] : -1;
+    r.leads.forEach((l, i) => {
+      if (pick.mode !== 'tab' || l.date) return;
+      const d = seenPrev[l.phone] || (firstRun ? (firstD > -1 && (i < firstD || i > lastD) ? todayK : '') : prevB.map?.[l.phone] ? '' : todayK);
+      if (d) { seen[l.phone] = d; l.seenDate = d; }
+    });
     for (const l of r.leads) {
       const old = map[l.phone];
       const pot = pick.mode === 'tab' || isPotential(l.status);
       const dates = [...new Set([...(old?.dates || []), ...(l.date ? [l.date] : [])])].sort();
       map[l.phone] = { name: l.name || old?.name || '', status: l.status || old?.status || '', feedback: l.feedback || old?.feedback || '', tab: t.name || '', pot: pot || Boolean(old?.pot), dates };
       if (pick.mode === 'tab' && !l.date) noDate++;
-      if (l.date) (byDate[l.date] ||= new Set()).add(l.phone);
+      if (l.date || l.seenDate) (byDate[l.date || l.seenDate] ||= new Set()).add(l.phone);
     }
   }
   const all = Object.values(map);
   if (!all.length) throw Object.assign(new Error(pick.mode === 'tab' ? `No phone numbers found in the ${pick.tabs.join(', ')} tab. It needs a column headed Lead number / Phone / Mobile.` : 'No phone numbers found. The sheet needs a column headed Phone / Number / Mobile with the numbers in it.'), { status: 400 });
   if (pick.mode === 'status') for (const l of all) if (l.status) statuses[l.status] = (statuses[l.status] || 0) + 1;
   const prev = book()[uid] || {};
-  book()[uid] = { ...prev, ...from, at: Date.now(), error: '', mode: pick.mode, tabs: pick.tabs, map, potRows, byDate: Object.fromEntries(Object.entries(byDate).map(([d, set]) => [d, [...set]])), noDate,
+  book()[uid] = { ...prev, ...from, at: Date.now(), error: '', mode: pick.mode, tabs: pick.tabs, map, potRows, seen, byDate: Object.fromEntries(Object.entries(byDate).map(([d, set]) => [d, [...set]])), noDate,
     numbers: all.length, potential: all.filter((l) => l.pot).length, statusCols: cols.filter(Boolean).slice(0, 6),
     statuses: Object.entries(statuses).sort((x, y) => y[1] - x[1]).slice(0, 25).map(([st, n]) => ({ s: st, n, potential: isPotential(st) })) };
   store.saveBook();
