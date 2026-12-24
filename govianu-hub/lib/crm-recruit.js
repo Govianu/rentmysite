@@ -138,7 +138,19 @@ const done = (x) => Object.fromEntries(FORM_KEYS.map((k) => [k, x.forms?.[k]?.at
 const allDone = (x) => FORM_KEYS.every((k) => x.forms?.[k]?.at);
 const missing = (x) => FORM_KEYS.filter((k) => !x.forms?.[k]?.at).map((k) => FORM_SHORT[k]);
 // the department a candidate's Form 2 is for
-const candDept = (x) => x.forms?.self?.dept || deptKey(x.forms?.background?.answers?.dept) || deptKey(x.dept) || 'other';
+// no department chosen yet: a guess from the position ("Accounts Executive" → accounts, "Sales Executive" → sales)
+const ROLE_DEPT = [
+  ['sales', /\bsales\b|business\s*develop|\bbd[em]\b|tele\s*-?\s*call|pre-?\s*sales|relationship\s*manager|channel\s*partner|leasing|real\s*estate\s*(agent|advisor|consultant)/i],
+  ['legal', /legal|advocate|lawyer|paralegal|\blaw\b/i],
+  ['accounts', /account|financ|tally|\bgst\b|audit|billing|cashier|book\s*-?\s*keep|\bca\b|chartered/i],
+  ['webdev', /developer|web\s*(dev|design)|software|full\s*-?\s*stack|front\s*-?\s*end|back\s*-?\s*end|programmer|coder/i],
+  ['digital', /digital|social\s*media|\bseo\b|content|graphic|video\s*edit|marketing|copywrit/i],
+  ['siteeng', /site\s*eng|civil|supervisor|quantity\s*survey|\bqs\b|project\s*eng|foreman|surveyor/i],
+  ['architecture', /architect|interior|draughts|drafts|autocad|3d\s*visual|landscape/i],
+  ['hrop', /\bhr\b|human\s*resource|recruit|talent|admin|operations|front\s*office|reception|office\s*(assistant|executive|manager)/i],
+];
+const roleDept = (v) => { const s = String(v || ''); const hit = s && ROLE_DEPT.find(([, re]) => re.test(s)); return hit ? hit[0] : ''; };
+const candDept = (x) => x.forms?.self?.dept || deptKey(x.forms?.background?.answers?.dept) || deptKey(x.dept) || roleDept(x.forms?.background?.answers?.role) || roleDept(x.role) || 'other';
 
 // the answers to read: [{ form, name, at, rows: [{ sec, q, a }] }]
 function answers(x) {
@@ -166,4 +178,4 @@ function summaryText(x, link) {
   return L.join('\n');
 }
 
-module.exports = { summaryText, FORM_KEYS, FORM_NAME, FORM_SHORT, DEPTS, DEPT_NAME, deptKey, questions, defs, check, cardFields, token, done, allDone, missing, candDept, answers, scores, digits };
+module.exports = { roleDept, summaryText, FORM_KEYS, FORM_NAME, FORM_SHORT, DEPTS, DEPT_NAME, deptKey, questions, defs, check, cardFields, token, done, allDone, missing, candDept, answers, scores, digits };
