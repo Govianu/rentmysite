@@ -2217,6 +2217,9 @@ function wtList(st){
 function wtCard(st){
   var box = document.getElementById("wtbox"); if (!box) return;
   if (!st || st === "fresh") { api("/worktime/me" + (st === "fresh" ? "?fresh=1" : "")).then(function(r){ S.wt = r; wtCard(r); }).catch(function(){ box.innerHTML = '<h2>My tasks today</h2><p class="meta">Could not load your tasks.</p>'; }); return; }
+  // HR: no task list from the sheet / the department's standard list – only tasks given to them and their own
+  var hrOnly = S.me.me.role === "hr" || (S.me.me.departments || []).indexOf("hrop") > -1;
+  if (hrOnly) st = Object.assign({}, st, {tasks: [], total: 0, done: 0});
   var fromSheet = st.source === "sheet", tabs = {}; st.tasks.forEach(function(t){ if (t.tab) tabs[t.tab] = 1; });
   var srcLine = fromSheet ? '<p class="meta" style="margin:-.2rem 0 .6rem">From your sheet' + (Object.keys(tabs).length ? " (" + esc(Object.keys(tabs).join(", ")) + ")" : "") + " – a task is ticked when its status in the sheet says Done. Read " + (st.sheetAt ? time(st.sheetAt) : "just now") + ' · <button class="linkbtn" id="wtfresh" type="button">Refresh</button></p>'
     : '<p class="meta" style="margin:-.2rem 0 .6rem">' + (st.hasSheets ? "Your sheet has no open tasks for today (it needs a tab with a <b>Task</b> column and a <b>Status</b> column) – these are your department’s standard tasks. " + (st.sheetAt ? "Read " + time(st.sheetAt) + " · " : "") + '<button class="linkbtn" id="wtfresh" type="button">Refresh</button>' : "Your department’s standard tasks. Add your work sheet under <b>My sheets</b> below – then your tasks come from its Task tab and are ticked from its Status column.") + "</p>";
@@ -2226,8 +2229,8 @@ function wtCard(st){
   var pct = tot ? Math.round(dn * 100 / tot) : 0;
   var push = wtPushState();
   box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + dn + " of " + tot + " done</span></h2>" +
-    srcLine + '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
-    asgList(st) + wtList(st) + ownList(st) + actLine + errLine +
+    (hrOnly ? "" : srcLine) + '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
+    asgList(st) + (hrOnly ? "" : wtList(st)) + ownList(st) + actLine + errLine +
     '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 3-hourly check.</p>') +
     '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
     ""; // pop-ups and alerts are set up from Guidance only (not on My day)
