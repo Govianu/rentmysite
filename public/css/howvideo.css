@@ -25,3 +25,6 @@
   .hv { grid-template-columns: 1fr; }
   .hv-ch { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 }
+
+/* a video without chapters: the player alone */
+.hv.hv-solo { grid-template-columns: minmax(0, 1fr); }
