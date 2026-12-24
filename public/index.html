@@ -399,8 +399,17 @@ html{scroll-padding-top:80px}
 .day h3{margin:.4rem 0 .4rem;font-size:1.1rem}
 .day p{margin:0;color:#BFE6D4;font-size:.95rem}
 .funds td:first-child{font-weight:700;white-space:nowrap}
+html,body{overflow-x:clip}
+.sec-split{position:relative;isolation:isolate;padding:3.5rem 0;margin:0 0 2.5rem;color:#fff}
+.sec-split::before{content:"";position:absolute;z-index:-1;top:0;bottom:0;left:50%;width:100vw;transform:translateX(-50%);background:linear-gradient(100deg,rgba(7,26,19,.96) 0%,rgba(7,26,19,.85) 45%,rgba(7,26,19,.6) 100%),var(--bg,none) center/cover no-repeat,#071a13}
+.sec-split h2{color:#fff}.sec-split .sec-head p{color:#CFE3D9}.sec-split .sec-head a{color:var(--sun)}
+.sec-split .kicker{background:rgba(242,169,29,.15);color:var(--sun)}
+.sec-split .sec-video{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.14)}
+.sec-split .sec-video .sv-k{color:var(--sun)}
+.sec-split .hv{--hv-ink:#fff;--hv-muted:#CFE3D9}
+section:has(> .wrap > .sec-split:first-child){padding-top:0}
 /* photos from the videos: a dark cinematic hero, photo cards and a photo strip */
-.hero{position:relative;color:#fff;background:linear-gradient(100deg,rgba(7,26,19,.94) 0%,rgba(7,26,19,.82) 42%,rgba(7,26,19,.45) 72%,rgba(7,26,19,.3) 100%),url(/media/photos/hero-site.jpg) center 40%/cover no-repeat;padding-bottom:3rem}
+.hero{position:relative;color:#fff;background:linear-gradient(180deg,rgba(7,26,19,0) 65%,#071a13 100%),linear-gradient(100deg,rgba(7,26,19,.94) 0%,rgba(7,26,19,.82) 42%,rgba(7,26,19,.45) 72%,rgba(7,26,19,.3) 100%),url(/media/photos/hero-site.jpg) center 40%/cover no-repeat;padding-bottom:3rem}
 .hero h1{color:#fff;text-shadow:0 2px 24px rgba(0,0,0,.35)}
 .hero .lead{color:#D7E9E0}
 .hero .hbul li{color:#E8F2ED}.hero .hbul b{color:#fff}.hero .hbul li::before{background:transparent}
@@ -411,10 +420,10 @@ html{scroll-padding-top:80px}
 .pimg{display:block;width:calc(100% + 2.6rem);height:auto;max-width:none;margin:-1.3rem -1.3rem 1rem;aspect-ratio:2/1;object-fit:cover;border-radius:15px 15px 0 0;background:var(--night)}
 .vert .card{overflow:hidden}.vert .card .pimg{border-radius:0;margin-top:-1.3rem}
 .day{overflow:hidden}.day .pimg{width:calc(100% + 2.8rem);margin:-1.4rem -1.4rem 1rem;border-radius:0}
-.pstrip{padding:0 0 3.5rem;background:var(--paper)}
-.pstrip .wrap{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:-1.5rem;position:relative}
-.pstrip figure{margin:0;position:relative;border-radius:18px;overflow:hidden;aspect-ratio:4/3;background:var(--night);box-shadow:0 16px 40px rgba(11,42,31,.18)}
-.pstrip img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .6s ease}
+.pstrip{padding:.5rem 0 3.5rem;background:#071a13}
+.pstrip .wrap{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));position:relative}
+.pstrip figure{margin:0;position:relative;border-radius:18px;overflow:hidden;aspect-ratio:16/10;background:var(--night);box-shadow:0 16px 40px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08)}
+.pstrip img{width:100%;height:100%;object-fit:cover;object-position:center 20%;display:block;transition:transform .6s ease}
 .pstrip figure:hover img{transform:scale(1.04)}
 .pstrip figcaption{position:absolute;inset:auto 0 0 0;padding:2.5rem 1.1rem 1rem;color:#fff;background:linear-gradient(180deg,transparent,rgba(7,26,19,.88));font-size:.92rem;line-height:1.35}
 .pstrip figcaption b{display:block;font-size:1.15rem;letter-spacing:-.01em;margin-bottom:.15rem}
@@ -552,7 +561,7 @@ html{scroll-padding-top:80px}
 
 <section id="verticals" class="band">
   <div class="wrap">
-    <div class="sec-split"><div class="sec-head">
+    <div class="sec-split" style="--bg:url(/media/photos/hero-site.jpg)"><div class="sec-head">
       <span class="kicker">Four verticals, one site</span>
       <h2>Four parties make one site earn.</h2>
       <p>Every site brings together the space, the businesses on it, whoever prepares it and, where needed, the capital. We line all four up, so the owner does not have to.</p>
@@ -617,7 +626,7 @@ html{scroll-padding-top:80px}
 
 <section id="catalogue" class="band">
   <div class="wrap">
-    <div class="sec-split"><div class="sec-head">
+    <div class="sec-split" style="--bg:url(/media/photos/charge.jpg)"><div class="sec-head">
       <span class="kicker">Businesses we bring to a space</span>
       <h2>50+ B2B businesses in 20 sectors, and 20 B2C models.</h2>
       <p>Business types, not a list of confirmed partners. The monthly figures are indicative revenue to the site; your report shows the ones that fit your space.</p>
@@ -791,7 +800,7 @@ html{scroll-padding-top:80px}
 
 <section class="band" id="how">
   <div class="wrap">
-    <div class="sec-split"><div class="sec-head">
+    <div class="sec-split" style="--bg:url(/media/photos/survey.jpg)"><div class="sec-head">
       <span class="kicker">From location to first rupee</span>
       <h2>Fast where the site allows it, and clear about what takes longer.</h2>
     </div>
@@ -806,7 +815,7 @@ html{scroll-padding-top:80px}
 
 <section id="funds">
   <div class="wrap">
-    <div class="sec-split"><div class="sec-head">
+    <div class="sec-split" style="--bg:url(/media/photos/invest.jpg)"><div class="sec-head">
       <span class="kicker">Who funds the setup</span>
       <h2>No fixed rent, whoever pays for the setup.</h2>
       <p>Revenue is shared at a ratio agreed for each site. Who provides the infrastructure decides how the share is set.</p>
@@ -840,7 +849,7 @@ html{scroll-padding-top:80px}
 
 <section id="mandate" class="band">
   <div class="wrap">
-    <div class="sec-split"><div class="sec-head">
+    <div class="sec-split" style="--bg:url(/media/photos/couple.jpg)"><div class="sec-head">
       <span class="kicker">The mandate, in plain English</span>
       <h2>One agreement. We do the rest.</h2>
       <p>A summary of what the owner agreement says. The signed mandate governs; this is not a substitute for it.</p>
@@ -869,7 +878,7 @@ html{scroll-padding-top:80px}
 
 <section id="brands">
   <div class="wrap">
-    <div class="sec-split"><div class="sec-head">
+    <div class="sec-split" style="--bg:url(/media/photos/city.jpg)"><div class="sec-head">
       <span class="kicker">For brands and operators</span>
       <h2>Prime locations. Zero rent. Live in weeks.</h2>
       <p>Take space on operated sites in the cities you want, and pay only when you sell. You keep 70% of revenue; the 30% covers the site, the owner and us.</p>
@@ -916,7 +925,7 @@ html{scroll-padding-top:80px}
 
 <section id="faq" class="band">
   <div class="wrap" style="max-width:860px">
-    <div class="sec-split"><div class="sec-head"><span class="kicker">Questions owners ask</span><h2>Straight answers.</h2></div>
+    <div class="sec-split" style="--bg:url(/media/photos/phone.jpg)"><div class="sec-head"><span class="kicker">Questions owners ask</span><h2>Straight answers.</h2></div>
     <div class="sec-video"><span class="sv-k">Watch: questions owners ask</span><div data-how-video="faq"></div></div></div>
     <details class="faq"><summary>Is this a lease?</summary><p>No. The mandate gives us the right to place operators and license space. No tenancy is created and you keep the title.</p></details>
     <details class="faq"><summary>Do I lose control of my property?</summary><p>No. You decide who takes it, what it is used for, for how long and during which hours. You approve the plan before anything is built.</p></details>
