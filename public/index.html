@@ -399,6 +399,26 @@ html{scroll-padding-top:80px}
 .day h3{margin:.4rem 0 .4rem;font-size:1.1rem}
 .day p{margin:0;color:#BFE6D4;font-size:.95rem}
 .funds td:first-child{font-weight:700;white-space:nowrap}
+/* photos from the videos: a dark cinematic hero, photo cards and a photo strip */
+.hero{position:relative;color:#fff;background:linear-gradient(100deg,rgba(7,26,19,.94) 0%,rgba(7,26,19,.82) 42%,rgba(7,26,19,.45) 72%,rgba(7,26,19,.3) 100%),url(/media/photos/hero-site.jpg) center 40%/cover no-repeat;padding-bottom:3rem}
+.hero h1{color:#fff;text-shadow:0 2px 24px rgba(0,0,0,.35)}
+.hero .lead{color:#D7E9E0}
+.hero .hbul li{color:#E8F2ED}.hero .hbul b{color:#fff}.hero .hbul li::before{background:transparent}
+.hero .htags span{color:#fff;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.28)}
+.hero .btn.line{color:#fff;border-color:rgba(255,255,255,.75)}.hero .btn.line:hover{background:rgba(255,255,255,.12)}
+.hero .trust{border-top-color:rgba(255,255,255,.22)}.hero .trust b{color:var(--sun)}.hero .trust span{color:#CFE3D9}
+.hero .hnext{box-shadow:0 18px 40px rgba(0,0,0,.25)}
+.pimg{display:block;width:calc(100% + 2.6rem);height:auto;max-width:none;margin:-1.3rem -1.3rem 1rem;aspect-ratio:2/1;object-fit:cover;border-radius:15px 15px 0 0;background:var(--night)}
+.vert .card{overflow:hidden}.vert .card .pimg{border-radius:0;margin-top:-1.3rem}
+.day{overflow:hidden}.day .pimg{width:calc(100% + 2.8rem);margin:-1.4rem -1.4rem 1rem;border-radius:0}
+.pstrip{padding:0 0 3.5rem;background:var(--paper)}
+.pstrip .wrap{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:-1.5rem;position:relative}
+.pstrip figure{margin:0;position:relative;border-radius:18px;overflow:hidden;aspect-ratio:4/3;background:var(--night);box-shadow:0 16px 40px rgba(11,42,31,.18)}
+.pstrip img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .6s ease}
+.pstrip figure:hover img{transform:scale(1.04)}
+.pstrip figcaption{position:absolute;inset:auto 0 0 0;padding:2.5rem 1.1rem 1rem;color:#fff;background:linear-gradient(180deg,transparent,rgba(7,26,19,.88));font-size:.92rem;line-height:1.35}
+.pstrip figcaption b{display:block;font-size:1.15rem;letter-spacing:-.01em;margin-bottom:.15rem}
+.pstrip figcaption em{font-style:normal;color:var(--sun)}
 </style>
 <link rel="stylesheet" href="/css/howvideo.css?v=2">
 </head>
@@ -497,6 +517,14 @@ html{scroll-padding-top:80px}
   </div>
 </section>
 
+<section class="pstrip" aria-label="What it looks like">
+  <div class="wrap">
+    <figure><img src="/media/photos/kiosk.jpg" alt="A brand serving customers from a kiosk on an operated site" loading="lazy" width="900" height="450"><figcaption><b>Brands open with <em>₹0 rent</em></b>Kiosks, courts and markets on revenue share.</figcaption></figure>
+    <figure><img src="/media/photos/market.jpg" alt="An evening food market on a once-empty plot" loading="lazy" width="900" height="450"><figcaption><b>One site, <em>several earners</em></b>If one leaves, the others keep earning.</figcaption></figure>
+    <figure><img src="/media/photos/couple.jpg" alt="Space owners at their operated site" loading="lazy" width="900" height="450"><figcaption><b>You keep <em>the title</em></b>Your share paid monthly, with a clear statement.</figcaption></figure>
+  </div>
+</section>
+
 <section id="report" hidden aria-labelledby="report-h">
   <div class="wrap">
     <div class="sec-head" style="max-width:none">
@@ -531,10 +559,10 @@ html{scroll-padding-top:80px}
     </div>
     <div class="sec-video"><span class="sv-k">Watch: the four verticals</span><div data-how-video="verticals"></div></div></div>
     <div class="vert">
-      <div class="card" style="--c:#0E6B4A"><span class="n">1</span><h3>Space</h3><p>The owner brings the location: a plot, a terrace, a godown or an unused office, as it is.</p><span class="who">Space owners</span></div>
-      <div class="card" style="--c:#F2A91D"><span class="n">2</span><h3>Business</h3><p>Businesses bring the revenue: towers, chargers, kiosks, courts and markets that pay from what they earn.</p><span class="who">B2B and B2C operators</span></div>
-      <div class="card" style="--c:#3D7EA6"><span class="n">3</span><h3>Infrastructure</h3><p>Someone prepares the site: cleaning, levelling, fencing, power and the movable structures each business needs.</p><span class="who">Infrastructure partners</span></div>
-      <div class="card" style="--c:#7A5AA8"><span class="n">4</span><h3>Investment</h3><p>Capital joins where needed. When neither the owner nor the business funds the setup, PartnerMyBusiness.ai finds an investing partner.</p><span class="who">Investors and lenders</span></div>
+      <div class="card" style="--c:#0E6B4A"><img class="pimg" src="/media/photos/gate.jpg" alt="" loading="lazy" width="900" height="450"><span class="n">1</span><h3>Space</h3><p>The owner brings the location: a plot, a terrace, a godown or an unused office, as it is.</p><span class="who">Space owners</span></div>
+      <div class="card" style="--c:#F2A91D"><img class="pimg" src="/media/photos/market.jpg" alt="" loading="lazy" width="900" height="450"><span class="n">2</span><h3>Business</h3><p>Businesses bring the revenue: towers, chargers, kiosks, courts and markets that pay from what they earn.</p><span class="who">B2B and B2C operators</span></div>
+      <div class="card" style="--c:#3D7EA6"><img class="pimg" src="/media/photos/crane.jpg" alt="" loading="lazy" width="900" height="450"><span class="n">3</span><h3>Infrastructure</h3><p>Someone prepares the site: cleaning, levelling, fencing, power and the movable structures each business needs.</p><span class="who">Infrastructure partners</span></div>
+      <div class="card" style="--c:#7A5AA8"><img class="pimg" src="/media/photos/invest.jpg" alt="" loading="lazy" width="900" height="450"><span class="n">4</span><h3>Investment</h3><p>Capital joins where needed. When neither the owner nor the business funds the setup, PartnerMyBusiness.ai finds an investing partner.</p><span class="who">Investors and lenders</span></div>
     </div>
   </div>
 </section>
@@ -769,9 +797,9 @@ html{scroll-padding-top:80px}
     </div>
     <div class="sec-video"><span class="sv-k">Watch: how it works</span><div data-how-video="how"></div></div></div>
     <div class="days">
-      <div class="day"><div class="when">Day 1–2</div><h3>Report and agreement</h3><p>Your report and projected revenue, then an e-signed preliminary agreement, subject to a title check.</p></div>
-      <div class="day"><div class="when">Day 3–7</div><h3>First stream</h3><p>Inspection and agreement, then the quick uses start: parking, vehicle storage, pop-up markets, food trucks.</p></div>
-      <div class="day"><div class="when">Day 8–90</div><h3>Full stack</h3><p>Towers, hoardings, charging hubs and courts follow as permits, power and installation complete.</p></div>
+      <div class="day"><img class="pimg" src="/media/photos/phone.jpg" alt="" loading="lazy" width="900" height="450"><div class="when">Day 1–2</div><h3>Report and agreement</h3><p>Your report and projected revenue, then an e-signed preliminary agreement, subject to a title check.</p></div>
+      <div class="day"><img class="pimg" src="/media/photos/trucks.jpg" alt="" loading="lazy" width="900" height="450"><div class="when">Day 3–7</div><h3>First stream</h3><p>Inspection and agreement, then the quick uses start: parking, vehicle storage, pop-up markets, food trucks.</p></div>
+      <div class="day"><img class="pimg" src="/media/photos/charge.jpg" alt="" loading="lazy" width="900" height="450"><div class="when">Day 8–90</div><h3>Full stack</h3><p>Towers, hoardings, charging hubs and courts follow as permits, power and installation complete.</p></div>
     </div>
   </div>
 </section>
