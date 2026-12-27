@@ -3,7 +3,7 @@
 //    person did not write the lead in their own sheet.
 //  - "All leads" tab of a personal sheet (every row) → the Enquiry tab, the All Leads tab AND the project's own tab (GD21 → "GD21", GGOVI →
 //    "G-NAKSHATRA /GG0VI", … – the list is editable on the Sheet sync page).
-//  - "Site Visits" tab → the Visit tab (Tumakuru projects → "TUMKUR Site Visits").
+//  - "Site Visits" tab → the Visit tab: every visit (Tumakuru projects also go to "TUMKUR Site Visits").
 //  - "sales potential leads" tab → the Potential Leads tab (BDM Name = the lead owner).
 //  - "Sales meeting" tab → the meetings tab ("Sales.Meetings2026"): new meetings only, newest on top.
 //  Other tabs of the personal sheets (professional network, REA, DND, …) are never read.
@@ -327,7 +327,8 @@ function create({ DATA_DIR, db, save, now = Date.now, leadsData, teamLeads, user
   function targetsOf(s) {
     if (s.kind === 'all') return [{ tab: ALL, kind: 'lead', how: 'mine' }];
     if (s.kind === 'pot') return [{ tab: POT, kind: 'pot', how: 'project' }];
-    if (s.kind === 'visit') return [{ tab: s.codes.length && s.codes.every((k) => TUMKUR_CODES.has(k)) ? TUMKUR_VISIT : VISIT, kind: 'visit', how: 'visit' }];
+    // every visit goes to the main Visit tab; a Tumakuru visit also to its own tab
+    if (s.kind === 'visit') return [VISIT, ...(s.codes.length && s.codes.every((k) => TUMKUR_CODES.has(k)) ? [TUMKUR_VISIT] : [])].map((tab) => ({ tab, kind: 'visit', how: 'visit' }));
     const out = [{ tab: ENQ, kind: 'lead', how: 'project' }];
     const tm = tabMap();
     for (const t of new Set(s.codes.map((k) => tm.get(k)).filter(Boolean))) out.push({ tab: t, kind: 'lead', how: 'phone' });

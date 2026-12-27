@@ -165,7 +165,7 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
     const out = [];
     // All leads = the All Leads tab and the Enquiry tab together, in the Enquiry columns; the same person's lead on both
     // (same number, same day) is shown once
-    const main = kind === 'all' ? leadsData.head('Enquiry') : null, had = new Set();
+    const main = kind === 'all' ? leadsData.head('Enquiry') : null, had = kind === 'visits' ? new Map() : new Set();
     for (const s of SOURCES[kind]) {
       const t = leadsData.tab(s.tab);
       if (!t) continue;
@@ -183,7 +183,17 @@ function create({ leadsData, db, save, users, potOf = () => null, allOf = () => 
         });
         continue;
       }
-      t.rows.forEach((r, i) => { const ids = idsIn(who(r)); if (ids.length) out.push({ tab: s.tab, r, head: t.head, rowNo: (t.rowNos || [])[i] || null, ids, at: dc >= 0 ? dateOfCell(r[dc]) : 0, i }); });
+      // visits: a Tumakuru visit is on the Visit tab and on TUMKUR Site Visits – counted once (same number within 3 days)
+      const nc = kind === 'visits' ? col(t.head, /number|mobile/i) : -1;
+      t.rows.forEach((r, i) => {
+        if (nc >= 0 && dc >= 0) {
+          const ph = ((String(r[nc] || '').replace(/[\s\-().]/g, '').match(/\d{10,13}/) || [''])[0]).slice(-10), at = dateOfCell(r[dc]);
+          if (ph && at) {
+            if (s.tab === 'Visit') { if (!had.has(ph)) had.set(ph, []); had.get(ph).push(at); }
+            else if ((had.get(ph) || []).some((a) => Math.abs(a - at) <= 3 * 86_400_000)) return;
+          }
+        }
+        const ids = idsIn(who(r)); if (ids.length) out.push({ tab: s.tab, r, head: t.head, rowNo: (t.rowNos || [])[i] || null, ids, at: dc >= 0 ? dateOfCell(r[dc]) : 0, i }); });
     }
     if (SOURCES[kind].length > 1) out.sort((a, b) => (b.at || -1) - (a.at || -1) || a.i - b.i); // two tabs: newest first together
     c.rows.set(kind, out);
