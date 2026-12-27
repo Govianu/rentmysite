@@ -6,7 +6,7 @@
 // Tabs named like credentials / passwords / secrets / social media are never read.
 //
 // A Google Sheet must be shared with the service account (GOOGLE_SERVICE_ACCOUNT_FILE) as a Viewer; it is read again
-// every LEADBOOK_SYNC_MIN minutes (default 30) and when the person presses Sync.
+// every LEADBOOK_SYNC_MIN minutes (default 10), a minute after the hub starts, and when the person presses Sync.
 const fs = require('fs');
 const store = require('./store');
 
@@ -241,12 +241,15 @@ function addedBetween(uid, from, to) {
 
 // Google Sheets linked: read again every LEADBOOK_SYNC_MIN minutes
 function start() {
-  const min = Math.max(10, Number(process.env.LEADBOOK_SYNC_MIN) || 30);
-  // linked sheets read before the Team Wise copy of the potential tab existed: read them now, not in 30 minutes
-  setTimeout(async () => { for (const [uid, b] of Object.entries(book())) if (b.sheetId && b.mode === 'tab' && !b.potRows) await sync(uid).catch(() => {}); }, 15_000).unref();
-  setInterval(async () => {
-    for (const [uid, b] of Object.entries(book())) if (b.sheetId) await sync(uid).catch(() => {});
-  }, min * 60_000).unref();
+  const min = Math.max(5, Number(process.env.LEADBOOK_SYNC_MIN) || 10);
+  let busy = false;
+  const all = async () => {
+    if (busy) return; busy = true;
+    try { for (const [uid, b] of Object.entries(book())) if (b.sheetId) await sync(uid).catch(() => {}); } finally { busy = false; }
+  };
+  // after a restart every linked sheet is read within a minute, not only at the next round
+  setTimeout(all, 60_000).unref();
+  setInterval(all, min * 60_000).unref();
 }
 
 module.exports = { isPotential, readTab, pickTabs, dateOf, mode, addedBetween, fromUpload, link, sync, remove, info, entry, start, phoneOf, setApi: (f) => { api = f; } };
