@@ -104,7 +104,31 @@ function lineFor(lead) {
 // for someone who filled the Need a space form without talking to us first
 const THANKS = 'pmb_seeker_thanks_v2';
 const THANKS_TEXT = 'Hi {{name}}, thank you for telling us about the space you need on PartnerMyBusiness.ai. Your dashboard is ready.\n\nOne last step: sign your CTA in the dashboard (My CTA, takes two minutes). As soon as you sign, we share pictures of the spaces that fit you, right here.\n\nAny must-haves we should know, like parking, AC, sound or a mirror wall, or a start date?';
+// what we need to know before the CTA (and keep asking for after it): the space brief, built up from the chat
+const BRIEF = [['space', 'kind of space'], ['area', 'area(s)'], ['when', 'days and timings, or the event date'], ['people', 'how many people'],
+  ['mustHaves', 'must-haves (AC, parking, sound, mirror wall …)'], ['budget', 'budget'], ['start', 'when they want to start']];
+const BRIEF_NEEDED = ['space', 'area', 'when', 'people'];   // these four before we ask for the CTA
+function mergeBrief(lead, b) {
+  if (!b || typeof b !== 'object') return;
+  const cur = lead.seekerBrief || {};
+  let changed = false;
+  for (const [k] of BRIEF) { const v = one(b[k]).slice(0, 160); if (v && v !== cur[k] && !/^(unknown|not (said|known|given)|n\/?a|none yet|-)$/i.test(v)) { cur[k] = v; changed = true; } }
+  if (changed) { lead.seekerBrief = cur; lead.seekerBriefAt = now(); }
+}
+const briefMissing = (lead, keys = BRIEF.map(([k]) => k)) => keys.filter((k) => !one(lead?.seekerBrief?.[k]));
+const briefReady = (lead) => briefMissing(lead, BRIEF_NEEDED).length === 0;
+const briefText = (lead) => BRIEF.filter(([k]) => one(lead?.seekerBrief?.[k])).map(([k, label]) => `${label}: ${one(lead.seekerBrief[k])}`).join('; ');
+// a WhatsApp for seekers who are potential already (CTA signed) but whose brief is not complete
+const DETAILS = 'pmb_seeker_details_v1';
+const DETAILS_TEXT = 'Hi {{name}}, thanks for signing up with PartnerMyBusiness. So we can shortlist the right spaces for you, could you tell us a bit more?\n\n- what kind of space (hall, studio, classroom, terrace, lawn …)\n- the area you prefer\n- days and timings, or the event date\n- how many people\n- must-haves like AC, parking, sound or a mirror wall\n- your budget and when you want to start\n\nJust reply here, a line or two is fine. The more you tell us, the better the options we send.';
+// thank-you for the Need a space form: the details first, then the CTA
+const THANKS3 = 'pmb_seeker_thanks_v3';
+const THANKS3_TEXT = 'Hi {{name}}, thank you for telling us about the space you need on PartnerMyBusiness.ai. Your dashboard is ready.\n\nSo we can shortlist the right spaces, tell us a bit more here: what kind of space, the days and timings (or the event date), how many people, must-haves like AC, parking or sound, and your budget.\n\nThen sign your CTA in the dashboard (My CTA, two minutes) and we share pictures of the spaces that fit you.';
 const TEMPLATES = [
+  { name: DETAILS, language: 'en', category: 'utility', type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', text: DETAILS_TEXT, example: { name: 'Kavya' } }] },
+  { name: THANKS3, language: 'en', category: 'utility', type: 'template',
+    components: [{ type: 'BODY', format: 'TEXT', text: THANKS3_TEXT, example: { name: 'Kavya' } }] },
   { name: HELLO, language: 'en', category: 'marketing', type: 'template',
     components: [{ type: 'BODY', format: 'TEXT', text: HELLO_TEXT, example: { centre: 'Troyce Events', line: LINES.events[3][1].replace('{area}', 'Jayanagar') } }] },
   { name: THANKS, language: 'en', category: 'utility', type: 'template',
@@ -229,7 +253,7 @@ function list({ view = 'approaching', kind = '' } = {}) {
     .sort((a, b) => (b.lastInboundAt || b.campaign?.sentAt || 0) - (a.lastInboundAt || a.campaign?.sentAt || 0) || String(a.name).localeCompare(String(b.name)))
     .slice(0, 500)
     .map((l) => ({ phone: l.phone, name: l.name, kind: KIND[l.kind]?.label || '', area: l.area || '', stage: stage(l), sentAt: l.campaign?.sentAt || null, repliedAt: l.lastInboundAt || null,
-      agreed: Boolean(l.agreedAt), formAt: l.seekerFormAt || null, ctaAt: l.ctaSignedAt || null, need: l.seekerNeed || '', summary: l.aiSummary || '', assigned: l.assignedTo || null, error: l.campaign?.error || '' }));
+      agreed: Boolean(l.agreedAt), brief: briefText(l), briefMissing: briefMissing(l, BRIEF_NEEDED).length, formAt: l.seekerFormAt || null, ctaAt: l.ctaSignedAt || null, need: l.seekerNeed || '', summary: l.aiSummary || '', assigned: l.assignedTo || null, error: l.campaign?.error || '' }));
 }
 
 const settings = () => require('./outreach').settings();
@@ -270,15 +294,45 @@ async function sendThanks(lead) {
   if (lead.welcomeSentAt || !myop.configured()) return 'skipped';
   if (lead.lastInboundAt || lead.lastOutboundAt || (db.messages || []).some((m) => m.phone === lead.phone && !m.internal)) { lead.welcomeSentAt = now(); return 'skipped – already in a conversation'; }
   const name = (String(lead.name || '').trim().split(/\s+/)[0] || 'there').slice(0, 30);
-  const text = THANKS_TEXT.replace('{{name}}', name);
   await templateStatus();
+  const v3 = engine.windowOpen(lead) || approvedNow(THANKS3);
+  const tpl = v3 ? THANKS3 : THANKS;
+  const text = (v3 ? THANKS3_TEXT : THANKS_TEXT).replace('{{name}}', name);
   if (engine.windowOpen(lead)) await engine.hubSend(null, lead.phone, { text, by: 'ai' });
-  else if (approvedNow(THANKS)) await engine.hubSend(null, lead.phone, { template: THANKS, templateBody: { name }, shownText: text, by: 'ai' });
+  else if (approvedNow(tpl)) await engine.hubSend(null, lead.phone, { template: tpl, templateBody: { name }, shownText: text, by: 'ai' });
   else return 'template not approved yet';
   lead.welcomeSentAt = now();
   logActivity(null, 'ai_reply', lead, 'Need a space form – sent the thank-you WhatsApp');
   return 'sent';
 }
 
-module.exports = { vendorOf, lineFor, KINDS, KIND, kindOf, TEMPLATES, HELLO, THANKS, FORM_URL, isSeeker, firstMessage, formLink, approvedNow, templateStatus, createTemplates,
+// potential seekers (CTA signed) whose brief is incomplete: ask once for the details
+const detailsDue = (l) => isSeeker(l) && stage(l) === 'potential' && !l.seekerDetailsAskAt && !briefReady(l) && !l.optedOut && !l.dnd;
+async function askDetails(lead, by = 'ai') {
+  if (!detailsDue(lead)) return 'skipped';
+  if (!myop.configured() && !myop.DRY_RUN) return 'WhatsApp not set up';
+  const engine = require('./engine');
+  const name = (String(lead.name || '').trim().split(/\s+/)[0] || 'there').replace(/[^\p{L}\p{N}.'-]/gu, '').slice(0, 30) || 'there';
+  const text = DETAILS_TEXT.replace('{{name}}', name);
+  await templateStatus();
+  if (engine.windowOpen(lead)) await engine.hubSend(null, lead.phone, { text, by });
+  else if (approvedNow(DETAILS)) await engine.hubSend(null, lead.phone, { template: DETAILS, templateBody: { name }, shownText: text, by });
+  else return 'template not approved yet';
+  lead.seekerDetailsAskAt = now();
+  logActivity(null, 'ai_reply', lead, 'Asked for the space details (kind of space, area, timings, people, must-haves, budget)');
+  save();
+  return 'sent';
+}
+async function askDetailsAll() {
+  const out = { sent: 0, skipped: 0, errors: [] };
+  for (const l of Object.values(db.leads).filter(detailsDue)) {
+    try { const r = await askDetails(l, 'admin'); if (r === 'sent') out.sent++; else { out.skipped++; if (r === 'template not approved yet') { out.reason = r; break; } } }
+    catch (e) { out.errors.push(`${l.name || l.phone}: ${e.message}`); }
+    await new Promise((r) => setTimeout(r, myop.DRY_RUN ? 0 : 1500));
+  }
+  return out;
+}
+const detailsCount = () => Object.values(db.leads).filter(detailsDue).length;
+
+module.exports = { BRIEF, mergeBrief, briefMissing, briefReady, briefText, DETAILS, DETAILS_TEXT, detailsDue, askDetails, askDetailsAll, detailsCount, vendorOf, lineFor, KINDS, KIND, kindOf, TEMPLATES, HELLO, THANKS, FORM_URL, isSeeker, firstMessage, formLink, approvedNow, templateStatus, createTemplates,
   importRows, importList, importSheet, stage, STAGES, stats, list, queue, unqueue, formFilled, sendThanks };

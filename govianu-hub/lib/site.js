@@ -134,6 +134,8 @@ async function handleSiteEvent(ev) {
       if (!lead.segment) lead.segment = 'seeker';
       if (ev.need && !lead.seekerNeed) lead.seekerNeed = String(ev.need).slice(0, 600);
       await engine.markHot(lead);
+      // signed without telling us enough: ask for the space details so the shortlist fits (WhatsApp, once)
+      require('./seekers').askDetails(lead).catch((e) => console.error('[seeker details]', e.message));
       save();
       return { ok: true, phone };
     }

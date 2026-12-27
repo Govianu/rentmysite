@@ -529,15 +529,20 @@ r.get('/api/seekers', h(async (req) => {   // everyone on the team sees the list
     if (l) samples[k.label] = { to: l.name, text: sk.firstMessage(l).text };
   }
   return { settings: out.settings(), on: Boolean(out.settings().seekerAutopilot), status: `${db.seekerStatus || 'off'}. ${out.todayText()}`, pausedReason: db.outreachPausedReason || '',
-    stats: sk.stats(), stages: sk.STAGES, kinds: sk.KINDS.map((k) => ({ key: k.key, label: k.label })), samples, templates: await sk.templateStatus(),
+    stats: sk.stats(), stages: sk.STAGES, kinds: sk.KINDS.map((k) => ({ key: k.key, label: k.label })), samples, templates: await sk.templateStatus(), detailsDue: sk.detailsCount(), detailsText: sk.DETAILS_TEXT,
     list: sk.list({ view: String(req.query.view || 'approaching'), kind: String(req.query.kind || '') }),
     sentToday: db.sentToday.date === today ? db.sentToday.pmb || 0 : 0, pmbNumber: Boolean(myop.pmbWaId()), formUrl: sk.FORM_URL };
 }));
 r.post('/api/seekers/import', admin, express.raw({ type: () => true, limit: '25mb' }), h((req) => require('./lib/seekers').importList(req.body)));
 r.post('/api/seekers/import-sheet', admin, h((req) => require('./lib/seekers').importSheet(String(req.body.link || ''), String(req.body.tab || 'All Space Seekers'))));
 r.post('/api/seekers/templates', admin, h(() => require('./lib/seekers').createTemplates()));
+r.post('/api/seekers/ask-details', admin, h(async (req) => {
+  const r2 = await require('./lib/seekers').askDetailsAll();
+  logActivity(req.user.id, 'note', null, `Asked ${r2.sent} potential space seekers for their space details`);
+  return r2;
+}));
 // PMB space providers who are potential: ask for photos, price, hours and amenities (lib/listingask.js)
-r.get('/api/listing-ask', h(async () => { const la = require('./lib/listingask'); return { ...la.stats(), templates: await la.templateStatus(), text: la.ASK_TEXT }; }));
+r.get('/api/listing-ask', h(async () => { const la = require('./lib/listingask'); return { ...la.stats(), templates: await la.templateStatus(), text: la.ASK_TEXT, remindText: la.REMIND_TEXT }; }));
 r.post('/api/listing-ask/templates', admin, h(() => require('./lib/listingask').createTemplates()));
 r.post('/api/listing-ask/send', admin, h(async (req) => {
   const la = require('./lib/listingask');

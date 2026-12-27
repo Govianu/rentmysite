@@ -516,7 +516,22 @@ async function showTimeline(id) {
 }
 
 // PMB: first approach on WhatsApp to academies and institutions from uploaded lists, one first message per kind
+// PMB potential space providers: listing ask + photo reminders (lib/listingask.js)
+async function listingCard() {
+  const d = await api('listing-ask');
+  const pill = (st) => `<span class="pill ${st === 'approved' ? 'ok' : st === 'not created' ? 'bad' : 'warn'}">${esc(st)}</span>`;
+  return `<div class="card"><h2>📸 Potential space providers – listing &amp; photos</h2>
+    <p class="small muted">When a provider signs the CTA they get one WhatsApp asking for photos, price, hours and amenities. If the space is still not up with photos, they get a reminder every 3 days (up to 3, between 10:00 and 19:00).</p>
+    <p>${d.potential} potential · ${d.asked} asked · ${d.listed} listed · <b>${d.noPhotos} without photos</b> · ${d.reminded} reminded${d.toAsk ? ` · ${d.toAsk} not asked yet` : ''}</p>
+    <div class="row"><button class="btn ghost" id="laTpl">Create templates</button><span class="small muted">${Object.entries(d.templates).map(([n, st]) => esc(n) + ' ' + pill(st)).join(' ')}</span></div>
+    <div class="row"><button class="btn ghost" id="laSend" ${d.toAsk ? '' : 'disabled'}>Ask ${d.toAsk} not asked yet</button></div>
+    <details><summary class="small">The reminder message</summary><pre class="small" style="white-space:pre-wrap">${esc(d.remindText || '')}</pre></details></div>`;
+}
 async function outreachCard() {
+  const lc = await listingCard().catch((e) => `<div class="card"><p class="small">Listing & photos: ${esc(e.message)}</p></div>`);
+  return lc + await outreachCard0();
+}
+async function outreachCard0() {
   const d = await api('outreach');
   const lists = Object.entries(d.lists);
   const tpls = Object.entries(d.templates);
@@ -536,6 +551,10 @@ async function outreachCard() {
     <label>4 · Start: messages a day (10:00–18:00; each list starts as soon as its template is approved)</label><div class="row"><input id="oDay" type="number" value="${d.settings.dailyCap}" style="max-width:120px"><button class="btn" id="oGo">▶ Start</button><button class="btn danger" id="oStop">❚❚ Stop</button></div></div>`;
 }
 function wireOutreach(re) {
+  if ($('#laTpl')) {
+    $('#laTpl').onclick = () => run(() => api('listing-ask/templates', {}), (r) => r.map((x) => `${x.name}: ${x.ok ? 'sent for approval' : x.error}`).join(' · ')).then(re);
+    $('#laSend').onclick = () => confirm('WhatsApp the potential providers who were not asked for their listing yet?') && run(() => api('listing-ask/send', {}), (r) => `Sent ${r.sent}${r.reason ? ' – ' + r.reason : ''}`).then(re);
+  }
   if (!$('#oUp')) return;
   $('#oUp').onclick = async () => {
     const files = [...$('#oFiles').files]; if (!files.length) return toast('Choose the Excel files');
@@ -577,12 +596,16 @@ async function seekersTab() {
     <div class="row"><input type="file" id="skFile" accept=".xlsx,.csv"><button class="btn ghost" id="skUp">Upload</button></div>
     <label>2 · Create the WhatsApp templates in the PMB account (once – Meta approves them, usually within a day)</label><div class="row"><button class="btn ghost" id="skTpl">Create templates</button><span class="small muted">${Object.entries(d.templates).map(([n, st]) => esc(n) + ' ' + pill(st)).join(' ')}</span></div>
     <label>3 · Test on your own phone</label><div class="row"><select id="skKind">${d.kinds.map((k) => `<option value="${esc(k.key)}">${esc(k.label)}</option>`).join('')}</select><input id="skPh" placeholder="Your mobile number" style="max-width:200px"><button class="btn ghost" id="skTest">Send test</button></div>
-    <label>4 · Start: messages a day from the PMB number (10:00–18:00, shared with the institution outreach)</label><div class="row"><input id="skDay" type="number" value="${d.settings.dailyCap}" style="max-width:120px"><button class="btn" id="skGo">▶ Start</button><button class="btn danger" id="skStop">❚❚ Stop</button></div></div>
+    <label>4 · Start: messages a day from the PMB number (10:00–18:00, shared with the institution outreach)</label><div class="row"><input id="skDay" type="number" value="${d.settings.dailyCap}" style="max-width:120px"><button class="btn" id="skGo">▶ Start</button><button class="btn danger" id="skStop">❚❚ Stop</button></div>
+    <label>5 · Potential seekers (CTA signed) who haven't told us enough: ask for the space details – kind of space, area, timings, people, must-haves, budget (once each; new ones are asked automatically when they sign)</label>
+    <div class="row"><button class="btn ghost" id="skDetails" ${d.detailsDue ? '' : 'disabled'}>Ask ${d.detailsDue} for details</button><span class="small muted">uses ${esc('pmb_seeker_details_v1')} outside the 24-hour window – create templates (step 2) first</span></div>
+    <details><summary class="small">The details message</summary><pre class="small" style="white-space:pre-wrap">${esc(d.detailsText || '')}</pre></details>
+    <p class="small muted">The AI now collects these details in the chat before it sends the sign-up link and CTA.</p></div>
     <div class="card"><div class="lr-tabs">${views.map(([k, l]) => `<button data-skv="${k}" class="${seekView === k ? 'on' : ''}">${l} <span class="pill">${cnt[k] || 0}</span></button>`).join('')}
       <span class="sp" style="flex:1"></span><select id="skFilter" style="max-width:260px"><option value="">All kinds</option>${d.kinds.map((k) => `<option value="${esc(k.key)}" ${seekKind === k.key ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}</select></div>
       ${d.list.length ? `<div class="tw"><table><thead><tr><th>Name</th><th>Kind</th><th>Area</th><th>Messaged</th><th>Replied</th><th>Where it stands</th></tr></thead><tbody>
         ${d.list.map((l) => `<tr style="cursor:pointer" data-skp="${esc(l.phone)}"><td><b>${esc(l.name)}</b><div class="small muted">+${esc(l.phone)}</div></td><td class="small">${esc(l.kind)}</td><td class="small">${esc(l.area)}</td><td class="small">${when(l.sentAt)}</td><td class="small">${when(l.repliedAt)}</td>
-          <td class="small">${l.ctaAt ? '✅ CTA signed ' + when(l.ctaAt) + ' – share pictures' : l.formAt ? '📝 Signed up ' + when(l.formAt) + ' – CTA pending' : l.agreed ? '🙋 Interested – asked to sign up' : ''}${l.error ? '<span class="pill bad">' + esc(l.error.slice(0, 80)) + '</span>' : ''}<div class="muted">${esc((l.summary || l.need || '').slice(0, 160))}</div></td></tr>`).join('')}</tbody></table></div>`
+          <td class="small">${l.ctaAt ? '✅ CTA signed ' + when(l.ctaAt) + ' – share pictures' : l.formAt ? '📝 Signed up ' + when(l.formAt) + ' – CTA pending' : l.agreed ? '🙋 Interested – asked to sign up' : ''}${l.error ? '<span class="pill bad">' + esc(l.error.slice(0, 80)) + '</span>' : ''}<div class="muted">${esc((l.summary || l.need || '').slice(0, 160))}</div>${l.brief ? `<div class="small">📋 ${esc(l.brief.slice(0, 220))}</div>` : ''}${l.briefMissing ? `<span class="pill warn">${l.briefMissing} essential detail${l.briefMissing > 1 ? 's' : ''} missing</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`
         : '<p class="muted" style="margin-top:10px">Nobody here yet.</p>'}
       ${d.list.length >= 500 ? '<p class="small muted">Showing the first 500 – pick a kind to narrow it.</p>' : ''}</div>`,
   wire: () => {
@@ -602,6 +625,7 @@ async function seekersTab() {
     $('#skTpl').onclick = () => run(() => api('seekers/templates', {}), (r) => r.map((x) => `${x.name}: ${x.ok ? 'sent for approval' : x.error}`).join(' · ')).then(re);
     $('#skTest').onclick = () => run(() => api('seekers/test', { phone: $('#skPh').value, kind: $('#skKind').value }), (r) => `Test sent from the PMB number (as ${r.as})`);
     $('#skGo').onclick = () => confirm(`Start WhatsApp to the space seekers, up to ${+$('#skDay').value} a day from the PMB number (10:00–18:00)?`) && run(() => api('seekers/start', { perDay: +$('#skDay').value }), (r) => r.status).then(re);
+    $('#skDetails').onclick = () => confirm(`WhatsApp ${d.detailsDue} potential seekers asking for their space details?`) && run(() => api('seekers/ask-details', {}), (r) => `Sent ${r.sent}${r.skipped ? ', ' + r.skipped + ' skipped' : ''}${r.reason ? ' – ' + r.reason : ''}${r.errors.length ? ' · ' + r.errors.length + ' errors' : ''}`).then(re);
     $('#skStop').onclick = () => run(() => api('seekers/stop', {}), (r) => `Stopped${r.unqueued ? ' – ' + r.unqueued + ' taken out of the queue' : ''}`).then(re);
   } };
 }

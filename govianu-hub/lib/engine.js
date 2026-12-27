@@ -919,6 +919,7 @@ async function aiReply(phone) {
   const isGov = gov.isGov(lead);
   if (!isGov && !['unknown', 'govianu'].includes(out.brand) && !lead.brandLocked && lead.stage === 'replied' && !lead.campaign?.sentAt) lead.brand = out.brand;
   lead.aiSummary = out.summary; lead.aiSummaryAt = now();
+  if (lead.segment === 'seeker' && out.seekerBrief) require('./seekers').mergeBrief(lead, out.seekerBrief);
   if (isGov) {
     if (out.rating >= 1 && out.rating <= 5) lead.rating = Math.round(out.rating);
     if (plain(out.reply).trim() && out.stage !== 'no_reply_needed') { await hubSend(null, phone, { text: out.reply.trim(), by: 'ai', buttons: out.buttons }); pend.aiReplied = true; console.log(`[ai] answered …${String(phone).slice(-4)} from ${lead.waVia || 'govianu'}`); }
@@ -1251,6 +1252,7 @@ function startEngine() {
   setInterval(() => require('./site').retryPendingWelcomes().catch((e) => console.error('[site]', e.message)), 10 * 60_000);
   setInterval(() => require('./site').askReadiness({ send: true }).catch((e) => console.error('[readiness]', e.message)), 15 * 60_000);
   setInterval(() => require('./site').opportunityTick({ send: true }).catch((e) => console.error('[opportunity]', e.message)), 30 * 60_000);
+  setInterval(() => require('./listingask').remindTick().catch((e) => console.error('[photo reminders]', e.message)), 30 * 60_000);
   setTimeout(() => autopilotTick().catch(() => {}), 15_000);
 }
 
