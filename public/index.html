@@ -488,6 +488,24 @@ h1{font-weight:500;line-height:1.08;letter-spacing:-.015em}
 .table-wrap{border-radius:8px}
 .stats3 div{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px}.stats3 b{color:var(--green);font-family:Fraunces,Georgia,serif;font-weight:500}.stats3 span{color:var(--muted)}
 .compare div{border-radius:8px}
+.pstrip{padding:2.25rem 0 1.25rem}
+.pstrip .wrap{gap:1.25rem;grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:760px){.pstrip .wrap{grid-template-columns:1fr}}
+.scene{display:block;color:inherit;text-decoration:none}
+.sc-media{position:relative;border-radius:8px;overflow:hidden;aspect-ratio:16/10;background:#2a241c}
+.sc-media video{width:100%;height:100%;object-fit:cover;display:block}
+.scene b{display:block;margin-top:.7rem;font-family:Fraunces,Georgia,serif;font-weight:600;font-size:1.15rem}
+.scene span{display:block;color:var(--muted);font-size:.98rem}
+.sc-go{display:inline-block;margin-top:.35rem;font-style:normal;font-weight:600;font-size:.92rem;color:var(--green)}
+.scene:hover .sc-go{text-decoration:underline}
+.bubble{position:absolute;left:.8rem;max-width:78%;bottom:.8rem;margin:0;padding:.6rem .8rem;background:#FFFDF8;color:var(--ink);border-radius:14px 14px 14px 4px;font-size:.92rem;line-height:1.35;box-shadow:0 6px 18px rgba(0,0,0,.25);opacity:0;transform:translateY(10px) scale(.96);transform-origin:left bottom;transition:opacity .45s ease,transform .45s ease}
+.scene.on .bubble{opacity:1;transform:none}
+.pstrip .sc-note{grid-column:1/-1;margin:-.25rem 0 0;font-size:.82rem;color:var(--muted);font-style:italic}
+@media (prefers-reduced-motion:reduce){.bubble{transition:none}}
+/* tighter spacing */
+section{padding:2.5rem 0}
+.sec-split{padding:2.25rem 0;margin-bottom:1.75rem;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
+@media(max-width:860px){.sec-split{grid-template-columns:1fr}}
+.sec-head{margin-bottom:1.5rem}
 </style>
 <link rel="stylesheet" href="/css/howvideo.css?v=2">
 </head>
@@ -586,11 +604,12 @@ h1{font-weight:500;line-height:1.08;letter-spacing:-.015em}
   </div>
 </section>
 
-<section class="pstrip" aria-label="What it looks like">
+<section class="pstrip" aria-label="Scenes from our sites">
   <div class="wrap">
-    <figure><img src="/media/photos/kiosk.jpg" alt="A brand serving customers from a kiosk on an operated site" loading="lazy" width="900" height="450"><figcaption><b>Brands open with no rent</b>A kiosk, a court or a market stall, paid from what it sells.</figcaption></figure>
-    <figure><img src="/media/photos/market.jpg" alt="An evening food market on a once-empty plot" loading="lazy" width="900" height="450"><figcaption><b>One site, several earners</b>If one business leaves, the rest keep paying.</figcaption></figure>
-    <figure><img src="/media/photos/couple.jpg" alt="Space owners at their operated site" loading="lazy" width="900" height="450"><figcaption><b>The land stays yours</b>Your share comes every month, with a statement you can read.</figcaption></figure>
+    <a class="scene" href="#brands" data-play="brands"><div class="sc-media"><video src="/media/clips/kiosk.mp4" poster="/media/clips/kiosk.jpg" muted loop playsinline preload="none" aria-hidden="true"></video><p class="bubble">We opened here without signing a lease. The site takes 30% of what we sell.</p></div><b>The brand</b><span>A kiosk, a court or a market stall, paid from what it sells.</span><em class="sc-go">Watch: for brands ›</em></a>
+    <a class="scene" href="#catalogue" data-play="businesses"><div class="sc-media"><video src="/media/clips/market.mp4" poster="/media/clips/market.jpg" muted loop playsinline preload="none" aria-hidden="true"></video><p class="bubble">Tea, food trucks, a weekend market. This was an empty plot last year.</p></div><b>The neighbourhood</b><span>Several businesses on one site. If one leaves, the rest keep paying.</span><em class="sc-go">Watch: the businesses we bring ›</em></a>
+    <a class="scene" href="#how" data-play="how"><div class="sc-media"><video src="/media/clips/owners.mp4" poster="/media/clips/owners.jpg" muted loop playsinline preload="none" aria-hidden="true"></video><p class="bubble">It's still our land. The money comes every month, with a statement we can read.</p></div><b>The owners</b><span>No rent to chase. A monthly share and a clear statement.</span><em class="sc-go">Watch: how it works ›</em></a>
+    <p class="sc-note">Scenes from our explainer videos.</p>
   </div>
 </section>
 
@@ -1632,5 +1651,22 @@ h1{font-weight:500;line-height:1.08;letter-spacing:-.015em}
 })();
 </script>
 <script src="/js/howvideo.js?v=2" defer></script>
+<script>
+(function(){
+  var cards=[].slice.call(document.querySelectorAll('.scene')); if(!cards.length) return;
+  var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function set(c,on){var v=c.querySelector('video');
+    if(on){ setTimeout(function(){c.classList.add('on')}, 350+cards.indexOf(c)*450); if(!still&&v){v.preload='auto';var p=v.play();if(p&&p.catch)p.catch(function(){});} }
+    else if(v){v.pause();} }
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){set(e.target,e.isIntersecting)})},{threshold:.45});
+    cards.forEach(function(c){io.observe(c)});
+  } else cards.forEach(function(c){set(c,true)});
+  cards.forEach(function(c){c.addEventListener('click',function(){
+    var key=c.getAttribute('data-play');
+    setTimeout(function(){var box=document.querySelector('[data-how-video="'+key+'"] video'); if(box){var p=box.play();if(p&&p.catch)p.catch(function(){});}},700);
+  })});
+})();
+</script>
 </body>
 </html>
