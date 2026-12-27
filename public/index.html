@@ -21,7 +21,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://rentmysite.ai/og-image.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Source+Sans+3:wght@400;600;700&family=Caveat:wght@500;700&display=swap">
 <style>
 :root{
   --ink:#10231B; --muted:#4D5F57; --line:#D6E2DC; --paper:#F5F8F6; --card:#FFFFFF;
@@ -506,6 +506,58 @@ section{padding:2.5rem 0}
 .sec-split{padding:2.25rem 0;margin-bottom:1.75rem;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
 @media(max-width:860px){.sec-split{grid-template-columns:1fr}}
 .sec-head{margin-bottom:1.5rem}
+
+/* ==== style: story timeline + hand-made touches (A + C) ==== */
+:root{--hand:#B9562B;--hl:rgba(246,199,107,.7)}
+mark{background:linear-gradient(transparent 58%,var(--hl) 58%,var(--hl) 90%,transparent 90%);color:inherit;padding:0 .08em}
+.hero mark{--hl:rgba(217,146,43,.55)}
+.kicker,.sec-split .kicker{font-family:Caveat,cursive;font-style:normal;font-weight:700;font-size:1.6rem;line-height:1.1;color:var(--hand);transform:rotate(-1.5deg);transform-origin:left;gap:.5rem}
+.kicker::before{display:none}
+.hero .htags span{font-family:Caveat,cursive;font-style:normal;font-size:1.45rem;font-weight:700}
+/* text cards become notes: no box, a dashed rule on top */
+.card{background:none;border:0;border-top:1.5px dashed #D7C9AE;border-radius:0;padding:1.1rem 0 0}
+.grid{gap:1.6rem 2rem}
+.card .tag{font-family:Caveat,cursive;font-size:1.3rem;font-weight:700;color:var(--hand);letter-spacing:0}
+.step{background:none;border:0;border-top:1.5px dashed #D7C9AE;border-radius:0;padding:1rem 0 0}
+.step::before{font-family:Caveat,cursive;font-style:normal;font-weight:700;font-size:1.7rem;color:var(--hand)}
+details.faq{background:none;border:0;border-bottom:1.5px dashed #D7C9AE;border-radius:0;padding:.1rem 0;margin:0}
+.stats3 div{background:none;border:0;border-left:2px solid var(--hl);border-radius:0;padding:.2rem 0 .2rem 1rem}
+.lib-grid div,.cat-grid div{background:none;border:0;border-bottom:1.5px dashed #E1D5BF;border-radius:0;padding:.75rem 0}.cat-grid,.lib-grid{column-gap:2rem}
+/* four verticals: arched photos, no box */
+.vert{gap:2rem}
+.vert .card{border:0;padding:0;overflow:visible}
+.vert .card .pimg{margin:0 0 .9rem;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;object-position:center 25%;border-radius:999px 999px 10px 10px / 70% 70% 10px 10px}
+.vert .n{font-family:Caveat,cursive;font-style:normal;font-weight:700;font-size:1.35rem;color:var(--hand)}
+.vert .n::before{content:"no. "}
+/* how it works: timeline with arched photos, alternating sides */
+.days{position:relative;display:grid;grid-template-columns:1fr;gap:3rem;margin-top:1rem}
+.days::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:2px dashed #C9B998}
+.day{position:relative;display:grid;grid-template-columns:1fr 1fr;column-gap:4rem;align-content:center;background:none;border:0;border-radius:0;padding:0;overflow:visible;color:var(--ink)}
+.day::after{content:"";position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--paper);border:3px solid var(--green)}
+.day .pimg{grid-column:1;grid-row:1/span 4;width:100%;height:auto;margin:0;aspect-ratio:4/3;object-fit:cover;object-position:center 20%;border-radius:999px 999px 12px 12px / 60% 60% 12px 12px}
+.day>:not(.pimg){grid-column:2}
+.day .when{grid-row:1;align-self:end;font-family:Caveat,cursive;font-weight:700;font-size:1.8rem;color:var(--hand)}
+.day h3{font-size:1.7rem;font-weight:500;margin:.1rem 0 .5rem}
+.day p{max-width:40ch;color:var(--muted)}
+.day:nth-child(even) .pimg{grid-column:2}
+.day:nth-child(even)>:not(.pimg){grid-column:1;text-align:right;justify-self:end}
+.day{grid-template-rows:1fr auto auto auto 1fr}.day .pimg{grid-row:1/6}.day .when,.day:nth-child(even) .when{grid-row:2;align-self:auto}.day h3{grid-row:3}.day p{grid-row:4}
+@media(max-width:760px){.days::before,.day::after{display:none}.day,.day:nth-child(even){grid-template-columns:1fr}.day{grid-template-rows:auto}.day .pimg,.day:nth-child(even) .pimg{grid-column:1;grid-row:auto;margin-bottom:.8rem}.day .when,.day h3,.day p,.day:nth-child(even) .when{grid-row:auto}.day>:not(.pimg),.day:nth-child(even)>:not(.pimg){grid-column:1;text-align:left;justify-self:start}}
+/* scenes: photo prints with tape */
+.pstrip .wrap{gap:2.2rem}
+.sc-media{padding:10px 10px 0;background:#fff;border-radius:2px;box-shadow:0 10px 24px rgba(80,50,10,.13);overflow:visible;aspect-ratio:auto;transform:rotate(-1.6deg)}
+.scene:nth-child(2) .sc-media{transform:rotate(1.2deg)}.scene:nth-child(3) .sc-media{transform:rotate(-.8deg)}
+.sc-media video{aspect-ratio:16/10;height:auto}
+.sc-media::before{content:"";position:absolute;z-index:2;top:-11px;left:50%;width:84px;height:22px;margin-left:-42px;background:rgba(246,199,107,.8);transform:rotate(-4deg)}
+.sc-media::after{content:"";display:block;height:12px}
+.bubble{bottom:1.6rem;left:1.3rem}
+.scene b{font-family:Caveat,cursive;font-weight:700;font-size:1.6rem;margin-top:.9rem;color:var(--ink)}
+/* section videos: a taped print, not a box */
+.sec-video,.sec-split .sec-video{position:relative;background:#fff;border:0;border-radius:2px;padding:12px 12px 6px;box-shadow:0 12px 28px rgba(80,50,10,.14)}
+.sec-video::before{content:"";position:absolute;z-index:2;top:-11px;left:50%;width:96px;height:22px;margin-left:-48px;background:rgba(246,199,107,.8);transform:rotate(3deg)}
+.sec-video .sv-k,.sec-split .sec-video .sv-k{order:2;font-family:Caveat,cursive;font-style:normal;font-weight:700;font-size:1.35rem;color:#3B2F22;margin:0 0 .35rem}
+/* soft sun shapes */
+#site,#mandate,#brands{background-image:radial-gradient(circle at 96% 4%,#FBE3B8 0 190px,transparent 191px);background-repeat:no-repeat}
 </style>
 <link rel="stylesheet" href="/css/howvideo.css?v=2">
 </head>
@@ -533,7 +585,7 @@ section{padding:2.5rem 0}
   <div class="wrap">
     <div>
       <div class="htags" aria-label="How it works in three words"><span>Start as is</span><span>No fixed rent</span><span>Revenue share</span></div>
-      <h1>Turn your empty or dormant space into business streams.</h1>
+      <h1>Turn your empty or dormant space into <mark>business streams</mark>.</h1>
       <p class="lead">Enter your location and see which businesses could come to your area, and what each could earn every month. You invest nothing, and everything installed is movable.</p>
       <ul class="hbul">
         <li><b>50+ B2B businesses</b> across 20 sectors, each projected at ₹10,000+ a month</li>
@@ -642,7 +694,7 @@ section{padding:2.5rem 0}
   <div class="wrap">
     <div class="sec-split" style="--bg:url(/media/photos/hero-site.jpg)"><div class="sec-head">
       <span class="kicker">Four verticals, one site</span>
-      <h2>Four parties make one site earn.</h2>
+      <h2>Four parties make <mark>one site earn</mark>.</h2>
       <p>Every site brings together the space, the businesses on it, whoever prepares it and, where needed, the capital. We line all four up, so the owner does not have to.</p>
     </div>
     <div class="sec-video"><span class="sv-k">Watch: the four verticals</span><div data-how-video="verticals"></div></div></div>
@@ -659,7 +711,7 @@ section{padding:2.5rem 0}
   <div class="wrap">
     <div class="sec-head">
       <span class="kicker">One site, several earners</span>
-      <h2>The frontage, the back, the corners and the edges all earn.</h2>
+      <h2>The frontage, the back, the corners and the edges <mark>all earn</mark>.</h2>
       <p>Instead of one tenant for the whole site, each part goes to the business that pays most for it. If one leaves, the rest keep earning.</p>
     </div>
     <div class="siteplan">
@@ -881,11 +933,11 @@ section{padding:2.5rem 0}
   <div class="wrap">
     <div class="sec-split" style="--bg:url(/media/photos/survey.jpg)"><div class="sec-head">
       <span class="kicker">From location to first rupee</span>
-      <h2>Fast where the site allows it, and clear about what takes longer.</h2>
+      <h2>Fast where the site allows it, and <mark>clear about what takes longer</mark>.</h2>
     </div>
     <div class="sec-video"><span class="sv-k">Watch: how it works</span><div data-how-video="how"></div></div></div>
     <div class="days">
-      <div class="day"><img class="pimg" src="/media/photos/phone.jpg" alt="" loading="lazy" width="900" height="450"><div class="when">Day 1–2</div><h3>Report and agreement</h3><p>Your report and projected revenue, then an e-signed preliminary agreement, subject to a title check.</p></div>
+      <div class="day"><img class="pimg" src="/media/photos/phone2.jpg" alt="" loading="lazy" width="900" height="532"><div class="when">Day 1–2</div><h3>Report and agreement</h3><p>Your report and projected revenue, then an e-signed preliminary agreement, subject to a title check.</p></div>
       <div class="day"><img class="pimg" src="/media/photos/trucks.jpg" alt="" loading="lazy" width="900" height="450"><div class="when">Day 3–7</div><h3>First stream</h3><p>Inspection and agreement, then the quick uses start: parking, vehicle storage, pop-up markets, food trucks.</p></div>
       <div class="day"><img class="pimg" src="/media/photos/charge.jpg" alt="" loading="lazy" width="900" height="450"><div class="when">Day 8–90</div><h3>Full stack</h3><p>Towers, hoardings, charging hubs and courts follow as permits, power and installation complete.</p></div>
     </div>
@@ -914,7 +966,7 @@ section{padding:2.5rem 0}
 
 <section>
   <div class="wrap">
-    <div class="sec-head"><span class="kicker">Why trust us</span><h2>Your dormant space stays yours.</h2></div>
+    <div class="sec-head"><span class="kicker">Why trust us</span><h2>Your dormant space <mark>stays yours</mark>.</h2></div>
     <div class="grid g3">
       <div class="card"><h3>You keep the title</h3><p>A mandate, not a lease. No tenancy is created.</p></div>
       <div class="card"><h3>Free to list</h3><p>No listing fee. You invest in the setup by the plan you choose, and we earn only when you earn.</p></div>
@@ -930,7 +982,7 @@ section{padding:2.5rem 0}
   <div class="wrap">
     <div class="sec-head">
       <span class="kicker">The mandate, in plain English</span>
-      <h2>One agreement. We do the rest.</h2>
+      <h2>One agreement. <mark>We do the rest.</mark></h2>
       <p>A summary of what the owner agreement says. The signed mandate governs; this is not a substitute for it.</p>
     </div>
     <div class="mandate">
@@ -958,7 +1010,7 @@ section{padding:2.5rem 0}
   <div class="wrap">
     <div class="sec-split" style="--bg:url(/media/photos/city.jpg)"><div class="sec-head">
       <span class="kicker">For brands and operators</span>
-      <h2>Prime locations. Zero rent. Live in weeks.</h2>
+      <h2>Prime locations. <mark>Zero rent.</mark> Live in weeks.</h2>
       <p>Take space on operated sites in the cities you want, and pay only when you sell. You keep 70% of revenue; the 30% covers the site, the owner and us.</p>
     </div>
     <div class="sec-video"><span class="sv-k">Watch: for brands</span><div data-how-video="brands"></div></div></div>
