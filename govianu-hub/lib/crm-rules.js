@@ -29,10 +29,10 @@ const TEAM_RULES = {
   hrop: { from: '2026-12-10', name: 'HR', all: { start: '08:30', out: '17:30' } },
 };
 const BUFFER = IN - START, NOLOGIN_GAP = NOLOGIN_AT - START;
-// From 1 January 2027 (the MD's instruction): everyone 8:30 AM – 6 PM, log in by 8:40 AM (late after that), the
+// From 1 January 2027 (the MD's instruction): everyone 8:30 AM – 5:30 PM, log in by 8:40 AM (late after that), the
 // "not logged in" email at 9 AM, and no login 2 hours after the start (10:30 AM) = marked Absent for the day.
-// Only a team's own day-wise hours stay (Sales on Sunday 10 AM – 6 PM, Tuesday week off).
-const OFFICE_2027 = { from: '2027-01-01', start: '08:30', out: '18:00', buffer: 10, absentAfter: 120 };
+// Only a team's own start on a weekday stays (Sales on Sunday from 10 AM, Tuesday week off); everyone ends at 5:30.
+const OFFICE_2027 = { from: '2027-01-01', start: '08:30', out: '17:30', buffer: 10, absentAfter: 120 };
 const weekday = (date) => new Date(date + 'T12:00:00+05:30').getUTCDay();
 const teamOf = (u, date) => {
   for (const k of [...(u?.departments || []), ...(u?.role === 'hr' ? ['hrop'] : [])]) { const t = TEAM_RULES[k]; if (t && date >= t.from) return t; }
@@ -65,7 +65,7 @@ function createRules(ctx) {
   function shift(u, date = today()) {
     const t = teamOf(u, date);
     if (date >= OFFICE_2027.from) {
-      const h = t?.hours?.[weekday(date)] || OFFICE_2027, start = hm(h.start, '08:30'), out = hm(h.out, '18:00');
+      const h = t?.hours?.[weekday(date)] || OFFICE_2027, start = hm(h.start, '08:30'), out = hm(OFFICE_2027.out, '17:30');
       return { start, in: start + OFFICE_2027.buffer, out, nologin: start + NOLOGIN_GAP, absent: start + OFFICE_2027.absentAfter };
     }
     const h = t?.hours?.[weekday(date)] || t?.all, start = h ? hm(h.start, '09:00') : START, out = h ? hm(h.out, '18:00') : OUT;
@@ -242,7 +242,7 @@ function createRules(ctx) {
       if (d >= OFFICE_2027.from) {
         const s = sh;
         return { startTime: clock(s.start), inMin: s.in, outMin: s.out, inTime: clock(s.in), outTime: clock(s.out), noLoginAt: clock(s.nologin), absentAt: s.absent != null ? clock(s.absent) : '', dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF,
-          teams: `Everyone: ${clock(hm(OFFICE_2027.start))} – ${clock(hm(OFFICE_2027.out))}, log in by ${clock(hm(OFFICE_2027.start) + OFFICE_2027.buffer)}, no login by ${clock(hm(OFFICE_2027.start) + OFFICE_2027.absentAfter)} = Absent · Sales: Tuesday off, Sunday 10:00 AM – 6:00 PM`, dprTo: DPR_TO, dprCc: DPR_CC };
+          teams: `Everyone: ${clock(hm(OFFICE_2027.start))} – ${clock(hm(OFFICE_2027.out))}, log in by ${clock(hm(OFFICE_2027.start) + OFFICE_2027.buffer)}, no login by ${clock(hm(OFFICE_2027.start) + OFFICE_2027.absentAfter)} = Absent · Sales: Tuesday off, Sunday from 10:00 AM`, dprTo: DPR_TO, dprCc: DPR_CC };
       }
       const teams = Object.values(TEAM_RULES).filter((t) => d >= t.from).map((t) => `${t.name}: ${t.weekOff ? t.weekOff.map((x) => DAYS[x]).join(', ') + ' off' : ''}${t.all ? ` ${clock(hm(t.all.start, '09:00'))} – ${clock(hm(t.all.out, '18:00'))}` : ''}${Object.entries(t.hours || {}).map(([k, h]) => `, ${DAYS[k]} ${clock(hm(h.start, '09:00'))} – ${clock(hm(h.out, '18:00'))}`).join('')}`);
       return { startTime: clock(sh.start), inMin: sh.in, outMin: sh.out, inTime: clock(sh.in), outTime: clock(sh.out), noLoginAt: clock(sh.nologin), dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF, teams: teams.join(' · '), dprTo: DPR_TO, dprCc: DPR_CC };

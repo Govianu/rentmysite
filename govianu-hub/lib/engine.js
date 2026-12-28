@@ -166,7 +166,9 @@ async function alertEmployee(emp, text, phone, { email = false, card = null, aga
     const { templateName, variable } = db.settings.staffAlert;
     const govLead = phone && gov.everGov(db.leads[phone]);
     try {
-      const govTpl = govLead && (await gov.alertTemplateStatus().catch(() => '')) === 'approved';
+      // the Govianu alert template whenever it is approved and there is no other template: plain text only reaches a
+      // team member who wrote to the number in the last 24 hours (WhatsApp's rule) – that is why alerts were failing
+      const govTpl = (govLead || !templateName) && (await gov.alertTemplateStatus().catch(() => '')) === 'approved';
       const r = govTpl
         ? await myop.sendTemplate(p, gov.ALERT_NAME, { body: { details: gov.flat(text) }, brand: gov.BRAND })
         : templateName
@@ -180,7 +182,8 @@ async function alertEmployee(emp, text, phone, { email = false, card = null, aga
       console.error(`[alert] WhatsApp to ${emp.name} failed: ${e.message}`);
     }
   }
-  if (email && mailConfigured()) await sendMail(emp.email, 'Govianu Hub alert', `${text}\n\n${process.env.APP_URL || ''}`).catch(() => {});
+  // a team member added from MyOperator has a made-up address (…@myoperator.local) – no email to that
+  if (email && mailConfigured() && /@[^@\s]+\.[a-z]{2,}$/i.test(emp.email || '') && !/\.local$/i.test(emp.email)) await sendMail(emp.email, 'Govianu Hub alert', `${text}\n\n${process.env.APP_URL || ''}`).catch(() => {});
 }
 
 // Alerts that failed for a passing reason (no balance on MyOperator, WhatsApp busy, network) go again by themselves every

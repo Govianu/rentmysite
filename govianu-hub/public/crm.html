@@ -1284,7 +1284,8 @@ function salesCalls(){
     var cz = document.createElement("p"); cz.className = "meta"; cz.id = "czline"; V().querySelector(".lead").after(cz); czLine(cz);
     var pane = S.callsPane || "missed", sw = document.createElement("div"); sw.className = "cpanes"; sw.setAttribute("role", "tablist");
     sw.innerHTML = '<button type="button" role="tab" data-pane="missed">Missed calls</button><button type="button" role="tab" data-pane="reach">Potentials re-approach</button><button type="button" role="tab" data-pane="web">Website enquiries</button>';
-    document.getElementById("cpslot").after(sw);
+    // missed calls, re-approach and website enquiries first (they need action); the connected calls by person below them
+    document.getElementById("byperson").before(sw);
     var gq = document.createElement("div"); gq.style.margin = "0 0 1rem"; sw.after(gq);
     var rp = document.createElement("div"); rp.style.margin = "0 0 1rem"; gq.after(rp);
     var we = document.createElement("div"); we.style.margin = "0 0 1rem"; rp.after(we);
