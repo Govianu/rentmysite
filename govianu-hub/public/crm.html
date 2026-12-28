@@ -759,6 +759,11 @@ dialog{border-radius:8px}
 #wtbox .wtx .owx:hover{color:var(--bad)}
 #wtbox .owadd{display:flex;gap:.5rem;margin-top:.5rem}
 #wtbox .owadd input{flex:1;margin:0}
+#wtbox .owadd select{flex:0 0 auto;width:auto;margin:0}
+.tgw{margin:.2rem 0 .8rem}.tgr{display:flex;align-items:center;gap:.6rem;padding:.3rem 0}.tgl{flex:0 0 11rem;font-size:.92rem}
+.tgb{flex:1;height:8px;background:#EFE9DD;border-radius:6px;overflow:hidden}.tgb i{display:block;height:100%;background:#D9922B}.tgb i.ok{background:#1F6B4C}
+.tgok{color:#1F6B4C;min-width:4.5rem;text-align:right}.tgno{color:#B3261E;min-width:4.5rem;text-align:right}
+.chip.tl{background:#EEF4FF;color:#2B4C8C}.chip.tover{background:#FDE8E6;color:#B3261E}
 #wtbox .wtact{display:flex;flex-wrap:wrap;gap:.4rem;margin:.7rem 0 0;font-size:.82rem;color:var(--muted)}
 #wtbox .wtact span{background:var(--wash);border-radius:6px;padding:.2rem .55rem}
 #wtbox .wtact b{color:var(--ink,#1b2033)}
@@ -1123,6 +1128,13 @@ function gmailReturn(){
 
 /* ───────── calls (MyOperator) ───────── */
 // minutes under an hour, otherwise hours to the nearest half ("5.5 hrs")
+// a task's time: "30 min · by 11:40", or red "over by 25 min"
+function taskTimeChip(t){
+  if (!t.mins) return "";
+  if (t.overMin) return '<span class="chip tover" title="Planned ' + durText(t.mins) + '">' + (t.doneAt ? "Took " + durText(t.overMin) + " longer" : "Over by " + durText(t.overMin)) + "</span>";
+  return '<span class="chip tl">' + durText(t.mins) + (t.doneAt ? " · on time" : " · by " + time(t.endBy)) + "</span>";
+}
+var TASK_MINS = [[15, "15 min"], [30, "30 min"], [45, "45 min"], [60, "1 hr"], [90, "1½ hrs"], [120, "2 hrs"], [180, "3 hrs"], [240, "4 hrs"]];
 function durText(min){ min = Math.max(0, Math.round(min || 0)); if (min < 60) return min + " min"; var h = Math.round(min / 30) / 2; return h + (h === 1 ? " hr" : " hrs"); }
 function mins(sec){ sec = sec || 0; return sec < 60 ? (sec ? sec + " sec" : "0 min") : durText(sec / 60); }
 function plural(n, one, many){ return n + " " + (n === 1 ? one : (many || one + "s")); }
@@ -2199,15 +2211,16 @@ function asgList(st){
   return '<div class="wtg"><span>Assigned by management · ' + a.filter(function(t){ return !t.doneAt; }).length + ' open</span></div><div class="wtl">' + a.map(function(t){
     var due = dayOfMs(t.dueAt), late = !t.doneAt && t.overdue;
     return '<div class="wtr wtt asg' + (t.doneAt ? " done" : "") + '"><label><input type="checkbox" data-asg="' + esc(t.id) + '"' + (t.doneAt ? " checked" : "") + '><span class="wtx"><b>' + esc(t.title) + "</b>" + (t.detail ? '<span class="wtd1">' + esc(t.detail) + "</span>" : "") +
-      '<span class="wtc"><span class="chip by">From ' + esc(t.by || "management") + '</span><span class="chip ' + (t.doneAt ? "ok" : late ? "bad" : "warn") + '">' + (t.doneAt ? "Done " + time(t.doneAt) : (late ? "Overdue · " : "Due ") + (due === S.me.today ? "today" : shortDate(due))) + "</span></span></span></label></div>";
+      '<span class="wtc">' + taskTimeChip(t) + '<span class="chip by">From ' + esc(t.by || "management") + '</span><span class="chip ' + (t.doneAt ? "ok" : late ? "bad" : "warn") + '">' + (t.doneAt ? "Done " + time(t.doneAt) : (late ? "Overdue · " : "Due ") + (due === S.me.today ? "today" : shortDate(due))) + "</span></span></span></label></div>";
   }).join("") + "</div>";
 }
 function ownList(st){
   var o = st.own || [], open = o.filter(function(t){ return !t.doneAt; }).length;
   return '<div class="wtg"><span>My own tasks' + (o.length ? " · " + open + " open" : "") + '</span></div>' + (o.length ? '<div class="wtl">' + o.map(function(t){
-    return '<div class="wtr wtt' + (t.doneAt ? " done" : "") + '"><label><input type="checkbox" data-own="' + esc(t.id) + '"' + (t.doneAt ? " checked" : "") + '><span class="wtx"><b>' + esc(t.title) + "</b>" + (t.doneAt ? '<span class="wtc"><span class="chip ok">Done ' + time(t.doneAt) + "</span></span>" : '<button class="owx" type="button" data-owdel="' + esc(t.id) + '" title="Remove" aria-label="Remove">×</button>') + "</span></label></div>";
+    return '<div class="wtr wtt' + (t.doneAt ? " done" : "") + '"><label><input type="checkbox" data-own="' + esc(t.id) + '"' + (t.doneAt ? " checked" : "") + '><span class="wtx"><b>' + esc(t.title) + "</b>" + (t.doneAt ? '<span class="wtc">' + taskTimeChip(t) + ' <span class="chip ok">Done ' + time(t.doneAt) + "</span></span>" : '<span class="wtc">' + taskTimeChip(t) + '</span><button class="owx" type="button" data-owdel="' + esc(t.id) + '" title="Remove" aria-label="Remove">×</button>') + "</span></label></div>";
   }).join("") + "</div>" : "") +
-    '<form class="owadd" id="owadd"><input id="owt" maxlength="300" placeholder="Add a task of your own – e.g. Call back Mr. Rao about the site visit" autocomplete="off"><button class="btn" type="submit">Add</button></form>';
+    '<form class="owadd" id="owadd"><input id="owt" maxlength="300" placeholder="Add a task of your own – e.g. 10 connected calls to GCHIK leads" autocomplete="off"><select id="owm" aria-label="Time it will take"><option value="">Time it takes…</option>' + TASK_MINS.map(function(x){ return '<option value="' + x[0] + '">' + x[1] + "</option>"; }).join("") + '</select><button class="btn" type="submit">Add</button></form>' +
+    '<p class="meta" style="margin:.3rem 0 0">Every task needs the time it will take – it turns red if it runs over.</p>';
 }
 function wtList(st){
   var todo = st.tasks.filter(function(t){ return !t.done; }), done = st.tasks.filter(function(t){ return t.done; });
@@ -2230,7 +2243,7 @@ function wtCard(st){
   var push = wtPushState();
   box.innerHTML = '<h2>My tasks today <span class="meta" style="font-family:Inter,sans-serif;font-size:.9rem">' + dn + " of " + tot + " done</span></h2>" +
     (hrOnly ? "" : srcLine) + '<div class="wtbar"><i style="width:' + pct + '%"></i></div>' +
-    asgList(st) + (hrOnly ? "" : wtList(st)) + ownList(st) + actLine + errLine +
+    '<div id="tgbox"></div>' + asgList(st) + (hrOnly ? "" : wtList(st)) + ownList(st) + actLine + errLine +
     '<h3 style="margin:1.1rem 0 .4rem">My updates today</h3>' + (st.updates.length ? '<div class="wtups">' + st.updates.slice().reverse().map(function(u){ return '<div><span class="t">' + time(u.at) + "</span><span>" + esc(u.text) + "</span></div>"; }).join("") + "</div>" : '<p class="meta" style="margin:0">No updates yet – press “Update now” or answer the 3-hourly check.</p>') +
     '<div class="banner" style="margin:1rem 0 0"><span>' + (st.lastNow ? "Your last update (" + time(st.lastNow.at) + "): <b>" + esc(st.lastNow.text) + "</b>" : "Every " + (st.checkEvery / 60) + " hours we ask what you are doing – it goes to HR.") + (st.dueAt && !st.checkDue ? " Next check at " + time(st.dueAt) + "." : "") + '</span><button class="btn sm" id="wtupd" type="button">Update now</button></div>' +
     ""; // pop-ups and alerts are set up from Guidance only (not on My day)
@@ -2238,10 +2251,42 @@ function wtCard(st){
   box.querySelectorAll("[data-wtick]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/worktime/tick", {method: "POST", body: {task: /^s:/.test(c.dataset.wtick) ? c.dataset.wtick : +c.dataset.wtick, done: c.checked}}).then(function(r){ S.wt = r; wtCard(r); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   box.querySelectorAll("[data-own]").forEach(function(c){ c.onchange = function(){ c.disabled = true; api("/tasks/" + c.dataset.own, {method: "PATCH", body: {done: c.checked}}).then(function(){ wtCard(); }).catch(function(e){ c.disabled = false; c.checked = !c.checked; fail(e); }); }; });
   box.querySelectorAll("[data-owdel]").forEach(function(b){ b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); b.disabled = true; api("/tasks/" + b.dataset.owdel, {method: "DELETE"}).then(function(){ wtCard(); }).catch(function(x){ b.disabled = false; fail(x); }); }; });
-  document.getElementById("owadd").onsubmit = function(e){ e.preventDefault(); var i = document.getElementById("owt"), v = i.value.trim(), b = this.querySelector("button"); if (!v) { i.focus(); return; } b.disabled = true; api("/tasks", {method: "POST", body: {title: v}}).then(function(){ toast("Added"); wtCard(); setTimeout(function(){ var n = document.getElementById("owt"); if (n) n.focus(); }, 300); }).catch(function(x){ b.disabled = false; fail(x); }); };
+  document.getElementById("owadd").onsubmit = function(e){ e.preventDefault(); var i = document.getElementById("owt"), v = i.value.trim(), b = this.querySelector("button"), mm = document.getElementById("owm"); if (!v) { i.focus(); return; } if (!mm.value) { mm.focus(); toast("Choose how long it will take"); return; } b.disabled = true; api("/tasks", {method: "POST", body: {title: v, mins: +mm.value}}).then(function(){ toast("Added"); wtCard(); setTimeout(function(){ var n = document.getElementById("owt"); if (n) n.focus(); }, 300); }).catch(function(x){ b.disabled = false; fail(x); }); };
   document.getElementById("wtupd").onclick = function(){ wtAsk(S.wt || st, true); };
   var wf = document.getElementById("wtfresh"); if (wf) wf.onclick = function(){ wf.disabled = true; wf.textContent = "Reading your sheet…"; wtCard("fresh"); };
   var al = document.getElementById("wtalert"); if (al) al.onclick = function(){ wtPush(true, function(){ wtCard(S.wt); }); };
+  tgCard();
+}
+// today's targets (calls, professional network, meetings …): counted from the call logs and their own sheet, or typed
+function tgDraw(el, items){
+  if (!items.length) { el.innerHTML = ""; return; }
+  el.innerHTML = '<div class="tgw"><div class="wtg"><span>Today’s targets · ' + items.filter(function(t){ return t.met; }).length + " of " + items.length + " met</span></div>" + items.map(function(t){
+    var pct = Math.min(100, Math.round(t.actual * 100 / t.n));
+    return '<div class="tgr"><span class="tgl">' + esc(t.label) + '</span><span class="tgb"><i class="' + (t.met ? "ok" : "") + '" style="width:' + pct + '%"></i></span><b class="' + (t.met ? "tgok" : "tgno") + '">' + t.actual + " / " + t.n + "</b>" +
+      '<button class="linkbtn" type="button" data-tgk="' + esc(t.key) + '" data-tgn="' + (t.hand != null ? t.hand : t.actual) + '" title="' + (t.auto != null ? "Counted " + t.auto + " automatically – type the real number if it is more" : "Type today’s number") + '">' + (t.auto != null ? "edit" : "enter") + "</button></div>";
+  }).join("") + "</div>";
+  el.querySelectorAll("[data-tgk]").forEach(function(b){ b.onclick = function(){
+    var v = prompt("Today’s number for " + b.parentNode.querySelector(".tgl").textContent + ":", b.dataset.tgn); if (v === null) return;
+    api("/targets/me", {method: "POST", body: {key: b.dataset.tgk, n: +v || 0}}).then(function(r){ tgDraw(el, r.items); }).catch(fail);
+  }; });
+}
+function tgCard(){ var el = document.getElementById("tgbox"); if (!el) return; api("/targets/me").then(function(r){ tgDraw(el, r.items || []); }).catch(function(){}); }
+// HR: everyone's targets today, and the target list of each department
+function ogTargets(){
+  var el = document.getElementById("ogtg"); if (!el) return;
+  Promise.all([api("/targets/team"), api("/targets/settings")]).then(function(r){
+    var rows = r[0].rows || [], st = r[1], cur = null;
+    var body = rows.map(function(p){
+      var h = p.dept !== cur ? '<tr class="dh"><td colspan="2">' + esc(cur = p.dept) + "</td></tr>" : "";
+      return h + "<tr><td><b>" + esc(p.name) + '</b><div class="meta">' + p.met + " of " + p.total + " met</div></td><td>" + p.items.map(function(t){ return '<span class="chip ' + (t.met ? "ok" : t.actual ? "warn" : "bad") + '" style="margin:.1rem .25rem .1rem 0">' + esc(t.label) + " " + t.actual + "/" + t.n + "</span>"; }).join("") + "</td></tr>";
+    }).join("");
+    el.innerHTML = '<div class="card"><h2>Today’s targets</h2><p class="meta" style="margin:-.2rem 0 .6rem">Connected calls come from the call logs; network and meetings from the rows dated today in each person’s own sheet (or the number they type on My day).</p>' +
+      (rows.length ? '<div class="tw"><table><thead><tr><th>Person</th><th>Today</th></tr></thead><tbody>' + body + "</tbody></table></div>" : '<p class="meta">No targets set.</p>') +
+      '<details style="margin-top:.8rem"><summary class="linkbtn">Change the targets</summary><p class="meta" style="margin:.5rem 0">' + esc(st.help) + '</p><div class="row" style="gap:.6rem;align-items:flex-end"><div style="flex:0 0 220px"><label for="tgd">Department</label><select id="tgd">' + st.depts.map(function(d){ return '<option value="' + esc(d.key) + '">' + esc(d.name) + "</option>"; }).join("") + '</select></div></div><textarea id="tgt" rows="4" style="width:100%;margin-top:.5rem"></textarea><button class="btn sm" id="tgs" type="button" style="margin-top:.4rem">Save</button></details></div>';
+    var sel = document.getElementById("tgd"), ta = document.getElementById("tgt"), fill = function(){ ta.value = (st.depts.filter(function(d){ return d.key === sel.value; })[0] || {}).text || ""; };
+    sel.onchange = fill; fill();
+    document.getElementById("tgs").onclick = function(){ api("/targets/settings", {method: "POST", body: {key: sel.value, text: ta.value}}).then(function(n){ st = n; toast("Targets saved"); ogTargets(); }).catch(fail); };
+  }).catch(function(x){ el.innerHTML = '<p class="err">' + esc(x.message) + "</p>"; });
 }
 // notifications: "off" = can be turned on, "on", "blocked", "iphone" = needs Add to Home Screen, "none" = not possible
 function wtPushState(){
@@ -2959,7 +3004,8 @@ function ivImport(){
 }
 function ongoingTab(){
   var isAdmin = S.me.me.role === "admin";
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">' + (isAdmin ? "Ongoing tasks" : "Team activity") + '</h1><p class="meta">Who is in, what everyone is doing (their 3-hourly updates) and how many of their 10 tasks are done. Updates every minute.</p></div></div><div id="oglive"><p class="meta">Loading…</p></div><div id="ogset"></div>';
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">' + (isAdmin ? "Ongoing tasks" : "Team activity") + '</h1><p class="meta">Who is in, what everyone is doing (their 3-hourly updates) and how many of their 10 tasks are done. Updates every minute.</p></div></div><div id="oglive"><p class="meta">Loading…</p></div><div id="ogtg"></div><div id="ogset"></div>';
+  ogTargets();
   var first = true;
   var draw = function(){
     if (["ongoing", "activity"].indexOf(S.tab) < 0 || !document.getElementById("oglive")) { clearInterval(S.ogT); return; }
@@ -3178,7 +3224,7 @@ function taskRow(t){
   var from = dayOfMs(t.createdAt || t.dueAt), old = !t.doneAt && from !== S.me.today;
   var note = t.doneAt ? "Done ✓ " + time(t.doneAt) + (dayOfMs(t.doneAt) !== S.me.today ? ", " + shortDate(dayOfMs(t.doneAt)) : "") : old ? "From " + shortDate(from) + " – still to do" : "For today";
   return '<div class="task' + (t.doneAt ? " done" : "") + (old ? " over" : "") + '"><input type="checkbox" data-done="' + t.id + '"' + (t.doneAt ? " checked" : "") + ' aria-label="Done: ' + esc(t.title) + '">' +
-    '<div><div class="tt">' + esc(t.title) + '</div><div class="meta">' + note + (t.project ? " · " + esc(t.project) : "") + (t.userName && S.me.manager ? " · " + esc(t.userName) : "") + "</div></div>" +
+    '<div><div class="tt">' + esc(t.title) + " " + taskTimeChip(t) + '</div><div class="meta">' + note + (t.project ? " · " + esc(t.project) : "") + (t.userName && S.me.manager ? " · " + esc(t.userName) : "") + "</div></div>" +
     "<div>" + (S.me.manager && t.doneAt ? stars(t.rating) : "") + (!t.doneAt || S.me.manager ? ' <button class="btn ghost sm" data-del="' + t.id + '" title="Remove" aria-label="Remove task">✕</button>' : "") + "</div></div>";
 }
 function wireTasks(again){
@@ -4421,9 +4467,9 @@ function register(){
     var g = r[0], people = r[1].rows;
     var hm = function(m){ if (m == null) return ""; var h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + ":" + String(mm).padStart(2, "0") + " " + (h < 12 ? "AM" : "PM"); };
     var code = function(c){ return '<td class="ac ac-' + esc(c.kind || "na") + '">' + esc(c.code) + "</td>"; };
-    var inCell = function(c){ return c.code ? code(c) : c.in != null ? '<td class="ac' + (c.late ? " ac-late" : "") + '"' + (c.co ? ' title="Worked on the week off / a holiday: ' + c.co + ' day comp-off earned"' : "") + ">" + hm(c.in) + (c.late ? '<span class="alab">LATE</span>' : "") + (c.co ? '<div class="meta">Comp-off +' + c.co + "</div>" : "") + "</td>" : "<td></td>"; };
+    var inCell = function(c){ return c.code ? code(c) : c.in != null ? '<td class="ac' + (c.late || c.absent ? " ac-late" : "") + '"' + (c.co ? ' title="Worked on the week off / a holiday: ' + c.co + ' day comp-off earned"' : "") + ">" + hm(c.in) + (c.absent ? '<span class="alab">ABSENT</span>' : c.late ? '<span class="alab">LATE</span>' : "") + (c.co ? '<div class="meta">Comp-off +' + c.co + "</div>" : "") + "</td>" : "<td></td>"; };
     var outCell = function(c){ return c.code ? code(c) : c.out != null ? '<td class="ac' + (c.early ? " ac-late" : "") + '">' + hm(c.out) + (c.early ? '<span class="alab">EARLY</span>' : "") + "</td>" : c.missedOut ? '<td class="ac ac-red">Missed</td>' : "<td></td>"; };
-    var TOT = ["Late Login", "Early Logout", "Missed Login", "Missed Logout", "Leaves", "Total Dpr"];
+    var TOT = ["Late Login", "Early Logout", "Absent", "Missed Login", "Missed Logout", "Leaves", "Total Dpr"];
     var dmyS = function(d){ return d ? d.split("-").reverse().join("/") : ""; };
     var table = '<div class="tw areg"><table><thead><tr><th rowspan="2">Employee ID</th><th rowspan="2" class="an">Employee Name</th><th rowspan="2">Designation</th><th rowspan="2">DOJ</th><th rowspan="2">Access Status</th>' +
       g.days.map(function(d){ return "<th>" + d.d + "</th>"; }).join("") + TOT.map(function(t){ return '<th rowspan="2" class="at">' + t + "</th>"; }).join("") + "</tr><tr>" +
@@ -4431,7 +4477,7 @@ function register(){
       g.rows.map(function(p){
         var nm = p.removed ? ' class="ag"' : "";
         return "<tr><td rowspan=\"2\"" + nm + ">" + esc(p.empId || "—") + '</td><td rowspan="2" class="an' + (p.removed ? " ag" : "") + '"><b>' + esc(p.name) + "</b>" + (p.removed ? '<div class="meta">removed</div>' : "") + "</td><td rowspan=\"2\"" + nm + ">" + esc(p.designation) + "</td><td rowspan=\"2\"" + nm + ">" + dmyS(p.doj) + '</td><td class="ain">Login time</td>' +
-          p.cells.map(inCell).join("") + [p.late, p.early, p.missedIn, p.missedOut, p.leaves, p.dprs].map(function(v){ return '<td rowspan="2" class="at"><b>' + v + "</b></td>"; }).join("") + "</tr>" +
+          p.cells.map(inCell).join("") + [p.late, p.early, p.absent || 0, p.missedIn, p.missedOut, p.leaves, p.dprs].map(function(v){ return '<td rowspan="2" class="at"><b>' + v + "</b></td>"; }).join("") + "</tr>" +
           '<tr><td class="aout">Logout time</td>' + p.cells.map(outCell).join("") + "</tr>";
       }).join("") + "</tbody></table></div>";
     table = '<p class="meta" style="margin:0 0 .4rem">Click any box, then move with the arrow keys (like Google Sheets). The table scrolls with you.</p>' + table;

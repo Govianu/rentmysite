@@ -202,7 +202,10 @@ function ratingFor(t) {
   const d = late / 86_400_000;
   return d <= 1 ? 4 : d <= 3 ? 3 : d <= 7 ? 2 : 1;
 }
-const taskOut = (t) => ({ ...t, rating: ratingFor(t), overdue: !t.doneAt && now() > t.dueAt, userName: userById(t.uid)?.name || '' });
+// a task with the time it needs (minutes): due that long after it was added; overMin = how far past that it ran
+const taskTime = (t) => { if (!t.mins) return {}; const endBy = (t.createdAt || 0) + t.mins * 60_000, end = t.doneAt || now(); return { endBy, overMin: end > endBy ? Math.round((end - endBy) / 60_000) : 0 }; };
+const taskOut = (t) => ({ ...t, ...taskTime(t), rating: ratingFor(t), overdue: !t.doneAt && now() > t.dueAt, userName: userById(t.uid)?.name || '' });
+const minsOf = (v) => { const n = Math.round(Number(v)); return n >= 5 && n <= 600 ? n : 0; };
 const days = (from, to) => { const out = []; for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10)); return out; };
 // A day worked (logged in and out) on one's own week off or a public holiday earns comp-off by itself – 8 h or more =
 // 1 day, 4 h or more = half a day – from 7 Dec 2026, unless a comp-off claim was made for that day.
@@ -1075,14 +1078,15 @@ function attendanceRegister(month) {
   const rows = people.map((u) => {
     const start = u.doj || dayOf(u.createdAt || now()), end = u.active === false && u.removedAt ? dayOf(u.removedAt) : null, off = (date) => rules.offDays(u, date);
     const auto = autoCompoffs(u.id);
-    const tot = { late: 0, early: 0, missedIn: 0, missedOut: 0, leaves: 0, dprs: db.dprs.filter((x) => x.uid === u.id && x.date.startsWith(month)).reduce((set, x) => set.add(x.date), new Set()).size };
+    const tot = { late: 0, early: 0, absent: 0, missedIn: 0, missedOut: 0, leaves: 0, dprs: db.dprs.filter((x) => x.uid === u.id && x.date.startsWith(month)).reduce((set, x) => set.add(x.date), new Set()).size };
     const cells = days.map(({ date }) => {
       if (date > t) return {};
       if (date < start || (end && date > end)) return { code: 'NA' };
       const a = db.attendance.find((x) => x.uid === u.id && x.date === date), f = a ? rules.flags(a) : {};
       const lv = db.leaves.find((l) => l.uid === u.id && l.status === 'approved' && l.from <= date && l.to >= date);
       if (a?.in) {
-        const c = { in: rules.minOf(a.in), out: a.out ? rules.minOf(a.out) : null, late: Boolean(f.late && !f.lateOk), early: Boolean(f.early && !f.earlyOk) };
+        const c = { in: rules.minOf(a.in), out: a.out ? rules.minOf(a.out) : null, late: Boolean(f.late && !f.lateOk), early: Boolean(f.early && !f.earlyOk), absent: Boolean(f.absent) };
+        if (c.absent) tot.absent++;
         const co = auto.find((x) => x.date === date); if (co) c.co = co.days; // worked on the week off / a holiday: comp-off earned
         if (c.late) tot.late++;
         if (c.early) tot.early++;
@@ -1091,6 +1095,7 @@ function attendanceRegister(month) {
       }
       if (lv) { tot.leaves++; return { code: LEAVE_CODE[lv.type] || String(lv.type).toUpperCase(), kind: 'leave' }; }
       if (rules.isHoliday(date)) return { code: 'Public Holiday', kind: 'hol' };
+      if (a?.absent && f.absent) { tot.absent++; return { code: 'Absent', kind: 'miss' }; }
       if (off(date).includes(new Date(date + 'T12:00:00+05:30').getUTCDay())) return { code: 'Week Off', kind: 'wo' };
       if (date < t) { tot.missedIn++; return { code: 'No login', kind: 'miss' }; }
       return {};
@@ -1106,7 +1111,7 @@ router.get('/api/attendance/register.xlsx', mgr, h((req, res) => {
   const r = attendanceRegister(String(req.query.month || today().slice(0, 7)));
   const { writeXlsx, colName } = require('./xlsx');
   const dmy = (d) => (d ? d.split('-').reverse().join('/') : '');
-  const nd = r.days.length, TOT = ['Late Login', 'Early Logout', 'Missed Login', 'Missed Logout', 'Leaves', 'Total Dpr'];
+  const nd = r.days.length, TOT = ['Late Login', 'Early Logout', 'Absent', 'Missed Login', 'Missed Logout', 'Leaves', 'Total Dpr'];
   const head1 = [{ v: 'Employee ID', s: 'head' }, { v: 'Employee Name', s: 'head' }, { v: 'Designation', s: 'head' }, { v: 'DOJ', s: 'head' }, { v: 'Access Status', s: 'head' }, ...r.days.map((d) => ({ v: d.d, s: 'head' })), ...TOT.map((x) => ({ v: x, s: 'head' }))];
   const head2 = [{ s: 'head' }, { s: 'head' }, { s: 'head' }, { s: 'head' }, { s: 'head' }, ...r.days.map((d) => ({ v: d.weekday, s: 'head' })), ...TOT.map(() => ({ s: 'head' }))];
   const rows = [head1, head2], merges = ['A1:A2', 'B1:B2', 'C1:C2', 'D1:D2', 'E1:E2', ...TOT.map((_, i) => `${colName(5 + nd + i)}1:${colName(5 + nd + i)}2`)];
@@ -1114,8 +1119,8 @@ router.get('/api/attendance/register.xlsx', mgr, h((req, res) => {
   for (const p of r.rows) {
     const i = rows.length + 1, nm = p.removed ? 'nameGone' : 'name';
     rows.push([{ v: p.empId, s: nm }, { v: p.name, s: nm }, { v: p.designation, s: nm }, { v: dmy(p.doj), s: nm }, { v: 'LogIn', s: 'headIn' },
-      ...p.cells.map((c) => (c.code ? codeCell(c) : c.in != null ? { v: c.in / 1440, s: c.late ? 'timeRed' : 'time' } : { s: '' })),
-      ...[p.late, p.early, p.missedIn, p.missedOut, p.leaves, p.dprs].map((v) => ({ v, s: 'num' }))]);
+      ...p.cells.map((c) => (c.code ? codeCell(c) : c.in != null ? { v: c.in / 1440, s: c.late || c.absent ? 'timeRed' : 'time' } : { s: '' })),
+      ...[p.late, p.early, p.absent, p.missedIn, p.missedOut, p.leaves, p.dprs].map((v) => ({ v, s: 'num' }))]);
     rows.push([{ s: nm }, { s: nm }, { s: nm }, { s: nm }, { v: 'LogOut', s: 'headOut' },
       ...p.cells.map((c) => (c.code ? codeCell(c) : c.in != null ? (c.out != null ? { v: c.out / 1440, s: c.early ? 'timeRed' : 'time' } : c.missedOut ? { v: 'Missed', s: 'red' } : { s: '' }) : { s: '' })),
       ...TOT.map(() => ({ s: 'num' }))]);
@@ -1265,6 +1270,7 @@ router.post('/api/attendance/fix', mgr, h((req) => {
   if (inMs && outMs && outMs <= inMs) throw err(400, 'The out time must be after the in time');
   if (!a) { a = { id: uid(), uid: who, date }; db.attendance.push(a); }
   if (inMs) a.in = inMs;
+  if (tm(inTime) || String(note || '').trim()) { delete a.absent; delete a.absentAt; } // HR fixed the day: no longer Absent
   if (outTime === null) { delete a.out; delete a.early; delete a.earlyOk; } else if (outMs) a.out = outMs;
   a.fixedBy = req.u.name; a.note = String(note || ''); save();
   return a;
@@ -1294,7 +1300,10 @@ router.post('/api/tasks', h((req) => {
   if (open + titles.length > MAX_TASKS) throw err(400, `You can have ${MAX_TASKS} open tasks at a time – you have ${open}. Tick off the finished ones first.`);
   const dueAt = Date.parse(req.body.dueAt) || Date.parse(today() + 'T23:59:59+05:30');
   const dept = req.dept === 'all' ? (userById(who).departments || [])[0] || '' : req.dept;
-  const made = titles.map((title) => ({ id: uid(), uid: who, title, project: String(req.body.project || ''), dept, dueAt, createdAt: now(), by: req.u.name }));
+  // the MD's rule: a task you add for yourself says how long it takes (it is flagged when it runs over)
+  const mins = minsOf(req.body.mins);
+  if (!mins && who === req.u.id && !req.mgr) throw err(400, 'Choose how long the task will take');
+  const made = titles.map((title) => ({ id: uid(), uid: who, title, project: String(req.body.project || ''), dept, dueAt, createdAt: now(), by: req.u.name, ...(mins ? { mins } : {}) }));
   db.tasks.push(...made); save();
   return made.length === 1 ? taskOut(made[0]) : { tasks: made.map(taskOut) };
 }));
@@ -1312,7 +1321,8 @@ router.post('/api/assign', h(async (req) => {
   const title = String(req.body.title || '').trim().slice(0, 300), detail = String(req.body.detail || '').trim().slice(0, 1000);
   if (!title) throw err(400, 'Write the task');
   const dueAt = Date.parse(String(req.body.due || '') + 'T23:59:59+05:30') || Date.parse(today() + 'T23:59:59+05:30');
-  const t = { id: uid(), uid: u.id, title, detail, project: '', dept: (u.departments || [])[0] || homeDept(u), dueAt, createdAt: now(), by: req.u.name, byId: req.u.id, assigned: true };
+  const mins = minsOf(req.body.mins);
+  const t = { id: uid(), uid: u.id, title, detail, project: '', dept: (u.departments || [])[0] || homeDept(u), dueAt, createdAt: now(), by: req.u.name, byId: req.u.id, assigned: true, ...(mins ? { mins } : {}) };
   db.tasks.push(t); save();
   const due = new Date(dueAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
   worktime.pushTo(u.id, { title: `New task from ${req.u.name}`, body: `${title}${detail ? ' – ' + cut(detail, 80) : ''} (due ${due})`, tag: 'task-' + t.id, url: './' }).catch(() => null);
@@ -2985,6 +2995,13 @@ router.get('/api/worktime/me', h(async (req) => {
 router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
 router.get('/api/worktime/ongoing', hrOrAdmin, h(() => worktime.ongoing()));
+// ── Daily targets per department (lib/crm-targets.js): connected calls, professional network, meetings …
+const targets = require('./crm-targets').create({ db, save: () => save(), today, deptsOf: (u) => deptsOf(u), DEPT, callsFor: (u, d) => callsFor(u, d), activityOf: (u) => sheetWork.get(u.id)?.activity || [], staff: () => rules.staff() });
+router.get('/api/targets/me', h((req) => ({ items: targets.forUser(req.u) })));
+router.post('/api/targets/me', h((req) => ({ items: targets.setMine(req.u, String(req.body.key || ''), req.body.n) })));
+router.get('/api/targets/team', hrOrAdmin, h(() => ({ rows: targets.team() })));
+router.get('/api/targets/settings', hrOrAdmin, h(() => targets.settings()));
+router.post('/api/targets/settings', hrOrAdmin, h((req) => targets.saveSettings(String(req.body.key || ''), req.body.text)));
 // a department page: each member's status, tasks ticked today and 3-hourly updates
 router.get('/api/worktime/team', mgr, h(() => ({ rows: worktime.ongoing().rows })));
 router.post('/api/worktime/settings', admin, h((req) => worktime.saveSettings(req.body || {}, req.u.name)));

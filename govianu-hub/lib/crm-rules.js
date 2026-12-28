@@ -29,6 +29,10 @@ const TEAM_RULES = {
   hrop: { from: '2026-12-10', name: 'HR', all: { start: '08:30', out: '17:30' } },
 };
 const BUFFER = IN - START, NOLOGIN_GAP = NOLOGIN_AT - START;
+// From 1 January 2027 (the MD's instruction): everyone 8:30 AM – 6 PM, log in by 8:40 AM (late after that), the
+// "not logged in" email at 9 AM, and no login 2 hours after the start (10:30 AM) = marked Absent for the day.
+// Only a team's own day-wise hours stay (Sales on Sunday 10 AM – 6 PM, Tuesday week off).
+const OFFICE_2027 = { from: '2027-01-01', start: '08:30', out: '18:00', buffer: 10, absentAfter: 120 };
 const weekday = (date) => new Date(date + 'T12:00:00+05:30').getUTCDay();
 const teamOf = (u, date) => {
   for (const k of [...(u?.departments || []), ...(u?.role === 'hr' ? ['hrop'] : [])]) { const t = TEAM_RULES[k]; if (t && date >= t.from) return t; }
@@ -59,8 +63,13 @@ function createRules(ctx) {
   const workingFor = (id, date) => !isHoliday(date) && !offDays(ctx.userById?.(id), date).includes(weekday(date));
   // the hours for a person on a day (Sales on Sunday: 10–6); in = log in by, nologin = when the reminder goes
   function shift(u, date = today()) {
-    const t = teamOf(u, date), h = t?.hours?.[weekday(date)] || t?.all, start = h ? hm(h.start, '09:00') : START, out = h ? hm(h.out, '18:00') : OUT;
-    return { start, in: start + BUFFER, out, nologin: start + NOLOGIN_GAP };
+    const t = teamOf(u, date);
+    if (date >= OFFICE_2027.from) {
+      const h = t?.hours?.[weekday(date)] || OFFICE_2027, start = hm(h.start, '08:30'), out = hm(h.out, '18:00');
+      return { start, in: start + OFFICE_2027.buffer, out, nologin: start + NOLOGIN_GAP, absent: start + OFFICE_2027.absentAfter };
+    }
+    const h = t?.hours?.[weekday(date)] || t?.all, start = h ? hm(h.start, '09:00') : START, out = h ? hm(h.out, '18:00') : OUT;
+    return { start, in: start + BUFFER, out, nologin: start + NOLOGIN_GAP, absent: null };
   }
   // everyone the rules apply to: active people except admins
   const staff = () => db.users.filter((u) => u.active !== false && u.role !== 'admin');
@@ -76,8 +85,10 @@ function createRules(ctx) {
     // the day someone's account is made does not count (they were not on the dashboard yet)
     const joined = who?.createdAt, first = joined && dayOf(joined) === a.date;
     const leave = onLeave(a.uid, a.date) || first, work = workingFor(a.uid, a.date);
+    // marked Absent (no login by 2 hours after the start): stays so after a late login, unless HR allows it or fixes the day
+    const absent = Boolean(a.absent) && !leave && work && !permitted(a.uid, a.date, 'late');
     return {
-      late, early,
+      late, early, absent,
       lateOk: !late || leave || !work || permitted(a.uid, a.date, 'late'),
       earlyOk: !early || leave || !work || permitted(a.uid, a.date, 'early'),
       latePending: Boolean(late) && pendingPerm(a.uid, a.date, 'late'),
@@ -145,6 +156,18 @@ function createRules(ctx) {
         `These people have not logged in today (${longDate(d)}):\n\n${missing.map((u) => '• ' + u.name + deptText(u)).join('\n')}\n\n` +
         `Each of them got a "you have not logged in" email. If someone is on leave, tick "On leave" for them on the dashboard Overview – they will not be emailed again today.\n\n${HUB_URL}`);
     }
+    // no login 2 hours after the start (from 1 Jan 2027): marked Absent, HR gets the list once per start time
+    const late2 = new Map();
+    for (const u of staff()) { const sh = shift(u, d); if (sh.absent != null && m >= sh.absent && m < sh.out) late2.set(sh.absent, [...(late2.get(sh.absent) || []), u]); }
+    for (const [at, people] of late2) {
+      if (!once(`${d}|absent-run|${at}`)) continue;
+      changed = true;
+      const gone = people.filter((u) => workingFor(u.id, d) && !onLeave(u.id, d) && !db.attendance.some((a) => a.uid === u.id && a.date === d && (a.in || a.absent)));
+      for (const u of gone) db.attendance.push({ id: uid(), uid: u.id, date: d, absent: true, absentAt: now() });
+      if (gone.length) mail(ctx.HR_EMAIL, `Marked absent (no login by ${clock(at)}): ${plural(gone.length, 'person')}`,
+        `These people had not logged in by ${clock(at)} today (${longDate(d)}) and are marked Absent:\n\n${gone.map((u) => '• ' + u.name + deptText(u)).join('\n')}\n\n` +
+        `If they log in later the day stays Absent. To change it, approve a late-login permission under Approvals, mark leave, or fix the day under Attendance.\n\n${HUB_URL}`);
+    }
     if (m >= DPR_CHECK_AT && once(`${d}|dpr-run`)) {
       changed = true;
       const rows = staff().filter((u) => workingFor(u.id, d) && !onLeave(u.id, d)).map((u) => {
@@ -178,7 +201,9 @@ function createRules(ctx) {
     if ((r.items || []).length) lines.push('Project updates', ...r.items.map((i) => `• ${projName(i.projectId) ? projName(i.projectId) + ': ' : ''}${i.text}`), '');
     const poa = (db.poas || []).find((p) => p.uid === u.id && p.date === d);
     if (poa?.items?.length) lines.push('Plan for the day (POA)', ...poa.items.map((x, i) => `${i + 1}. ${x}`), '');
-    if (tasks.length) lines.push('Tasks given to you', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? '✓ done' + (t.doneAt > t.dueAt ? ' (on a later day)' : '') : 'not done yet'}`), '');
+    // with the time each task was given (from Jan 2027 every own task has one) and how far it ran over
+    const over = (t) => { if (!t.mins) return ''; const end = (t.createdAt || 0) + t.mins * 60_000, o = Math.round(((t.doneAt || now()) - end) / 60_000); return ` [${t.mins} min${o > 0 ? `, ran over by ${o} min` : t.doneAt ? ', on time' : ''}]`; };
+    if (tasks.length) lines.push('Tasks', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? '✓ done' + (t.doneAt > t.dueAt ? ' (on a later day)' : '') : 'not done yet'}${over(t)}`), '');
     if (a?.in) lines.push(`Logged in ${clock(minOf(a.in))}${a.out ? ' · logged out ' + clock(minOf(a.out)) : ''}`);
     if (calls?.totals?.calls || calls?.totals?.missed) lines.push(`Calls: ${calls.totals.calls} (${calls.totals.connected} connected), missed ${calls.totals.missed}, leads reached ${calls.totals.leadsApproached}`);
     const outs = (db.outings || []).filter((o) => o.uid === u.id && o.date === d);
@@ -213,7 +238,12 @@ function createRules(ctx) {
     autoCheckIn, afterCheckIn, afterCheckOut, tick, start, dprMail, poaMail, dprToday, tasksToday, staff,
     // the office's hours, or a person's own for today (Sales on Sunday: 10–6)
     info: (u) => {
-      const sh = u ? shift(u) : { start: START, in: IN, out: OUT, nologin: NOLOGIN_AT }, d = today();
+      const d = today(), sh = u ? shift(u) : d >= OFFICE_2027.from ? shift(null, d) : { start: START, in: IN, out: OUT, nologin: NOLOGIN_AT };
+      if (d >= OFFICE_2027.from) {
+        const s = sh;
+        return { startTime: clock(s.start), inMin: s.in, outMin: s.out, inTime: clock(s.in), outTime: clock(s.out), noLoginAt: clock(s.nologin), absentAt: s.absent != null ? clock(s.absent) : '', dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF,
+          teams: `Everyone: ${clock(hm(OFFICE_2027.start))} – ${clock(hm(OFFICE_2027.out))}, log in by ${clock(hm(OFFICE_2027.start) + OFFICE_2027.buffer)}, no login by ${clock(hm(OFFICE_2027.start) + OFFICE_2027.absentAfter)} = Absent · Sales: Tuesday off, Sunday 10:00 AM – 6:00 PM`, dprTo: DPR_TO, dprCc: DPR_CC };
+      }
       const teams = Object.values(TEAM_RULES).filter((t) => d >= t.from).map((t) => `${t.name}: ${t.weekOff ? t.weekOff.map((x) => DAYS[x]).join(', ') + ' off' : ''}${t.all ? ` ${clock(hm(t.all.start, '09:00'))} – ${clock(hm(t.all.out, '18:00'))}` : ''}${Object.entries(t.hours || {}).map(([k, h]) => `, ${DAYS[k]} ${clock(hm(h.start, '09:00'))} – ${clock(hm(h.out, '18:00'))}`).join('')}`);
       return { startTime: clock(sh.start), inMin: sh.in, outMin: sh.out, inTime: clock(sh.in), outTime: clock(sh.out), noLoginAt: clock(sh.nologin), dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF, teams: teams.join(' · '), dprTo: DPR_TO, dprCc: DPR_CC };
     },
