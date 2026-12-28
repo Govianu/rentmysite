@@ -1135,7 +1135,7 @@ function taskTimeChip(t){
   return '<span class="chip tl">' + durText(t.mins) + (t.doneAt ? " · on time" : " · by " + time(t.endBy)) + "</span>";
 }
 var TASK_MINS = [[15, "15 min"], [30, "30 min"], [45, "45 min"], [60, "1 hr"], [90, "1½ hrs"], [120, "2 hrs"], [180, "3 hrs"], [240, "4 hrs"]];
-function durText(min){ min = Math.max(0, Math.round(min || 0)); if (min < 60) return min + " min"; var h = Math.round(min / 30) / 2; return h + (h === 1 ? " hr" : " hrs"); }
+function durText(min){ min = Math.max(0, Math.round(min || 0)); if (min < 60) return min + " min"; var h = Math.floor(min / 60), m = min % 60; return h + (h === 1 ? " hr" : " hrs") + (m ? " " + m + " min" : ""); }
 function mins(sec){ sec = sec || 0; return sec < 60 ? (sec ? sec + " sec" : "0 min") : durText(sec / 60); }
 function plural(n, one, many){ return n + " " + (n === 1 ? one : (many || one + "s")); }
 function telOf(p){ return String(p || "").replace(/[^\d+]/g, ""); }

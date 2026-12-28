@@ -1,5 +1,6 @@
 const { db, save, normPhone, fill, uid, now, employee, logActivity, notify, BRANDS } = require('./store');
 const myop = require('./myop');
+const { minText } = require('./mintext');
 const { plain, hasEmoji } = require('./plain');
 const { draftReply, aiConfigured } = require('./ai');
 const { sendMail, mailConfigured } = require('./mail');
@@ -256,7 +257,7 @@ function resolvePending(phone, byId, how) {
   db.pendingLog.push({ phone, brand: p.brand, assignedTo: p.assignedTo, kind: p.kind, firstAt: p.firstAt, resolvedAt: p.resolvedAt, resolvedBy: p.resolvedBy, how, escalated: p.escalated, remindersSent: p.remindersSent });
   if (db.pendingLog.length > 50000) db.pendingLog.splice(0, db.pendingLog.length - 50000);
   clearTimeout(aiTimers.get(phone));
-  if (byId) logActivity(byId, 'replied', db.leads[phone], `Responded (${how}) after ${Math.round((p.resolvedAt - p.firstAt) / MIN)} min`, { responseMs: p.resolvedAt - p.firstAt });
+  if (byId) logActivity(byId, 'replied', db.leads[phone], `Responded (${how}) after ${minText((p.resolvedAt - p.firstAt) / MIN)}`, { responseMs: p.resolvedAt - p.firstAt });
   save();
 }
 
@@ -1059,7 +1060,7 @@ async function reminderTick() {
       .slice(0, 15)
       .map((p, i) => {
         const l = db.leads[p.phone] || {};
-        return `${i + 1}. ${l.name || fmtPhone(p.phone)} – ${p.kind === 'missed_call' ? 'missed call' : `"${(p.lastText || '').slice(0, 50)}"`} – ${Math.round((now() - p.firstAt) / MIN)} min`;
+        return `${i + 1}. ${l.name || fmtPhone(p.phone)} – ${p.kind === 'missed_call' ? 'missed call' : `"${(p.lastText || '').slice(0, 50)}"`} – ${minText((now() - p.firstAt) / MIN)}`;
       });
     await alertEmployee(employee(empId) || (String(empId).startsWith('crm:') && gov.salesById(String(empId).slice(4)) ? gov.asEmp(gov.salesById(String(empId).slice(4))) : null), `⏰ ${items.length} customer(s) waiting for you:\n${lines.join('\n')}\nReply/call from the Hub or MyOperator.`, items.length === 1 ? items[0].phone : null);
   }

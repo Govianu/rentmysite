@@ -8,6 +8,7 @@
 //   CRM_DPR_TO=support@govianu.com  CRM_DPR_CC=maheshgovianu@gmail.com
 // A person on leave (approved, or ticked "On leave" by HR) gets no emails and HR gets none about them. A late login or
 // early logout with HR's permission is fine; without it, it shows in red and HR is emailed.
+const { minText } = require('./mintext');
 const hm = (s, d) => { const m = String(s || d).match(/^(\d{1,2}):(\d{2})$/) || String(d).match(/^(\d{1,2}):(\d{2})$/); return +m[1] * 60 + +m[2]; };
 const START = hm(process.env.CRM_START_TIME, '09:00');
 const IN = hm(process.env.CRM_IN_TIME, '09:15');
@@ -113,7 +114,7 @@ function createRules(ctx) {
     const f = flags(a);
     if (!f.late || f.lateOk || !once(`${a.date}|late|${u.id}`)) return;
     save();
-    mail(ctx.HR_EMAIL, `Late login: ${u.name} at ${clock(minOf(a.in))} (${f.late} min late)`,
+    mail(ctx.HR_EMAIL, `Late login: ${u.name} at ${clock(minOf(a.in))} (${minText(f.late)} late)`,
       `${u.name} logged in at ${clock(minOf(a.in))} today, ${f.late} minutes after ${clock(shift(u, a.date).in)}.\n\n` +
       (f.latePending ? 'They have asked for permission – approve or reject it under Approvals.\n' : 'No permission was approved for today. It shows in red on the dashboard until you approve it under Approvals.\n') +
       `\n${HUB_URL}`);
@@ -122,7 +123,7 @@ function createRules(ctx) {
     const f = flags(a);
     if (!f.early || f.earlyOk || !once(`${a.date}|early|${u.id}`)) return;
     save();
-    mail(ctx.HR_EMAIL, `Early logout: ${u.name} at ${clock(minOf(a.out))} (${f.early} min early)`,
+    mail(ctx.HR_EMAIL, `Early logout: ${u.name} at ${clock(minOf(a.out))} (${minText(f.early)} early)`,
       `${u.name} ended the day at ${clock(minOf(a.out))}, ${f.early} minutes before ${clock(shift(u, a.date).out)}.\n\n` +
       (f.earlyPending ? 'They have asked for permission – approve or reject it under Approvals.\n' : 'No permission was approved for today. It shows in red on the dashboard until you approve it under Approvals.\n') +
       `\n${HUB_URL}`);
@@ -202,7 +203,7 @@ function createRules(ctx) {
     const poa = (db.poas || []).find((p) => p.uid === u.id && p.date === d);
     if (poa?.items?.length) lines.push('Plan for the day (POA)', ...poa.items.map((x, i) => `${i + 1}. ${x}`), '');
     // with the time each task was given (from Jan 2027 every own task has one) and how far it ran over
-    const over = (t) => { if (!t.mins) return ''; const end = (t.createdAt || 0) + t.mins * 60_000, o = Math.round(((t.doneAt || now()) - end) / 60_000); return ` [${t.mins} min${o > 0 ? `, ran over by ${o} min` : t.doneAt ? ', on time' : ''}]`; };
+    const over = (t) => { if (!t.mins) return ''; const end = (t.createdAt || 0) + t.mins * 60_000, o = Math.round(((t.doneAt || now()) - end) / 60_000); return ` [${minText(t.mins)}${o > 0 ? `, ran over by ${minText(o)}` : t.doneAt ? ', on time' : ''}]`; };
     if (tasks.length) lines.push('Tasks', ...tasks.map((t) => `• ${t.title}${t.project ? ' (' + t.project + ')' : ''} – ${t.doneAt ? '✓ done' + (t.doneAt > t.dueAt ? ' (on a later day)' : '') : 'not done yet'}${over(t)}`), '');
     if (a?.in) lines.push(`Logged in ${clock(minOf(a.in))}${a.out ? ' · logged out ' + clock(minOf(a.out)) : ''}`);
     if (calls?.totals?.calls || calls?.totals?.missed) lines.push(`Calls: ${calls.totals.calls} (${calls.totals.connected} connected), missed ${calls.totals.missed}, leads reached ${calls.totals.leadsApproached}`);

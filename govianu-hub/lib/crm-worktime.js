@@ -34,7 +34,7 @@ const DEF = { checkEvery: 180, noAnswer: 30, reportEvery: 180, office: null, any
 const cfg = () => ({ ...DEF, tasks: {}, reportTo: '', ...(D.db.settings.worktime || {}) });
 const log = () => (D.db.worklog ||= []);
 // a length of time: minutes under an hour, otherwise hours to the nearest half ("5.5 hrs")
-const dur = (min) => { min = Math.max(0, Math.round(min)); if (min < 60) return `${min} min`; const h = Math.round(min / 30) / 2; return `${h} ${h === 1 ? 'hr' : 'hrs'}`; };
+const dur = (min) => require('./mintext').minText(min);
 const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const lines = (t) => String(t || '').split('\n').map((x) => x.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 15);
 const teamOf = (u) => D.deptsOf(u)[0] || (u.role === 'hr' ? 'hrop' : '');

@@ -7,6 +7,7 @@
 // update (imported from the "ALL DEPT TASKS" sheet, then added from DPRs), so a new joinee can read what happened.
 // Admin and HR see every department: team overview, approvals, attendance register, employees, import.
 // Data: data/crm.json (separate from the leads hub).
+const { minText } = require('./mintext');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -3644,8 +3645,8 @@ router.get('/api/hr', mgr, h((req) => {
   for (const t of db.tasks) if (!t.doneAt && now() > t.dueAt) attention.push({ kind: 'overdue', uid: t.uid, who: name(t.uid), text: t.title, project: t.project || '', since: t.dueAt });
   for (const u of staff) {
     const t = att(u, d), f = t ? rules.flags(t) : {};
-    if (f.late && !f.lateOk) attention.push({ kind: 'late', uid: u.id, who: u.name, text: `Logged in ${f.late} min late today${f.latePending ? ' – permission asked' : ' – no permission'}`, since: t.in });
-    if (f.early && !f.earlyOk) attention.push({ kind: 'early', uid: u.id, who: u.name, text: `Logged out ${f.early} min early today${f.earlyPending ? ' – permission asked' : ' – no permission'}`, since: t.out });
+    if (f.late && !f.lateOk) attention.push({ kind: 'late', uid: u.id, who: u.name, text: `Logged in ${minText(f.late)} late today${f.latePending ? ' – permission asked' : ' – no permission'}`, since: t.in });
+    if (f.early && !f.earlyOk) attention.push({ kind: 'early', uid: u.id, who: u.name, text: `Logged out ${minText(f.early)} early today${f.earlyPending ? ' – permission asked' : ' – no permission'}`, since: t.out });
     const y = att(u, yest);
     if (y?.in && !y.out) attention.push({ kind: 'nocheckout', uid: u.id, who: u.name, text: 'Did not check out yesterday', since: y.in });
     if (y?.in && !db.dprs.some((x) => x.uid === u.id && x.date === yest)) attention.push({ kind: 'nodpr', uid: u.id, who: u.name, text: 'Worked yesterday but sent no DPR' });
