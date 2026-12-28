@@ -3568,9 +3568,6 @@ function deptOverview(box, d, key){
     box.innerHTML = '<div class="kstrip">' + stats.map(function(x){ var tap = !emp && x[0] === "Tasks done today"; return (tap ? '<button type="button" class="kbtn" id="kdo" aria-expanded="' + Boolean(S.kDone) + '">' : "<div>") + "<b>" + x[1] + '</b><span>' + esc(x[0]) + (tap ? " · tap to see" : "") + "</span>" + (tap ? "</button>" : "</div>"); }).join("") + "</div>" + donePane +
       '<div class="board"><div>' + assignCard() + (emp ? "" : '<section class="card" style="margin-bottom:1rem"><h2>Team today</h2>' + team + "</section>") +
         '<section class="card"><div class="sechead"><h2>' + (emp ? "Your latest reports" : "Latest reports") + '</h2><button class="linkbtn" data-goview="' + (emp ? "dprs" : "tasks") + '">See all</button></div>' + (w.dprs.slice(0, 6).map(dprRow).join("") || '<p class="empty">No reports yet.</p>') + "</section>" +
-        '<section class="card" style="margin-top:1rem"><div class="sechead"><h2>' + (emp ? "Your open tasks" : "Open tasks") + '</h2><button class="linkbtn" data-goview="tasks">See all</button></div>' + (sheetOn && left.length ? '<div class="wtl">' + left.slice(0, 6).map(function(t){ return wtTask(t).replace(/<input[^>]*>/, '<span class="dot"></span>'); }).join("") + "</div>" + (left.length > 6 ? '<p class="meta">+' + (left.length - 6) + " more on My tasks</p>" : "") : "") +
-          (open.slice(0, 6).map(taskRow).join("") || (sheetOn && left.length ? "" : '<p class="empty">Nothing open.</p>')) +
-          (sheetOn && wt.sheetWeek && wt.sheetWeek.items.length ? '<h3 style="margin:1rem 0 .4rem;font-size:.95rem">Done this week</h3><ul class="donelist">' + wt.sheetWeek.items.map(function(x){ return "<li><span>" + esc(x.title) + '</span><span class="meta">' + esc(shortDate(x.date)) + "</span></li>"; }).join("") + "</ul>" : "") + "</section>" +
       "</div><aside>" + (emp ? '<section class="card" style="margin-bottom:1rem"><h2>Team</h2>' + team + "</section>" : "") + driveHtml(d) + "</aside></div>";
     box.querySelectorAll("[data-goview]").forEach(function(b){ b.onclick = function(){ S.deptView = b.dataset.goview; dept(); }; });
     var kdo = document.getElementById("kdo"), kdp = document.getElementById("kdone");
@@ -3587,6 +3584,7 @@ function peopleOf(list){ var o = {}; list.forEach(function(x){ if (x.userName) o
 // (the department sheet's task tabs are no longer listed here – it was confusing)
 function deptTasks(box, key){
   var m = S.me, f = DF();
+  if (m.manager) { box.innerHTML = '<div id="mysheet"></div>'; mySheetInit(key); return; } // managers see the team board straight away (no need to load every task first)
   box.innerHTML = '<p class="meta">Loading…</p>';
   deptWork(key).then(function(w){
     var draw = function(){
@@ -3594,7 +3592,7 @@ function deptTasks(box, key){
       var list = w.tasks.filter(function(t){ return (!f.who || t.userName === f.who) && (!f.st || (f.st === "open" ? !t.doneAt : t.doneAt)) && (!q || (t.title + " " + (t.project || "")).toLowerCase().indexOf(q) > -1); });
       var open = list.filter(function(t){ return !t.doneAt; }), done = list.filter(function(t){ return t.doneAt; }).sort(function(a, b){ return b.doneAt - a.doneAt; }).slice(0, 60);
       document.getElementById("dlist").innerHTML =
-        (f.st !== "done" ? '<section class="card"><h2>Still to do <span class="meta">' + open.length + "</span></h2>" + (open.map(taskRow).join("") || '<p class="empty">' + (m.manager ? "No open tasks." : "Nothing pending.") + "</p>") + (m.manager ? "" : '<button class="btn ghost sm" id="gotd" style="margin-top:.8rem">Write today’s tasks on My day</button>') + "</section>" : "") +
+        (f.st !== "done" && open.length ? '<section class="card"><h2>Still to do <span class="meta">' + open.length + "</span></h2>" + (open.map(taskRow).join("") || '<p class="empty">' + (m.manager ? "No open tasks." : "Nothing pending.") + "</p>") + (m.manager ? "" : '<button class="btn ghost sm" id="gotd" style="margin-top:.8rem">Write today’s tasks on My day</button>') + "</section>" : "") +
         (f.st !== "open" ? '<section class="card" style="margin-top:1rem"><h2>Done <span class="meta">' + done.length + "</span></h2>" + (done.map(taskRow).join("") || '<p class="empty">Nothing done yet.</p>') + "</section>" : "");
       var g = document.getElementById("gotd"); if (g) g.onclick = function(){ S.tab = "today"; render(); };
       wireTasks(function(){ deptTasks(box, key); });
@@ -3620,9 +3618,9 @@ function mySheetInit(key){
     var card = function(p){
       var l = p.last, t = p.tasks, dprOld = !p.lastDpr || daysAgo(p.lastDpr) > 1;
       return '<button type="button" class="pp" data-pp="' + esc(p.id) + '"><span class="ppn">' + esc(p.name) + '</span><span class="meta">' + esc((p.depts || []).join(", ")) + "</span>" +
-        '<span class="ppl2">Tasks: ' + (t.open ? plural(t.open, "open") : "none open") + (t.overdue ? ' · <b style="color:var(--bad)">' + t.overdue + " overdue</b>" : "") + (t.done7 ? " · " + t.done7 + " done this week" : "") + "</span>" +
+        (t.open || t.overdue || t.done7 ? '<span class="ppl2">Tasks: ' + [t.open ? plural(t.open, "open") : "", t.overdue ? '<b style="color:var(--bad)">' + t.overdue + " overdue</b>" : "", t.done7 ? t.done7 + " done this week" : ""].filter(Boolean).join(" · ") + "</span>" : "") +
         '<span class="meta">DPR: ' + (p.lastDpr ? '<span' + (dprOld ? ' style="color:var(--bad)"' : "") + ">last " + esc(dmy(p.lastDpr)) + "</span> · " + p.dprs7 + " in 7 days" : '<span style="color:var(--bad)">none yet</span>') + " · POA today " + (p.poaToday ? "✓" : "✗") + "</span>" +
-        '<span class="meta">Sheet: ' + (p.sheetError ? '<span class="err">can’t open – no longer shared?</span>' : !p.sheets ? "not added" : l ? "last entry " + esc(dmy(l.date)) + " · " + plural(p.entries, "entry", "entries") : "no dated entries") + "</span></button>";
+        '<span class="meta">Sheet: ' + (p.sheetPending ? "checking…" : p.sheetError ? '<span class="err">can’t open – no longer shared?</span>' : !p.sheets ? "not added" : l ? "last entry " + esc(dmy(l.date)) + " · " + plural(p.entries, "entry", "entries") : "no dated entries") + "</span></button>";
     };
     el.innerHTML = '<section class="card" style="margin-bottom:1rem"><div class="row" style="align-items:center;justify-content:space-between"><h2 style="margin:0">Team</h2>' + own + '</div><p class="meta" style="margin:.2rem 0 .6rem">Everyone in this department. Tap a name to see all their tasks, POAs, DPRs and their own sheets – and to give them a task.</p>' +
       (r.people.length ? '<div class="ppl">' + r.people.map(card).join("") + "</div>" : '<p class="meta">Nobody is in this department yet.</p>') + "</section>";

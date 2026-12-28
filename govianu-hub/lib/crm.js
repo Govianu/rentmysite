@@ -3371,6 +3371,22 @@ router.get('/api/my-sheet/people', mgr, h(async (req) => {
 
 // HR / admin: the department's board – everyone in it with their tasks, DPRs, POA and sheets at a glance
 // (Department → Tasks; tapping a name opens their whole board)
+const boardSheets = new Map(), boardBusy = new Set();
+function refreshBoardSheets(u) {
+  if (boardBusy.has(u.id)) return;
+  boardBusy.add(u.id);
+  (async () => {
+    const info = { sheets: 0, last: null, entries: 0 };
+    try {
+      const { sheets, problems } = await sheetsOf(u);
+      info.sheets = sheets.length;
+      let errs = problems.length;
+      for (const sh of sheets) { try { const e = lastEntry(await userSheetReader(sh.sid)); info.entries += e.entries; if (e.last && (!info.last || e.last.date > info.last.date)) info.last = e.last; } catch { errs++; } }
+      if (errs && !sheets.length) info.sheetError = true;
+    } catch { info.sheetError = true; }
+    boardSheets.set(u.id, { at: Date.now(), info });
+  })().finally(() => boardBusy.delete(u.id));
+}
 router.get('/api/team-board', mgr, h(async (req) => {
   const key = String(req.query.dept || '');
   const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -3386,13 +3402,10 @@ router.get('/api/team-board', mgr, h(async (req) => {
       sheets: 0, last: null, entries: 0,
     };
     if (hasSources(u)) {
-      try {
-        const { sheets, problems } = await sheetsOf(u);
-        p.sheets = sheets.length;
-        let errs = problems.length;
-        for (const sh of sheets) { try { const e = lastEntry(await userSheetReader(sh.sid)); p.entries += e.entries; if (e.last && (!p.last || e.last.date > p.last.date)) p.last = e.last; } catch { errs++; } }
-        if (errs && !sheets.length) p.sheetError = true;
-      } catch { p.sheetError = true; }
+      // the sheets are slow to open, so the board never waits for them: it shows the last check (kept 15 min) and refreshes in the background
+      const c = boardSheets.get(u.id);
+      if (!c || Date.now() - c.at > 15 * 60_000) refreshBoardSheets(u);
+      if (c) Object.assign(p, c.info); else p.sheetPending = true;
     }
     return p;
   }));
