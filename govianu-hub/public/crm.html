@@ -3544,8 +3544,9 @@ function deptOverview(box, d, key){
     var left = sheetOn ? wt.tasks.filter(function(t){ return !t.done; }) : [];
     var weekDone = sheetOn ? Math.max(wt.sheetWeek ? wt.sheetWeek.done : 0, wt.done) : doneW.length;
     var own = wt && wt.own ? wt.own : [], ownDone = own.filter(function(t){ return t.doneAt; }).length;
-    var tDone = rowsT.reduce(function(a, r){ return a + (r.done || 0); }, 0), tTot = rowsT.reduce(function(a, r){ return a + (r.total || 0); }, 0);
-    var stats = (emp ? [["Tasks left today", wt ? (wt.total - wt.done) + (own.length - ownDone) + open.length : open.length], ["Done today", wt ? wt.done + ownDone : w.tasks.filter(function(t){ return t.doneAt && dayOfMs(t.doneAt) === m.today; }).length], ["My updates today", wt ? (wt.updates || []).length : 0], ["Done in the last 7 days", weekDone], ["Reports this month", dprM.length]]
+    var upN = function(r){ return (r.updates || []).filter(function(u){ return /\S/.test(String(u.text || "").replace(/(^|·)\s*Next:.*$/i, "").replace(/^\s*Did:\s*/i, "")); }).length; }; // each 3-hour update counts as a task done
+    var tDone = rowsT.reduce(function(a, r){ return a + (r.done || 0) + upN(r); }, 0), tTot = rowsT.reduce(function(a, r){ return a + (r.total || 0); }, 0);
+    var stats = (emp ? [["Tasks left today", wt ? (wt.total - wt.done) + (own.length - ownDone) + open.length : open.length], ["Done today", wt ? wt.done + ownDone + upN(wt) : w.tasks.filter(function(t){ return t.doneAt && dayOfMs(t.doneAt) === m.today; }).length], ["My updates today", wt ? (wt.updates || []).length : 0], ["Done in the last 7 days", weekDone], ["Reports this month", dprM.length]]
       : [["Logged in today", rowsT.filter(function(r){ return r.inAt; }).length + " / " + rowsT.length], ["Tasks done today", tDone], ["Reports this month", dprM.length]])
       .filter(function(x){ return x[1] !== 0 || /Done today|Tasks done/.test(x[0]); })
       .concat((d.tables || []).filter(function(t){ return t.total || t.mineOnly; }).slice(0, 2).map(function(t){ return [t.label, t.total]; }));
@@ -3559,9 +3560,9 @@ function deptOverview(box, d, key){
     var upCard = emp ? "" : '<section class="card" style="margin-bottom:1rem"><div class="sechead"><h2>Today’s 3-hour updates <span class="meta">' + ups.length + '</span></h2></div>' + (ups.length ? '<div class="ogfeed">' + ups.slice(0, 30).map(function(u){ return '<div><span class="meta">' + time(u.at) + "</span> <b>" + esc(u.name) + "</b> " + esc(u.text) + "</div>"; }).join("") + "</div>" : '<p class="empty">No updates yet today.</p>') + "</section>";
     // managers: tap "Tasks done today" to see, per person, the tasks they finished and the updates they gave
     var donePane = emp ? "" : '<section class="card kdone" id="kdone"' + (S.kDone ? "" : " hidden") + '><div class="sechead"><h2>Done today</h2><button class="linkbtn" id="kdx" type="button">Close</button></div>' + (rowsT.length ? rowsT.map(function(r){
-        var dl = r.doneList || [], ul = (r.updates || []).slice().reverse();
-        return '<div class="kdp"><div class="kdn"><b>' + esc(r.name) + '</b><span class="meta">' + dl.length + " task" + (dl.length === 1 ? "" : "s") + " done · " + ul.length + " update" + (ul.length === 1 ? "" : "s") + "</span></div>" +
-          (dl.length ? '<ul class="donelist">' + dl.map(function(t){ return "<li><span>" + esc(t) + "</span></li>"; }).join("") + "</ul>" : '<p class="meta" style="margin:.2rem 0">No tasks ticked yet.</p>') +
+        var dl = r.doneList || [], ul = (r.updates || []).slice().reverse(), nd = dl.length + upN(r);
+        return '<div class="kdp"><div class="kdn"><b>' + esc(r.name) + '</b><span class="meta">' + nd + " task" + (nd === 1 ? "" : "s") + " done · " + ul.length + " update" + (ul.length === 1 ? "" : "s") + "</span></div>" +
+          (dl.length ? '<ul class="donelist">' + dl.map(function(t){ return "<li><span>" + esc(t) + "</span></li>"; }).join("") + "</ul>" : (ul.length ? "" : '<p class="meta" style="margin:.2rem 0">No tasks ticked or updates yet.</p>')) +
           (ul.length ? '<div class="kdu">' + ul.map(function(u){ return '<div><span class="meta">' + time(u.at) + "</span> " + esc(u.text) + "</div>"; }).join("") + "</div>" : "") + "</div>";
       }).join("") : '<p class="empty">Nothing yet today.</p>') + "</section>";
     box.innerHTML = '<div class="kstrip">' + stats.map(function(x){ var tap = !emp && x[0] === "Tasks done today"; return (tap ? '<button type="button" class="kbtn" id="kdo" aria-expanded="' + Boolean(S.kDone) + '">' : "<div>") + "<b>" + x[1] + '</b><span>' + esc(x[0]) + (tap ? " · tap to see" : "") + "</span>" + (tap ? "</button>" : "</div>"); }).join("") + "</div>" + donePane +
