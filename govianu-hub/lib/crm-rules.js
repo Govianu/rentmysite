@@ -29,10 +29,10 @@ const TEAM_RULES = {
   hrop: { from: '2026-12-10', name: 'HR', all: { start: '08:30', out: '17:30' } },
 };
 const BUFFER = IN - START, NOLOGIN_GAP = NOLOGIN_AT - START;
-// From 1 January 2027 (the MD's instruction): everyone 8:30 AM – 5:30 PM, log in by 8:40 AM (late after that), the
+// From 1 January 2027 (the MD's instruction): everyone 8:30 AM – 5:30 PM, log in by 8:45 AM (late after that), the
 // "not logged in" email at 9 AM, and no login 2 hours after the start (10:30 AM) = marked Absent for the day.
 // Only a team's own day-wise hours stay (Sales on Sunday 10 AM – 6 PM, Tuesday week off).
-const OFFICE_2027 = { from: '2027-01-01', start: '08:30', out: '17:30', buffer: 10, absentAfter: 120 };
+const OFFICE_2027 = { from: '2027-01-01', start: '08:30', out: '17:30', buffer: 15, absentAfter: 120 };
 const weekday = (date) => new Date(date + 'T12:00:00+05:30').getUTCDay();
 const teamOf = (u, date) => {
   for (const k of [...(u?.departments || []), ...(u?.role === 'hr' ? ['hrop'] : [])]) { const t = TEAM_RULES[k]; if (t && date >= t.from) return t; }
