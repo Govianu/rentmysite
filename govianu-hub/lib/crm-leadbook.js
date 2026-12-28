@@ -6,7 +6,7 @@
 // Tabs named like credentials / passwords / secrets / social media are never read.
 //
 // A Google Sheet must be shared with the service account (GOOGLE_SERVICE_ACCOUNT_FILE) as a Viewer; it is read again
-// every LEADBOOK_SYNC_MIN minutes (default 10), a minute after the hub starts, and when the person presses Sync.
+// every LEADBOOK_SYNC_MIN minutes (default 15, one sheet at a time with a pause between) and when the person presses Sync.
 const fs = require('fs');
 const store = require('./store');
 
@@ -167,13 +167,14 @@ function fromUpload(uid, buf, name = '') {
 }
 
 // a Google Sheet shared with the service account
+let client = null; // one Google client, made once
 let api = null; // replaced in tests: async (sheetId) => [{ name, rows }]
 async function readGoogle(sheetId) {
   if (api) return api(sheetId);
   const f = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
   if (!f || !fs.existsSync(f)) throw Object.assign(new Error('Google Sheets is not set up on the server – upload the file instead'), { status: 400 });
-  const { GoogleAuth } = require('google-auth-library');
-  const c = await new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly', 'https://www.googleapis.com/auth/drive.readonly'] }).getClient();
+  if (!client) { const { GoogleAuth } = require('google-auth-library'); client = new GoogleAuth({ keyFile: f, scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly', 'https://www.googleapis.com/auth/drive.readonly'] }).getClient(); }
+  const c = await client.catch((e) => { client = null; throw e; });
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`;
   let titles;
   try { titles = ((await c.request({ url: base + '?fields=sheets.properties(title,hidden)' })).data.sheets || []).filter((s) => !s.properties.hidden).map((s) => s.properties.title); }
@@ -241,14 +242,14 @@ function addedBetween(uid, from, to) {
 
 // Google Sheets linked: read again every LEADBOOK_SYNC_MIN minutes
 function start() {
-  const min = Math.max(5, Number(process.env.LEADBOOK_SYNC_MIN) || 10);
+  // no burst at start-up (the other sheet syncs read then too – together they pushed the hub over its memory limit);
+  // one sheet at a time, a few seconds apart, so Google's per-minute read limit is never hit
+  const min = Math.max(10, Number(process.env.LEADBOOK_SYNC_MIN) || 15);
   let busy = false;
   const all = async () => {
     if (busy) return; busy = true;
-    try { for (const [uid, b] of Object.entries(book())) if (b.sheetId) await sync(uid).catch(() => {}); } finally { busy = false; }
+    try { for (const [uid, b] of Object.entries(book())) if (b.sheetId) { await sync(uid).catch(() => {}); await new Promise((r) => setTimeout(r, 4000)); } } finally { busy = false; }
   };
-  // after a restart every linked sheet is read within a minute, not only at the next round
-  setTimeout(all, 60_000).unref();
   setInterval(all, min * 60_000).unref();
 }
 

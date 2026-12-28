@@ -1966,7 +1966,7 @@ function startSheetSync() {
   syncStarted = true;
   setTimeout(run, 20_000);
   setInterval(run, min * 60_000).unref();
-  require('./crm-leadbook').start(); // Sales lead sheets (Google): read again every 10 min
+  require('./crm-leadbook').start(); // Sales lead sheets (Google): read again every 15 min
   leadsData.start(); // the Govianu leads workbook (Leads data tab): read again every 15 min
   sheetSync.start(); // Sales sheets → Enquiry tab every 15 min, only once an admin has pressed Start
   return true;

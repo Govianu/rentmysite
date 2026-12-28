@@ -6,7 +6,7 @@ module.exports = {
     cwd: __dirname,
     instances: 1, // one instance: JSON store + timers live in this process
     exec_mode: 'fork',
-    max_memory_restart: '512M',
+    max_memory_restart: '1G', // it runs at ~400 MB with the data loaded; 512M made it restart in a loop during sheet syncs
     env: { NODE_ENV: 'production' },
   }],
 };
