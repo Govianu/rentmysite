@@ -357,6 +357,8 @@ async function handleWhatsApp(ev) {
       // a colleague wrote to the Govianu number: lead cards waiting for them now go line by line (for their WhatsApp group)
       const cardsWaiting = Boolean(staffChat && lineBrand === gov.BRAND && (db.settings.groupCards || {})[phone]?.length);
       if (cardsWaiting) require('./crm').flushGroupCards(phone).catch((e) => console.error('[group card]', e.message));
+      // a report (leave / late, HR day) waiting for them: now line by line
+      if (staffChat && lineBrand === gov.BRAND && (db.settings.staffTexts || {})[phone]?.length) require('./crm').flushStaffTexts(phone).catch((e) => console.error('[staff report]', e.message));
       lead.myopConversationId = conv.id || lead.myopConversationId;
       advance(lead, 'replied');
       if (lead.campaign?.state === 'sent') lead.campaign.state = 'replied';

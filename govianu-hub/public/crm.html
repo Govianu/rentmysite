@@ -2878,12 +2878,12 @@ function ivFormsPane(el){
 function ivDraw(){
   var d = S.iv, rows = d.rows, hw = S.hw, pane = S.ivPane || (hw ? "work" : d.admin ? "all" : "calls");
   if (d.admin && pane === "calls") pane = "all";
-  if (pane === "onboarding" || pane === "waiting" || (pane === "work" && !hw) || (pane === "resp" && !(hw && hw.responses))) pane = hw ? "work" : d.admin ? "all" : "calls";
+  if (pane === "onboarding" || pane === "waiting" || (pane === "work" && !hw) || (pane === "resp" && !hw) || (pane === "all" && !d.admin)) pane = hw ? "work" : d.admin ? "all" : "calls";
   var ia = document.getElementById("ivimp"), ib = document.getElementById("ivadd"); if (d.admin) { if (ia) ia.remove(); if (ib) ib.remove(); }
   var by = {calls: [], apps: [], waiting: [], all: rows};
   rows.forEach(function(r){ if (r.stage === "calls") (r.status === "applied" ? by.apps : by.calls).push(r); else if (r.stage === "waiting") by.waiting.push(r); });
-  var work = hw ? [["work", d.admin ? "HR team – day by day" : "My work – day by day"]] : [], resp = hw && hw.responses ? [["resp", "Job applications (gate form)"]] : [];
-  var panes = d.admin ? work.concat(resp, [["all", "All sent to you"], ["forms", "Forms & links"], ["labour", "Labour network"]]) : work.concat([["calls", "Interview calls"], ["apps", "Website applications"]], resp, [["all", "All candidates"], ["forms", "Forms & links"]]).concat(d.src ? [["sheet", "My sheet"]] : []);
+  var work = hw ? [["work", d.admin ? "HR team – day by day" : "My work – day by day"]] : [], resp = hw ? [["resp", "Job applications (gate form)"]] : [];
+  var panes = d.admin ? work.concat(resp, [["all", "All sent to you"], ["forms", "Forms & links"], ["labour", "Labour network"]]) : work.concat(resp, [["calls", "Interview calls"], ["apps", "Website applications"], ["forms", "Forms & links"]]).concat(d.src ? [["sheet", "My sheet"]] : []);
   var nForms = rows.filter(function(r){ return r.formsAll; }).length;
   // the numbers someone has today (only those that are not 0)
   var did = function(p){ var t = p.today, o = (hw.labels || []).filter(function(l){ return t[l[0]]; }).map(function(l){ return [t[l[0]], l[1]]; }); if (p.calls && p.calls.calls) o.push([p.calls.calls, "phone calls"]); return o; };
@@ -3002,6 +3002,12 @@ function hwPane(el){
 // the gate Google Form's responses, newest first, by day (a date picks one day)
 function hwResp(el){
   var r = S.hw.responses, f = S.hwRespDay || "";
+  if (!r) {
+    el.innerHTML = '<div class="ivhr" style="max-width:720px"><b>Link the job application form’s responses</b><p class="meta" style="margin:.2rem 0 .6rem">1. Open the form’s responses Google Sheet and press <b>Share</b> → add the hub’s Google service account as a <b>Viewer</b> (the exact address shows here if it can’t be read).<br>2. Copy the sheet’s link from the address bar and paste it below.</p>' +
+      '<input id="hwrlink" placeholder="https://docs.google.com/spreadsheets/d/…"><button class="btn sm" type="button" id="hwrsave" style="margin-top:.5rem">Link the sheet</button></div>';
+    var b = document.getElementById("hwrsave"); b.onclick = function(){ b.disabled = true; api("/hr-work/settings", {method: "POST", body: {formLink: document.getElementById("hwrlink").value}}).then(function(x){ toast("Linked" + (x.forms ? " – " + plural(x.forms, "application") + " found" : "")); return api("/hr-work"); }).then(function(x){ S.hw = x; ivDraw(); }).catch(function(e){ b.disabled = false; fail(e); }); };
+    return;
+  }
   var list = r.list.filter(function(x){ return !f || x.date === f; }), days = {};
   r.list.forEach(function(x){ days[x.date] = (days[x.date] || 0) + 1; });
   var h = '<div class="row" style="justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.6rem"><span class="meta">' + (r.title ? "<b>" + esc(r.title) + "</b> · " : "") + (r.owner ? "walk-ins count for " + esc(r.owner) + " · " : "") + (r.at ? "read " + time(r.at) + " · " : "") + '<a href="' + esc(r.link) + '" target="_blank" rel="noopener">Open the sheet</a></span>' +

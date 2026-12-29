@@ -1835,12 +1835,12 @@ router.get('/api/hr-work', h(async (req) => {
   const people = req.u.role === 'admin' ? hrPeople() : [req.u];
   const f = db.settings.hrForm || {};
   return { date: d, today: today(), labels: HW.LABELS, people: people.map((u) => hrWorkOf(u, d)),
-    responses: f.id && (req.u.role === 'admin' || f.owner === req.u.id) ? { title: f.title || '', link: f.link || '', at: f.at || 0, error: f.error || '', owner: userById(f.owner)?.name || '', list: f.data?.list || [] } : null,
+    responses: f.id ? { title: f.title || '', link: f.link || '', at: f.at || 0, error: f.error || '', owner: userById(f.owner)?.name || '', list: f.data?.list || [] } : null,
     settings: req.u.role === 'admin' ? { formLink: f.link || '', formOwner: f.owner || '', formTitle: f.title || '', formAt: f.at || 0, formError: f.error || '', summaryTo: db.settings.hrSummaryTo || '', leaveTo: db.settings.leaveReportTo || '', hr: hrPeople().map((u) => ({ id: u.id, name: u.name })) } : null };
 }));
 router.post('/api/hr-work/settings', h(async (req) => {
-  if (req.u.role !== 'admin') throw err(403, 'Admin only');
-  const b = req.body || {};
+  if (req.u.role !== 'admin' && req.u.role !== 'hr') throw err(403, 'HR or admin only');
+  const b = req.u.role === 'admin' ? req.body || {} : { formLink: req.body?.formLink }; // HR may link the form's sheet
   if (b.summaryTo !== undefined) {
     const list = String(b.summaryTo || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
     if (list.some((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) throw err(400, 'Check the email address');
@@ -1853,7 +1853,7 @@ router.post('/api/hr-work/settings', h(async (req) => {
       const m = link.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
       if (!m) throw err(400, 'Paste the link of the form’s responses Google Sheet (not the form itself)');
       const old = db.settings.hrForm;
-      db.settings.hrForm = { ...(old?.id === m[1] ? old : {}), id: m[1], link, owner: String(b.formOwner || old?.owner || '') };
+      db.settings.hrForm = { ...(old?.id === m[1] ? old : {}), id: m[1], link, owner: String(b.formOwner || old?.owner || (req.u.role === 'hr' ? req.u.id : '')) };
     }
   }
   if (b.formOwner !== undefined && db.settings.hrForm) db.settings.hrForm.owner = String(b.formOwner || '');
@@ -1892,7 +1892,7 @@ function hrOwnText(u, d) {
 }
 async function sendHrWhatsApp(d = today()) {
   let n = 0;
-  for (const u of hrPeople()) if (u.phone && !onLeave(u.id, d)) { await require('./engine').alertEmployee(govOf().asEmp(u), hrOwnText(u, d)).catch((e) => console.error('[hr summary] whatsapp', u.name, e.message)); n++; }
+  for (const u of hrPeople()) if (u.phone && !onLeave(u.id, d)) { await staffReport(u, `Your work today (${LR.dmy(d)})`, hrOwnText(u, d)).catch((e) => console.error('[hr summary] whatsapp', u.name, e.message)); n++; }
   return n;
 }
 async function sendHrSummary(d = today()) {
@@ -1961,7 +1961,7 @@ async function sendLeaveReport(d = today()) {
   if (to) await deliver(to, `Employees on leave and late in – ${LR.dmy(d)}`, r.text);
   // WhatsApp: the admins and HR (the template joins the lines with " · ")
   const people = [...admins(), ...hrPeople()].filter((u, i, a) => u.phone && a.findIndex((x) => x.id === u.id) === i);
-  for (const u of people) await require('./engine').alertEmployee(govOf().asEmp(u), r.text).catch((e) => console.error('[leave report] whatsapp', u.name, e.message));
+  for (const u of people) await staffReport(u, `Leave and late-in report (${LR.dmy(d)})`, r.text).catch((e) => console.error('[leave report] whatsapp', u.name, e.message));
   return { to, whatsapp: people.map((u) => u.name), ...r };
 }
 setInterval(() => {
@@ -2536,6 +2536,36 @@ async function sendGroupCard(user, list) {
   if (list.length === 1) await require('./engine').alertEmployee(g.asEmp(user), `📋 Lead card for the group – reply "ok" here to get it line by line, ready to forward:\n\n${reachCard(list[0])}`, list[0].phone).catch((e) => console.error('[group card]', e.message));
   else await require('./engine').alertEmployee(g.asEmp(user), `📋 ${list.length} lead cards for the group (${list.slice(0, 10).map((l) => l.name || phoneText(l.phone)).join(', ')}${list.length > 10 ? ' …' : ''}) – reply "ok" here to get them line by line, ready to forward.`, list[0].phone).catch((e) => console.error('[group card]', e.message));
   return 0;
+}
+// A report (10 am leave / late, 5 pm HR day) to a colleague's WhatsApp, line by line: as a plain message when their chat
+// with the Govianu number is open (they wrote to it in the last 24 hours); otherwise WhatsApp allows only the template,
+// which joins the lines – so the template says the report is ready, and the moment they reply anything, it comes line
+// by line (kept for them until then, up to 2 days).
+async function staffReport(u, title, text) {
+  const st = require('./store'), p = st.normPhone(u?.phone || '');
+  if (!p) return 'no phone';
+  const myop = require('./myop'), plainText = require('./plain').plain(text);
+  if (groupWindow(p)) {
+    try {
+      const r = await myop.sendText(p, plainText, 'govianu');
+      hubDb().messages.push({ id: 'sr' + now() + Math.random().toString(36).slice(2, 6), myopId: r?.messageId, phone: p, dir: 'out', by: 'system', internal: true, text: plainText, at: now(), status: 'queued', gov: true, via: 'Govianu number (report)' });
+      st.save(); return 'sent';
+    } catch (e) { console.error('[staff report]', u.name, e.message); }
+  }
+  const pend = (st.db.settings.staffTexts ||= {});
+  pend[p] = [...(pend[p] || []).filter((x) => x.title !== title && now() - x.at < 2 * 864e5), { title, text: plainText, at: now() }].slice(-5);
+  st.save();
+  await require('./engine').alertEmployee(govOf().asEmp(u), `${title} is ready – reply "ok" here to get it line by line.\n\n${text}`).catch((e) => console.error('[staff report]', u.name, e.message));
+  return 'template';
+}
+async function flushStaffTexts(p) {
+  const st = require('./store'), pend = st.db.settings.staffTexts || {}, list = (pend[p] || []).filter((x) => now() - x.at < 2 * 864e5);
+  if (!list.length) return 0;
+  delete pend[p]; st.save();
+  const myop = require('./myop');
+  for (const x of list) { try { const r = await myop.sendText(p, x.text, 'govianu'); hubDb().messages.push({ id: 'sr' + now() + Math.random().toString(36).slice(2, 6), myopId: r?.messageId, phone: p, dir: 'out', by: 'system', internal: true, text: x.text, at: now(), status: 'queued', gov: true, via: 'Govianu number (report)' }); } catch (e) { console.error('[staff report]', e.message); } }
+  st.save();
+  return list.length;
 }
 async function flushGroupCards(p) {
   const st = require('./store'), pend = st.db.settings.groupCards || {}, list = (pend[p] || []).map((x) => hubDb().leads[x]).filter(Boolean);
@@ -4068,4 +4098,4 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { alertCard, webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, reachRemindTick, reachCalled, pickedUpMail, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };
+module.exports = { alertCard, webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, flushStaffTexts, reachRemindTick, reachCalled, pickedUpMail, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };
