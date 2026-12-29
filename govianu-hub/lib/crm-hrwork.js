@@ -11,7 +11,7 @@ const IV = require('./crm-interviews');
 
 const clean = (v, n = 120) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
 const TARGET = { pn: 200, conn: 40 };
-const V = 3; // counted by this version: a sheet counted by an older one is read again
+const V = 4; // counted by this version: a sheet counted by an older one is read again
 
 // which kind of tab this is, from its title
 function kindOf(title) {
@@ -34,6 +34,7 @@ function heads(rows, kind) {
       phone: f(/mobile|phone|contact\s*(no|num)|whats\s*app/i),
       mail: f(/e-?mail/i),
       name: f(/name/i, /^business/i),
+      det: f(/detail|agenda|purpose|company|client/i),
       sched: f(/schedul(ed)?\s*by/i),
       conn: f(/connect|call\s*status|^status|response|picked|answered/i),
       status: f(/status|out\s*come/i),
@@ -61,14 +62,19 @@ function callLog(rows, title) {
 }
 const held = (v) => /held|done|taken|complet|over|closed|attended/i.test(v);
 
-// the counts for one sheet: { days: { 'YYYY-MM-DD': { pn, conn, sched, taken, meet, met } }, takenBy: { day: { name: n } }, schedBy: {...}, tabs: {kind: [titles]}, size }
+// the counts for one sheet: { days: { 'YYYY-MM-DD': { pn, conn, sched, taken, meet, met } }, takenBy: { day: { name: n } }, schedBy: {...}, tabs: {kind: [titles]}, size,
+//   list: [{ d, k, name, phone, note, by }] – who is behind each number (the last 45 days), to open from the dashboard }
+// A database row whose date column is an interview call date counts as an interview scheduled on the day that date first
+// appears (it is not "connected": connected is typed in by HR until calls are tracked).
 // Professional network (a database of numbers): `seen` (kept between syncs, one entry per number: { a: day added, c: day
 // connected }) gives the day each number first appeared and the day it was first connected – a database row has no
 // "added on" date. A row whose date column is an interview call / meeting date counts as connected the day that date
 // first appears, and as a meeting on the date itself. On the very first read, numbers already there count on their own
 // date if they have one, else on no day (so the existing database is not counted as added today).
 function fromTabs(tabs, todayStr, seen = {}) {
-  const out = { v: V, days: {}, takenBy: {}, schedBy: {}, tabs: {}, size: 0 };
+  const out = { v: V, days: {}, takenBy: {}, schedBy: {}, tabs: {}, size: 0, list: [] };
+  const from45 = todayStr ? addDays(todayStr, -45) : '';
+  const note = (d, k, x) => { if (d >= from45 && out.list.length < 4000) out.list.push({ d, k, ...x }); };
   const first = !seen._, present = new Set();
   const upto = (d) => (d && todayStr && d > todayStr ? todayStr : d);
   const max = todayStr ? addDays(todayStr, 60) : '9999'; // a typo'd year far ahead is ignored
@@ -95,40 +101,46 @@ function fromTabs(tabs, todayStr, seen = {}) {
         if (!k || present.has(k)) continue;
         present.add(k);
         const e = seen[k] ||= { a: d && !callCol ? upto(d) : first ? upto(d) || '' : todayStr || '', c: '' };
-        const conn = (callCol && d) || (m.conn >= 0 && yes(cells[m.conn] || ''));
-        if (conn && !e.c) e.c = d ? upto(d) : first ? '' : todayStr || '';
-        if (callCol && d) bump(d, 'meet');
+        e.n = m.name >= 0 ? clean(cells[m.name], 60) : e.n || '';
+        const hit = (callCol && d) || (m.conn >= 0 && yes(cells[m.conn] || ''));
+        if (hit && !e.c) { e.c = d ? upto(d) : first ? '' : todayStr || ''; e.k = callCol ? 'sched' : 'conn'; }
+        if (callCol && d) { e.dt = d; if (e.c && !e.k) e.k = 'sched'; } // counted as connected by an older version
         continue;
       }
       const d = IV.day(raw) || (raw ? '' : cur);
       if (!d) continue;
       if (raw) cur = d;
       if (d > max || d < '2024-01-01') continue;
+      const who = { name: m.name >= 0 ? clean(cells[m.name], 60) : '', phone: m.phone >= 0 ? IV.digits(cells[m.phone]).slice(-10) : '' };
       if (kind === 'call') {
         bump(d, 'called');
-        const st = cells[m.status] || '', fb = m.feed >= 0 ? cells[m.feed] || '' : '', rm = m.remark >= 0 ? cells.slice(m.remark).join(' ') : '';
-        if (spoke(st) || fixed(fb)) bump(d, 'conn'); // an interview fixed means they spoke, whatever the Status says
-        if (fixed(fb) || fixed(st)) bump(d, 'sched');
+        const st = cells[m.status] || '', fb = m.feed >= 0 ? cells[m.feed] || '' : '', rm = m.remark >= 0 ? cells.slice(m.remark).filter(Boolean).join(' ') : '';
+        const said = [st, fb].filter(Boolean).join(' – ').slice(0, 140);
+        note(d, 'called', { ...who, note: said });
+        if (spoke(st) || fixed(fb)) { bump(d, 'conn'); note(d, 'conn', { ...who, note: said }); } // an interview fixed means they spoke, whatever the Status says
+        if (fixed(fb) || fixed(st)) { bump(d, 'sched'); note(d, 'sched', { ...who, note: fb.slice(0, 140) }); }
         if (rm && attended(rm)) {
           // attended: on the interview's date when the feedback names one ("… on 02/12/2026", "today", "tomorrow"), else the call's
           const x = fb.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/), iv = x ? IV.day(x[1]) : /tom+or+ow/i.test(fb) ? addDays(d, 1) : '';
-          bump(iv && iv <= max && iv >= d ? iv : d, 'att');
+          const ad = iv && iv <= max && iv >= d ? iv : d;
+          bump(ad, 'att'); note(ad, 'att', { ...who, note: rm.slice(0, 140) });
         }
         continue;
       }
-      else if (kind === 'sched') { bump(d, 'sched'); const s = m.sched >= 0 ? clean(cells[m.sched], 40) : ''; if (s) ((out.schedBy[d] ||= {})[s.toLowerCase()] = ((out.schedBy[d] || {})[s.toLowerCase()] || 0) + 1); }
+      else if (kind === 'sched') { bump(d, 'sched'); note(d, 'sched', { ...who, note: m.status >= 0 ? cells[m.status] : '', by: m.sched >= 0 ? clean(cells[m.sched], 40).toLowerCase() : '' }); const s = m.sched >= 0 ? clean(cells[m.sched], 40) : ''; if (s) ((out.schedBy[d] ||= {})[s.toLowerCase()] = ((out.schedBy[d] || {})[s.toLowerCase()] || 0) + 1); }
       else if (kind === 'taken') {
         bump(d, 'taken');
         const b = m.by >= 0 ? clean(cells[m.by], 40).toLowerCase() : '';
+        note(d, 'taken', { ...who, note: m.status >= 0 ? cells[m.status] : '', by: b });
         if (b) (out.takenBy[d] ||= {})[b] = (out.takenBy[d][b] || 0) + 1;
-      } else if (kind === 'meet') { bump(d, 'meet'); if (m.status >= 0 && held(cells[m.status] || '')) bump(d, 'met'); }
+      } else if (kind === 'meet') { bump(d, 'meet'); note(d, 'meet', { name: m.det >= 0 ? clean(cells[m.det], 80) : who.name, phone: who.phone, note: m.status >= 0 ? cells[m.status] : '' }); if (m.status >= 0 && held(cells[m.status] || '')) bump(d, 'met'); }
     }
   }
   // the network, per day, from what has been seen (a number counts once, even if it is in two tabs)
   for (const [k, e] of Object.entries(seen)) {
     if (k === '_' || !e) continue;
-    if (e.a) bump(e.a, 'pn');
-    if (e.c) bump(e.c, 'conn');
+    if (e.a) { bump(e.a, 'pn'); note(e.a, 'pn', { name: e.n || '', phone: /^\d+$/.test(k) ? k : '' }); }
+    if (e.c) { bump(e.c, e.k || 'conn'); note(e.c, e.k || 'conn', { name: e.n || '', phone: /^\d+$/.test(k) ? k : '', note: e.dt ? 'Interview call on ' + e.dt.split('-').reverse().join('-') : '' }); }
   }
   out.size = present.size;
   if (present.size || out.tabs.pn) seen._ = 1;
@@ -155,7 +167,7 @@ function fromForm(values) {
 }
 
 // someone's numbers: their own sheet's counts, plus interviews they took (or scheduled) that sit in another HR sheet
-function personDays(u, sheets, form) {
+function personDays(u, sheets, form, manual) {
   const first = String(u.name || '').trim().split(/\s+/)[0].toLowerCase();
   const me = (n) => first && (n === first || n.split(/[\s,/&]+/).includes(first));
   const days = {};
@@ -176,7 +188,21 @@ function personDays(u, sheets, form) {
     }
   }
   if (form) for (const [d, n] of Object.entries(form.days || {})) add(d, 'forms', n);
+  // connected typed in by the person (until calls are tracked): that day's number is theirs
+  for (const [d, n] of Object.entries(manual || {})) { add(d, 'conn', 0.0001); days[d].conn = Number(n) || 0; }
   return days;
+}
+// the people behind one number on one day: their own sheet's rows, and interviews someone took / scheduled in another sheet
+function personList(u, sheets, d, k) {
+  const first = String(u.name || '').trim().split(/\s+/)[0].toLowerCase();
+  const me = (n) => first && (n === first || String(n).split(/[\s,/&]+/).includes(first));
+  const out = [];
+  for (const [uid, w] of Object.entries(sheets)) for (const x of (w && w.list) || []) {
+    if (x.d !== d || x.k !== k) continue;
+    const own = uid === u.id;
+    if (k === 'taken' ? (x.by ? me(x.by) : own) : k === 'sched' && !own ? x.by && me(x.by) : own) out.push(x);
+  }
+  return out;
 }
 // today, this month, till date and the last N days as a list (newest first)
 function summary(days, todayStr, n = 14) {
@@ -191,4 +217,4 @@ function summary(days, todayStr, n = 14) {
 
 // what each number is called (dashboard and email), in this order
 const LABELS = [['pn', 'professional network added'], ['called', 'calls made'], ['conn', 'connected'], ['sched', 'interviews scheduled'], ['att', 'attended the interview'], ['taken', 'interviews taken'], ['meet', 'meetings / interview calls'], ['forms', 'walk-in applications (gate form)']];
-module.exports = { V, LABELS, TARGET, kindOf, fromTabs, fromForm, personDays, summary, addDays };
+module.exports = { personList, V, LABELS, TARGET, kindOf, fromTabs, fromForm, personDays, summary, addDays };

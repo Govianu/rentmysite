@@ -1819,7 +1819,7 @@ const hrFormOwner = () => db.settings.hrForm?.owner || '';
 function hrWorkOf(u, d = today()) {
   const sheets = Object.fromEntries(Object.entries(ivSrc()).map(([id, s]) => [id, s.work || null]));
   const f = db.settings.hrForm, form = f?.data && hrFormOwner() === u.id ? f.data : null;
-  const s = HW.summary(HW.personDays(u, sheets, form), d);
+  const s = HW.summary(HW.personDays(u, sheets, form, (db.settings.hrConn || {})[u.id]), d);
   let cl = null; try { const t = calls.summary(u, d).totals; cl = { calls: t.calls, connected: t.connected, out: t.callsOut }; } catch { /* no calls linked */ }
   const src = ivSrc()[u.id];
   return { id: u.id, name: u.name, ...s, calls: cl, sheet: src ? { title: src.title || '', link: src.link, at: src.at || 0, error: src.error || '', tabs: src.work?.tabs || {}, size: src.work?.size || 0 } : null,
@@ -1834,9 +1834,32 @@ router.get('/api/hr-work', h(async (req) => {
   if (req.query.fresh || (db.settings.hrForm?.id && !db.settings.hrForm.data)) await hrFormSync();
   const people = req.u.role === 'admin' ? hrPeople() : [req.u];
   const f = db.settings.hrForm || {};
-  return { date: d, today: today(), labels: HW.LABELS, people: people.map((u) => hrWorkOf(u, d)),
+  return { date: d, today: today(), labels: HW.LABELS, conn: Object.fromEntries(people.map((u) => [u.id, (db.settings.hrConn || {})[u.id] || {}])), people: people.map((u) => hrWorkOf(u, d)),
     responses: f.id ? { title: f.title || '', link: f.link || '', at: f.at || 0, error: f.error || '', owner: userById(f.owner)?.name || '', list: f.data?.list || [] } : null,
     settings: req.u.role === 'admin' ? { formLink: f.link || '', formOwner: f.owner || '', formTitle: f.title || '', formAt: f.at || 0, formError: f.error || '', summaryTo: db.settings.hrSummaryTo || '', leaveTo: db.settings.leaveReportTo || '', hr: hrPeople().map((u) => ({ id: u.id, name: u.name })) } : null };
+}));
+// connected calls, typed in by the HR person for a day (the admin can fix anyone's) – until calls are tracked from the phone
+router.post('/api/hr-work/connected', h((req) => {
+  const id = String(req.body?.uid || req.u.id), d = String(req.body?.date || today()), n = req.body?.n;
+  if (id !== req.u.id && req.u.role !== 'admin') throw err(403, 'Only your own');
+  const u = userById(id); if (!u || u.role !== 'hr') throw err(400, 'Not an HR person');
+  if (!calls.isDate(d) || d > today()) throw err(400, 'Choose a day up to today');
+  const m = ((db.settings.hrConn ||= {})[id] ||= {});
+  if (n === '' || n == null) delete m[d];
+  else { const v = Math.round(Number(n)); if (!(v >= 0 && v < 2000)) throw err(400, 'Type a number'); m[d] = v; }
+  for (const k of Object.keys(m)) if (k < HW.addDays(today(), -120)) delete m[k];
+  save();
+  return { ok: true, n: m[d] ?? null };
+}));
+// who is behind a number on the day table (their name, phone and what the sheet says)
+router.get('/api/hr-work/list', h((req) => {
+  const id = String(req.query.uid || req.u.id);
+  if (id !== req.u.id && req.u.role !== 'admin') throw err(403, 'Only your own');
+  const u = userById(id), d = String(req.query.date || ''), k = String(req.query.k || '');
+  if (!u || !calls.isDate(d)) throw err(400, 'Choose a day');
+  const sheets = Object.fromEntries(Object.entries(ivSrc()).map(([x, s]) => [x, s.work || null]));
+  if (k === 'forms') { const f = db.settings.hrForm; return { items: (f?.data?.list || []).filter((x) => x.date === d).map((x) => ({ name: x.name, phone: x.phone, note: [x.role, x.exp && x.exp + ' experience'].filter(Boolean).join(', ') })) }; }
+  return { items: HW.personList(u, sheets, d, k).slice(0, 500) };
 }));
 router.post('/api/hr-work/settings', h(async (req) => {
   if (req.u.role !== 'admin' && req.u.role !== 'hr') throw err(403, 'HR or admin only');
@@ -1920,7 +1943,7 @@ async function mailLeaves(d, fresh = false) {
   const v = { at: now(), items: [], error: '' };
   try {
     const since = new Date(HW.addDays(d, -1) + 'T17:00:00+05:30').getTime(); // from 5 pm the day before
-    const mails = await LR.readMailbox(since);
+    const mails = await LR.readMailbox(since, d, db.users.filter((u) => u.active !== false && u.email).map((u) => u.email.toLowerCase()));
     const staff = db.users.filter((u) => u.active !== false && u.role !== 'admin');
     v.mails = mails.length;
     v.items = await LR.extract(d, mails, staff);

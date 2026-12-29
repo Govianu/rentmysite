@@ -2882,7 +2882,7 @@ function ivDraw(){
   var ia = document.getElementById("ivimp"), ib = document.getElementById("ivadd"); if (d.admin) { if (ia) ia.remove(); if (ib) ib.remove(); }
   var by = {calls: [], apps: [], waiting: [], all: rows};
   rows.forEach(function(r){ if (r.stage === "calls") (r.status === "applied" ? by.apps : by.calls).push(r); else if (r.stage === "waiting") by.waiting.push(r); });
-  var work = hw ? [["work", d.admin ? "HR team – day by day" : "My work – day by day"]] : [], resp = hw ? [["resp", "Job applications (gate form)"]] : [];
+  var work = hw ? [["work", d.admin ? "HR team – day by day" : "My work – day by day"]] : [], resp = hw ? [["resp", "Job responses"]] : [];
   var panes = d.admin ? work.concat(resp, [["all", "All sent to you"], ["forms", "Forms & links"], ["labour", "Labour network"]]) : work.concat(resp, [["calls", "Interview calls"], ["apps", "Website applications"], ["forms", "Forms & links"]]).concat(d.src ? [["sheet", "My sheet"]] : []);
   var nForms = rows.filter(function(r){ return r.formsAll; }).length;
   // the numbers someone has today (only those that are not 0)
@@ -2959,15 +2959,19 @@ function hwPane(el){
   var h = (d.admin ? '<div class="subtabs keep" style="margin-bottom:.7rem">' + hw.people.map(function(x){ return '<button type="button" data-hwp="' + esc(x.id) + '" aria-selected="' + (x.id === p.id) + '">' + esc(x.name) + "</button>"; }).join("") + "</div>" : "");
   h += '<div class="row" style="justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.7rem"><b style="font-size:1.05rem">' + esc(p.name) + " – " + esc(isToday ? "today" : dayName(hw.date)) + "</b>" +
     '<span class="row" style="gap:.4rem;align-items:center;flex:0 0 auto"><input type="date" id="hwdate" value="' + esc(hw.date) + '" max="' + esc(hw.today) + '" style="width:auto;margin:0" aria-label="Day">' + (isToday ? "" : '<button class="btn ghost sm" type="button" id="hwtoday">Today</button>') + "</span></div>";
-  var tl = L.filter(function(l){ return t[l[0]]; }).map(function(l){ return tile(t[l[0]], l[1], l[0] === "sched" && p.total && p.total.sched ? p.total.sched + " till date" : l[0] === "taken" && m.taken ? m.taken + " this month" : l[0] === "meet" && t.met ? t.met + " held" : ""); });
+  var tl = L.filter(function(l){ return t[l[0]]; }).map(function(l){ return tile('<button type="button" class="linkbtn" data-hwk="' + l[0] + '" data-hwd="' + esc(hw.date) + '" style="font:inherit;color:inherit;text-decoration:none">' + t[l[0]] + "</button>", l[1], l[0] === "sched" && p.total && p.total.sched ? p.total.sched + " till date" : l[0] === "taken" && m.taken ? m.taken + " this month" : l[0] === "meet" && t.met ? t.met + " held" : ""); });
   if (p.calls && p.calls.calls) tl.push(tile(p.calls.calls, "phone calls", p.calls.connected + " connected"));
   h += tl.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.55rem;margin-bottom:.9rem">' + tl.join("") + "</div>" : '<p class="empty" style="margin:0 0 .9rem">Nothing in ' + esc(p.name.split(" ")[0]) + "’s sheet for " + esc(isToday ? "today" : dayName(hw.date)) + " yet.</p>";
+  // connected: typed in by the HR person until calls are tracked from the phone
+  var cv = (hw.conn || {})[p.id] || {};
+  h += '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap;margin:-.3rem 0 .9rem;background:#f5f7fb;border-radius:10px;padding:.55rem .8rem"><label for="hwconn" style="margin:0;font-weight:600">Connected calls on ' + esc(isToday ? "today" : dayName(hw.date)) + '</label><input id="hwconn" type="number" min="0" inputmode="numeric" value="' + esc(cv[hw.date] != null ? cv[hw.date] : "") + '" placeholder="how many" style="width:120px;margin:0"><button class="btn sm" type="button" id="hwconnsave">Save</button><span class="meta">' + (d.admin ? "As told by " + esc(p.name.split(" ")[0]) + "." : "How many people you actually spoke to – type it in at the end of the day.") + "</span></div>";
   var mo = L.filter(function(l){ return m[l[0]]; }).map(function(l){ return m[l[0]] + " " + l[1]; });
   if (mo.length) h += '<p class="meta" style="margin:0 0 .5rem"><b>This month:</b> ' + mo.map(esc).join(" · ") + (p.ahead && isToday ? " · <b>" + p.ahead + "</b> interviews / meetings coming up" : "") + "</p>";
   var cols = L.filter(function(l){ return p.days.some(function(r){ return r[l[0]]; }); });
   if (cols.length) h += '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.9rem"><thead><tr><th style="text-align:left">Day</th>' + cols.map(function(c){ return '<th style="text-transform:none">' + esc(c[1]) + "</th>"; }).join("") + "</tr></thead><tbody>" +
     p.days.map(function(r){ var sun = new Date(r.date + "T12:00:00Z").getUTCDay() === 0, any = cols.some(function(c){ return r[c[0]]; }); return "<tr" + (!any ? ' style="opacity:.45"' : "") + "><td>" + (r.date === hw.date ? "<b>" + esc(dayName(r.date)) + "</b>" : esc(dayName(r.date))) + (sun && !any ? ' <span class="meta">holiday</span>' : "") + "</td>" +
-      cols.map(function(c){ var n = r[c[0]] || 0; return '<td style="text-align:center' + (n ? ";font-weight:600;color:#13213a" : "") + '">' + (n || "–") + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
+      cols.map(function(c){ var n = r[c[0]] || 0; return '<td style="text-align:center' + (n ? ";font-weight:600;color:#13213a" : "") + '">' + (n ? '<button type="button" class="linkbtn" data-hwk="' + c[0] + '" data-hwd="' + esc(r.date) + '" title="Who these are">' + n + "</button>" : "–") + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
+  h += '<div id="hwlist"></div>';
   var tabs = p.sheet && p.sheet.tabs || {}, names = {pn: "Professional network", call: "Calling log", sched: "Interviews scheduled", taken: "Interviews taken", meet: "Meetings"};
   h += '<details class="ivset" style="margin-top:.9rem"><summary>⚙ Sheet and where the numbers come from' + (p.sheet && p.sheet.error ? ' <span style="color:var(--bad)">– needs attention</span>' : "") + '</summary><div class="ivhr" style="font-size:.88rem">' +
     (p.sheet ? '<p style="margin:0 0 .4rem">' + (p.sheet.title ? "<b>" + esc(p.sheet.title) + "</b>, " : "") + (p.sheet.at ? "read " + time(p.sheet.at) + " (every 10 minutes)" : "") + ' · <a href="' + esc(p.sheet.link) + '" target="_blank" rel="noopener">Open the sheet</a> · <button class="linkbtn" type="button" id="hwfresh">Read it now</button></p>' + (p.sheet.error ? '<p style="color:var(--bad);margin:0 0 .4rem">' + esc(p.sheet.error) + "</p>" : "")
@@ -2987,6 +2991,21 @@ function hwPane(el){
   el.innerHTML = h;
   var reload = function(q){ return api("/hr-work" + q).then(function(x){ S.hw = x; ivDraw(); }); };
   el.querySelectorAll("[data-hwp]").forEach(function(b){ b.onclick = function(){ S.hwWho = b.dataset.hwp; ivDraw(); }; });
+  var cs = document.getElementById("hwconnsave"); cs.onclick = function(){ cs.disabled = true; api("/hr-work/connected", {method: "POST", body: {uid: p.id, date: hw.date, n: document.getElementById("hwconn").value}}).then(function(){ toast("Saved"); return reload("?date=" + encodeURIComponent(hw.date)); }).catch(function(e){ cs.disabled = false; fail(e); }); };
+  // a number → the people behind it
+  el.querySelectorAll("[data-hwk]").forEach(function(b){ b.onclick = function(){
+    var k = b.dataset.hwk, day = b.dataset.hwd, box = document.getElementById("hwlist"), label = (L.filter(function(l){ return l[0] === k; })[0] || [k, k])[1];
+    if (k === "conn" && (hw.conn || {})[p.id] && hw.conn[p.id][day] != null) { box.innerHTML = '<div class="ivhr" style="margin-top:.8rem"><b>' + esc(dayName(day)) + " – connected</b><p class=\"meta\" style=\"margin:.2rem 0 0\">Typed in: " + hw.conn[p.id][day] + "</p></div>"; box.scrollIntoView({behavior: "smooth", block: "nearest"}); return; }
+    box.innerHTML = '<div class="ivhr" style="margin-top:.8rem"><p class="meta">Loading…</p></div>';
+    api("/hr-work/list?uid=" + encodeURIComponent(p.id) + "&date=" + encodeURIComponent(day) + "&k=" + encodeURIComponent(k)).then(function(x){
+      box.innerHTML = '<div class="ivhr" style="margin-top:.8rem"><div class="row" style="justify-content:space-between;align-items:center"><b>' + esc(dayName(day)) + " – " + x.items.length + " " + esc(label) + '</b><button class="linkbtn" type="button" id="hwlclose">Close</button></div>' +
+        (x.items.length ? '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.88rem;margin-top:.4rem"><thead><tr><th style="text-align:left">#</th><th style="text-align:left">Name</th><th style="text-align:left">Phone</th><th style="text-align:left">From the sheet</th></tr></thead><tbody>' +
+          x.items.map(function(it, i){ return "<tr><td>" + (i + 1) + "</td><td>" + esc(it.name || "–") + "</td><td>" + (it.phone ? '<a href="tel:+91' + esc(it.phone) + '">' + esc(it.phone.replace(/(\d{5})(\d{5})$/, "$1 $2")) + "</a>" : "") + "</td><td>" + esc(it.note || "") + "</td></tr>"; }).join("") + "</tbody></table></div>"
+          : '<p class="meta">The list is ready after the sheet is read again (within 10 minutes).</p>') + "</div>";
+      document.getElementById("hwlclose").onclick = function(){ box.innerHTML = ""; };
+      box.scrollIntoView({behavior: "smooth", block: "nearest"});
+    }).catch(function(e){ box.innerHTML = ""; fail(e); });
+  }; });
   var di = document.getElementById("hwdate"); di.onchange = function(){ if (di.value) reload("?date=" + encodeURIComponent(di.value)).catch(fail); };
   var tb = document.getElementById("hwtoday"); if (tb) tb.onclick = function(){ reload("").catch(fail); };
   var fr = document.getElementById("hwfresh"); if (fr) fr.onclick = function(){ fr.disabled = true; fr.textContent = "Reading…"; reload("?fresh=1&date=" + encodeURIComponent(hw.date)).catch(function(e){ fr.disabled = false; fr.textContent = "Read it now"; fail(e); }); };
@@ -3013,15 +3032,17 @@ function hwResp(el){
   var h = '<div class="row" style="justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.6rem"><span class="meta">' + (r.title ? "<b>" + esc(r.title) + "</b> · " : "") + (r.owner ? "walk-ins count for " + esc(r.owner) + " · " : "") + (r.at ? "read " + time(r.at) + " · " : "") + '<a href="' + esc(r.link) + '" target="_blank" rel="noopener">Open the sheet</a></span>' +
     '<span class="row" style="gap:.4rem;align-items:center;flex:0 0 auto"><input type="date" id="hwrday" value="' + esc(f) + '" style="width:auto;margin:0" aria-label="Day">' + (f ? '<button class="btn ghost sm" type="button" id="hwrall">All days</button>' : "") + "</span></div>";
   if (r.error) h += '<p class="meta" style="color:var(--bad)">' + esc(r.error) + "</p>";
-  var dk = Object.keys(days).sort().reverse().slice(0, 10);
-  if (dk.length) h += '<p class="meta" style="margin:0 0 .5rem">' + dk.map(function(k){ return '<button class="linkbtn" type="button" data-hwrd="' + esc(k) + '">' + esc(k === S.hw.today ? "Today" : shortDate(k)) + "</button> " + days[k]; }).join(" · ") + "</p>";
-  h += list.length ? '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.88rem"><thead><tr><th style="text-align:left">Day</th><th style="text-align:left">Name</th><th style="text-align:left">Phone</th><th style="text-align:left">Position</th><th style="text-align:left">Experience</th><th style="text-align:left">Expected salary</th><th style="text-align:left">Can join</th></tr></thead><tbody>' +
-    list.map(function(x){ return "<tr><td>" + esc(x.date === S.hw.today ? "Today" : shortDate(x.date)) + "</td><td>" + esc(x.name) + "</td><td>" + (x.phone ? '<a href="tel:+' + esc(x.phone) + '">' + esc(showPhone(x.phone)) + "</a>" : "") + "</td><td>" + esc(x.role) + "</td><td>" + esc(x.exp) + "</td><td>" + esc(x.expSal) + "</td><td>" + esc(x.join) + "</td></tr>"; }).join("") + "</tbody></table></div>"
+  // one block per day, newest first: "Today – 3 applications", then the people
+  var groups = [], gi = {};
+  list.forEach(function(x){ if (gi[x.date] == null) { gi[x.date] = groups.length; groups.push({date: x.date, rows: []}); } groups[gi[x.date]].rows.push(x); });
+  var dayTitle = function(k){ return k === S.hw.today ? "Today" : new Date(k + "T12:00:00Z").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long", timeZone: "UTC"}); };
+  h += groups.length ? groups.map(function(g){ return '<div style="margin:0 0 1rem"><div style="display:flex;align-items:baseline;gap:.6rem;border-bottom:2px solid #13213a;padding:.2rem 0;margin-bottom:.3rem"><b style="font-size:1rem;color:#13213a">' + esc(dayTitle(g.date)) + '</b><span class="meta">' + plural(g.rows.length, "application") + "</span></div>" +
+      '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.88rem"><thead><tr><th style="text-align:left;width:2.5rem">#</th><th style="text-align:left">Name</th><th style="text-align:left">Phone</th><th style="text-align:left">Position</th><th style="text-align:left">Experience</th><th style="text-align:left">Expected salary</th><th style="text-align:left">Can join</th></tr></thead><tbody>' +
+      g.rows.map(function(x, n){ return "<tr><td>" + (n + 1) + "</td><td>" + esc(x.name) + "</td><td>" + (x.phone ? '<a href="tel:+' + esc(x.phone) + '">' + esc(showPhone(x.phone)) + "</a>" : "") + "</td><td>" + esc(x.role) + "</td><td>" + esc(x.exp) + "</td><td>" + esc(x.expSal) + "</td><td>" + esc(x.join) + "</td></tr>"; }).join("") + "</tbody></table></div></div>"; }).join("")
     : '<p class="empty">' + (f ? "No applications on this day." : "No applications yet.") + "</p>";
   el.innerHTML = h;
   var di = document.getElementById("hwrday"); di.onchange = function(){ S.hwRespDay = di.value; hwResp(el); };
   var al = document.getElementById("hwrall"); if (al) al.onclick = function(){ S.hwRespDay = ""; hwResp(el); };
-  el.querySelectorAll("[data-hwrd]").forEach(function(b){ b.onclick = function(){ S.hwRespDay = b.dataset.hwrd; hwResp(el); }; });
 }
 function ivForm(r){
   var d = S.iv, dlg = document.getElementById("ivdlg"), v = function(k){ return esc(r && r[k] != null ? r[k] : ""); };
