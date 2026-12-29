@@ -2661,10 +2661,10 @@ function ivWarn(t){ var b = document.getElementById("ivsync"); if (b) { b.innerH
 // the sync line above the lists
 function ivSyncLine(d){
   if (!d.src || d.admin) return "";
-  return '<div class="meta" id="ivsync" style="margin:.2rem 0 .8rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">🔄 Linked to your sheet' + (d.src.title ? " <b>" + esc(d.src.title) + "</b>" : "") +
+  return '<details class="ivset" style="margin:.5rem 0 0"><summary>⚙ Sheet sync' + (d.src.error ? ' <span style="color:var(--bad)">– needs attention</span>' : "") + '</summary><div class="meta" id="ivsync" style="margin:.2rem 0 .4rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">Linked to your sheet' + (d.src.title ? " <b>" + esc(d.src.title) + "</b>" : "") +
     " – changes in the sheet come in every 10 minutes, and changes here go to the sheet." + (d.src.at ? " Last synced " + time(d.src.at) + "." : "") +
     ' <button class="linkbtn" type="button" id="ivsyncnow">Sync now</button> <a class="linkbtn" href="' + esc(d.src.link) + '" target="_blank" rel="noopener">Open the sheet</a>' +
-    (d.src.error ? '<span style="color:var(--bad);flex-basis:100%">' + esc(d.src.error) + "</span>" : "") + "</div>";
+    (d.src.error ? '<span style="color:var(--bad);flex-basis:100%">' + esc(d.src.error) + "</span>" : "") + "</div></details>";
 }
 // "My sheet": the sheet as it is, every tab – click a cell, type, press Enter (it is saved in the Google Sheet).
 // Empty rows are left out (the row numbers are the sheet's own); heading rows are shaded; it opens on the newest tab.
@@ -2876,19 +2876,20 @@ function ivFormsPane(el){
   }).catch(function(e){ el.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
 }
 function ivDraw(){
-  var d = S.iv, rows = d.rows, hw = S.hw, pane = S.ivPane || (hw ? "work" : d.admin ? "waiting" : "calls");
-  if (d.admin && pane === "calls") pane = "waiting";
-  if (pane === "onboarding" || (pane === "work" && !hw)) pane = d.admin ? "waiting" : "calls";
+  var d = S.iv, rows = d.rows, hw = S.hw, pane = S.ivPane || (hw ? "work" : d.admin ? "all" : "calls");
+  if (d.admin && pane === "calls") pane = "all";
+  if (pane === "onboarding" || pane === "waiting" || (pane === "work" && !hw) || (pane === "resp" && !(hw && hw.responses))) pane = hw ? "work" : d.admin ? "all" : "calls";
   var ia = document.getElementById("ivimp"), ib = document.getElementById("ivadd"); if (d.admin) { if (ia) ia.remove(); if (ib) ib.remove(); }
   var by = {calls: [], apps: [], waiting: [], all: rows};
   rows.forEach(function(r){ if (r.stage === "calls") (r.status === "applied" ? by.apps : by.calls).push(r); else if (r.stage === "waiting") by.waiting.push(r); });
-  var work = hw ? [["work", d.admin ? "HR team – day by day" : "My work – day by day"]] : [];
-  var panes = d.admin ? work.concat([["waiting", "Waiting for your rating"], ["all", "All sent to you"], ["forms", "Forms & links"], ["labour", "Labour network"]]) : work.concat([["calls", "Interview calls"], ["apps", "Website applications"], ["waiting", "Waiting for admin"], ["all", "All candidates"], ["forms", "Forms & links"]]).concat(d.src ? [["sheet", "My sheet"]] : []);
+  var work = hw ? [["work", d.admin ? "HR team – day by day" : "My work – day by day"]] : [], resp = hw && hw.responses ? [["resp", "Job applications (gate form)"]] : [];
+  var panes = d.admin ? work.concat(resp, [["all", "All sent to you"], ["forms", "Forms & links"], ["labour", "Labour network"]]) : work.concat([["calls", "Interview calls"], ["apps", "Website applications"]], resp, [["all", "All candidates"], ["forms", "Forms & links"]]).concat(d.src ? [["sheet", "My sheet"]] : []);
   var nForms = rows.filter(function(r){ return r.formsAll; }).length;
-  var me = hw && !d.admin ? hw.people[0] : null, mt = me ? me.today : null;
-  var tiles = d.admin ? (hw ? hw.people.map(function(p){ return ["work", p.today.taken + p.today.sched, p.name.split(" ")[0] + ": interviews today", p.id]; }) : []).concat([["waiting", by.waiting.length, "to rate"], ["all", rows.length, "sent to you"], ["forms", nForms, "filled all 3 forms"], ["labour", "→", "labour network"]])
-    : (mt ? [["work", mt.pn + "/" + hw.target.pn, "network added today"], ["work", mt.conn + "/" + hw.target.conn, "connected today"], ["work", mt.sched, "interviews scheduled today"], ["work", mt.taken, "interviews taken today"], ["work", mt.meet, "meetings today"]] : []).concat([["calls", by.calls.length, "interview calls"], ["apps", by.apps.length, "new from the website"]]);
-  var hero = '<div class="hirehero"><h2>' + (d.admin ? "Hiring at Govianu" : "Hiring desk") + "</h2><p>" + (d.admin ? "Each HR person’s day – network, interviews, meetings – and the candidates they send you to rate." : "Today against your targets: " + (hw ? hw.target.pn + " new numbers in your network, " + hw.target.conn + " connected." : "")) + '</p><div class="hstats">' +
+  // the numbers someone has today (only those that are not 0)
+  var did = function(p){ var t = p.today, o = (hw.labels || []).filter(function(l){ return t[l[0]]; }).map(function(l){ return [t[l[0]], l[1]]; }); if (p.calls && p.calls.calls) o.push([p.calls.calls, "phone calls"]); return o; };
+  var tiles = d.admin ? (hw ? hw.people.map(function(p){ var o = did(p); return ["work", '<span style="font-size:1.05rem">' + esc(p.name) + "</span>", o.length ? o.slice(0, 3).map(function(x){ return x[0] + " " + x[1]; }).join(" · ") : "nothing in the sheet yet today", p.id]; }) : []).concat([["all", rows.length, "sent to you"], ["forms", nForms, "filled all 3 forms"], ["labour", "→", "labour network"]])
+    : (hw ? (did(hw.people[0]).length ? did(hw.people[0]).map(function(x){ return ["work", x[0], x[1] + " today"]; }) : [["work", "–", "nothing in your sheet yet today"]]) : []).concat(by.calls.length ? [["calls", by.calls.length, "interview calls"]] : [], by.apps.length ? [["apps", by.apps.length, "new from the website"]] : []);
+  var hero = '<div class="hirehero"><h2>' + (d.admin ? "Hiring at Govianu" : "Hiring desk") + "</h2><p>" + (d.admin ? "What each HR person did today – professional network, calls, interviews, meetings." : "What you did today, from your sheet.") + '</p><div class="hstats">' +
     tiles.map(function(t){ return '<button type="button" class="hstat' + (t[0] === pane && (!t[3] || t[3] === S.hwWho) ? " on" : "") + '" data-ivp="' + t[0] + '"' + (t[3] ? ' data-hwwho="' + esc(t[3]) + '"' : "") + "><b>" + t[1] + "</b><span>" + esc(t[2]) + "</span></button>"; }).join("") + "</div></div>";
   var list = by[pane] || [], today = S.me.today; by.sheet = [];
   var card = function(r){
@@ -2917,11 +2918,11 @@ function ivDraw(){
   var sendBar = '<div class="ivauto"><span>Every day at ' + esc(d.sendAt || "6:00 PM") + ", candidates rated <b>" + (d.good || 3.5) + "+</b> overall go to the admin for rating, and the list is emailed to</span>" +
     '<input id="ivmail" value="' + esc(d.mailTo || "") + '" placeholder="emails, separated by commas (empty = the admins)"><button class="btn ghost sm" type="button" id="ivmailsave">Save</button>' + (d.admin ? "" : '<button class="btn sm" type="button" id="ivgood">Send today’s ' + (d.good || 3.5) + "+ now</button>") + "</div>";
   // the admin: the email list and the HR sheets are settings – folded away, opened only when needed
-  var setup = pane === "labour" || pane === "forms" || pane === "work" ? "" : d.admin ? '<details class="ivset"' + (S.ivSet ? " open" : "") + '><summary>⚙ Settings – emails and HR sheets</summary>' + sendBar + '<div id="ivhrbox"><p class="meta">Loading HR sheets…</p></div></details>' : sendBar;
-  document.getElementById("ivbox").innerHTML = '<div class="hire">' + hero + '<section class="card">' + setup + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + (by[p[0]] && p[0] !== "sheet" ? " <span>" + by[p[0]].length + "</span>" : "") + "</button>"; }).join("") + "</div>" + ivSyncLine(d) +
-    (pane === "work" ? '<div id="hwbox" style="margin-top:.8rem"></div>' : pane === "sheet" ? '<div id="ivsheet" style="margin-top:.8rem"></div>' : pane === "labour" ? '<div id="labbox" style="margin-top:.8rem"></div>' : pane === "forms" ? '<div id="ivforms" style="margin-top:.8rem"></div>' : '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div>") + "</section></div>";
+  var setup = pane === "labour" || pane === "forms" || pane === "work" || pane === "resp" ? "" : d.admin ? '<details class="ivset"' + (S.ivSet ? " open" : "") + '><summary>⚙ Settings – emails and HR sheets</summary>' + sendBar + '<div id="ivhrbox"><p class="meta">Loading HR sheets…</p></div></details>' : sendBar;
+  document.getElementById("ivbox").innerHTML = '<div class="hire">' + hero + '<section class="card">' + setup + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + (by[p[0]] && p[0] !== "sheet" ? " <span>" + by[p[0]].length + "</span>" : "") + "</button>"; }).join("") + "</div>" + (pane === "work" || pane === "resp" ? "" : ivSyncLine(d)) +
+    (pane === "work" || pane === "resp" ? '<div id="hwbox" style="margin-top:.8rem"></div>' : pane === "sheet" ? '<div id="ivsheet" style="margin-top:.8rem"></div>' : pane === "labour" ? '<div id="labbox" style="margin-top:.8rem"></div>' : pane === "forms" ? '<div id="ivforms" style="margin-top:.8rem"></div>' : '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div>") + "</section></div>";
   var box = document.getElementById("ivbox"), find = function(id){ return rows.filter(function(r){ return r.id === id; })[0]; };
-  if (pane === "forms" || pane === "work") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; if (b.dataset.hwwho) S.hwWho = b.dataset.hwwho; ivDraw(); }; }); if (pane === "work") hwPane(document.getElementById("hwbox")); else ivFormsPane(document.getElementById("ivforms")); return; }
+  if (pane === "forms" || pane === "work" || pane === "resp") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; if (b.dataset.hwwho) S.hwWho = b.dataset.hwwho; ivDraw(); }; }); if (pane === "work") hwPane(document.getElementById("hwbox")); else if (pane === "resp") hwResp(document.getElementById("hwbox")); else ivFormsPane(document.getElementById("ivforms")); return; }
   if (d.admin && pane !== "labour") { var ivs = box.querySelector(".ivset"); ivs.ontoggle = function(){ S.ivSet = ivs.open; if (ivs.open && !ivs.dataset.on) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }; if (ivs.open) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }
   if (pane === "labour") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; }); labourView(document.getElementById("labbox"), true); return; }
   document.getElementById("ivmailsave").onclick = function(){ var b = this; b.disabled = true; api("/interviews/settings", {method: "POST", body: {mailTo: document.getElementById("ivmail").value}}).then(function(x){ b.disabled = false; d.mailTo = x.mailTo; toast("Saved"); }).catch(function(e){ b.disabled = false; fail(e); }); };
@@ -2946,49 +2947,68 @@ function ivDraw(){
   box.querySelectorAll("[data-ivredo]").forEach(function(b){ b.onclick = function(){ api("/interviews/" + encodeURIComponent(b.dataset.ivredo) + "/send", {method: "POST"}).then(function(){ S.ivPane = "waiting"; S.ivLoad(); }).catch(fail); }; });
   box.querySelectorAll("[data-ivdoj]").forEach(function(i){ i.onchange = function(){ patch(i.dataset.ivdoj, {doj: i.value}, "Joining date saved"); }; });
 }
-// HR work, day by day (from each HR person's sheet): network added / connected against the daily targets, interviews
-// scheduled / taken, meetings, walk-in applications from the gate form. The admin picks the person; settings below.
+// HR work, day by day (from each HR person's sheet): professional network, calls, connected, interviews scheduled /
+// attended / taken, meetings, walk-ins – only what was done (no 0s). A date picker shows any day. Settings at the bottom.
 function hwPane(el){
-  var hw = S.hw, d = S.iv, T = hw.target;
+  var hw = S.hw, d = S.iv, L = hw.labels || [];
   if (!hw.people.length) { el.innerHTML = '<p class="empty">No HR people yet – give someone the HR role under Team.</p>'; return; }
   var p = hw.people.filter(function(x){ return x.id === S.hwWho; })[0] || hw.people[0]; S.hwWho = p.id;
-  var t = p.today, m = p.month, all = p.total || {};
-  var bar = function(n, of){ var pc = Math.min(100, Math.round(100 * n / (of || 1))); return '<div style="height:6px;border-radius:9px;background:#eef1f5;margin-top:.35rem"><div style="height:6px;border-radius:9px;width:' + pc + '%;background:' + (pc >= 100 ? "#1f9d55" : pc >= 50 ? "#fcbb55" : "#e5484d") + '"></div></div>'; };
-  var tile = function(big, label, extra){ return '<div style="border:1px solid #e6e9ef;border-radius:12px;padding:.7rem .85rem;background:#fff"><b style="font-size:1.5rem;color:#13213a">' + big + '</b><div class="meta" style="margin:0">' + label + "</div>" + (extra || "") + "</div>"; };
+  var t = p.today, m = p.month, isToday = hw.date === hw.today;
+  var dayName = function(x){ return x === hw.today ? "Today" : new Date(x + "T12:00:00Z").toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"}); };
+  var tile = function(big, label, extra){ return '<div style="border:1px solid #e6e9ef;border-radius:12px;padding:.7rem .85rem;background:#fff"><b style="font-size:1.5rem;color:#13213a">' + big + '</b><div class="meta" style="margin:0">' + esc(label) + "</div>" + (extra ? '<div class="meta" style="margin:.2rem 0 0">' + extra + "</div>" : "") + "</div>"; };
   var h = (d.admin ? '<div class="subtabs keep" style="margin-bottom:.7rem">' + hw.people.map(function(x){ return '<button type="button" data-hwp="' + esc(x.id) + '" aria-selected="' + (x.id === p.id) + '">' + esc(x.name) + "</button>"; }).join("") + "</div>" : "");
-  h += '<div class="row" style="justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem"><b>' + esc(p.name) + " – today</b>" +
-    '<span class="meta">' + (p.sheet ? "From " + (p.sheet.title ? "<b>" + esc(p.sheet.title) + "</b>" : "the sheet") + (p.sheet.at ? ", read " + time(p.sheet.at) : "") + ' · <a href="' + esc(p.sheet.link) + '" target="_blank" rel="noopener">Open the sheet</a>' : "No sheet linked yet – " + (d.admin ? "link it under Waiting for your rating → ⚙ Settings → HR sheets" : "use Import from sheet above")) +
-    ' <button class="linkbtn" type="button" id="hwfresh">Refresh now</button></span></div>';
-  if (p.sheet && p.sheet.error) h += '<p class="meta" style="color:var(--bad)">' + esc(p.sheet.error) + "</p>";
-  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.55rem;margin-bottom:.9rem">' +
-    tile(t.pn + " <small>/ " + T.pn + "</small>", "new numbers added to the network", bar(t.pn, T.pn) + (p.sheet && p.sheet.size ? '<div class="meta" style="margin:.2rem 0 0">' + p.sheet.size + " in the database</div>" : "")) + tile(t.conn + " <small>/ " + T.conn + "</small>", "connected – interview call fixed", bar(t.conn, T.conn)) +
-    tile(t.sched, "interviews scheduled today", '<div class="meta" style="margin:.2rem 0 0">' + (all.sched || 0) + " till date</div>") + tile(t.taken, "interviews taken today", '<div class="meta" style="margin:.2rem 0 0">' + m.taken + " this month</div>") +
-    tile(t.meet, "meetings / interview calls today", t.met ? '<div class="meta" style="margin:.2rem 0 0">' + t.met + " held</div>" : "") +
-    (p.form ? tile(t.forms, "walk-in applications (gate form)") : "") + (p.calls && p.calls.calls ? tile(p.calls.calls, "calls today", '<div class="meta" style="margin:.2rem 0 0">' + p.calls.connected + " connected</div>") : "") + "</div>";
-  h += '<p class="meta" style="margin:0 0 .4rem"><b>This month:</b> ' + m.pn + " network · " + m.conn + " connected · " + m.sched + " interviews scheduled · " + m.taken + " taken · " + m.meet + " meetings" + (p.form ? " · " + m.forms + " walk-ins" : "") + (p.ahead ? " · <b>" + p.ahead + "</b> coming up" : "") + "</p>";
-  var cols = [["pn", "Network added"], ["conn", "Connected"], ["meet", "Meetings / interview calls"], ["sched", "Interviews scheduled"], ["taken", "Interviews taken"]].concat(p.form ? [["forms", "Walk-ins"]] : []);
-  h += '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.9rem"><thead><tr><th style="text-align:left">Day</th>' + cols.map(function(c){ return "<th>" + c[1] + "</th>"; }).join("") + "</tr></thead><tbody>" +
-    p.days.map(function(r){ var dt = new Date(r.date + "T12:00:00Z"), sun = dt.getUTCDay() === 0; return "<tr" + (sun ? ' style="opacity:.55"' : "") + "><td>" + (r.date === hw.date ? "<b>Today</b>" : esc(dt.toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"}))) + "</td>" +
-      cols.map(function(c){ var n = r[c[0]] || 0, of = c[0] === "pn" ? T.pn : c[0] === "conn" ? T.conn : 0, col = of && !sun ? (n >= of ? "#1b6b43" : "#b42318") : ""; return '<td style="text-align:center' + (col ? ";color:" + col + ";font-weight:600" : "") + '">' + (n || (of && !sun ? 0 : "–")) + (of && n ? '<span class="meta"> / ' + of + "</span>" : "") + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
-  var tabs = p.sheet && p.sheet.tabs || {}, names = {pn: "Professional network", sched: "Interviews scheduled", taken: "Interviews taken", meet: "Meetings"};
-  h += '<p class="meta" style="margin-top:.5rem">Counted from the tabs: ' + (Object.keys(names).map(function(k){ return tabs[k] ? names[k] + " ← " + tabs[k].map(esc).join(", ") : ""; }).filter(Boolean).join(" · ") || "none found yet") +
-    ". Network: a new number counts on the day it first appears in the sheet; it counts as connected the day it gets an interview-call / meeting date (or a Status of connected / spoke / yes), and that date shows under Meetings. A row with no date is not called yet.</p>";
-  if (p.form && p.form.recent.length) h += '<details style="margin-top:.6rem"' + (p.form.today.length ? " open" : "") + '><summary><b>Walk-in applications</b> – ' + p.form.today.length + ' today</summary><div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.88rem;margin-top:.4rem"><thead><tr><th style="text-align:left">Day</th><th style="text-align:left">Name</th><th style="text-align:left">Phone</th><th style="text-align:left">Position</th><th style="text-align:left">Experience</th><th style="text-align:left">Expected</th></tr></thead><tbody>' +
-    p.form.recent.map(function(x){ return "<tr><td>" + (x.date === hw.date ? "Today" : esc(shortDate(x.date))) + "</td><td>" + esc(x.name) + "</td><td>" + (x.phone ? '<a href="tel:+' + esc(x.phone) + '">' + esc(showPhone(x.phone)) + "</a>" : "") + "</td><td>" + esc(x.role) + "</td><td>" + esc(x.exp) + "</td><td>" + esc(x.expSal) + "</td></tr>"; }).join("") + "</tbody></table></div></details>";
+  h += '<div class="row" style="justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.7rem"><b style="font-size:1.05rem">' + esc(p.name) + " – " + esc(isToday ? "today" : dayName(hw.date)) + "</b>" +
+    '<span class="row" style="gap:.4rem;align-items:center;flex:0 0 auto"><input type="date" id="hwdate" value="' + esc(hw.date) + '" max="' + esc(hw.today) + '" style="width:auto;margin:0" aria-label="Day">' + (isToday ? "" : '<button class="btn ghost sm" type="button" id="hwtoday">Today</button>') + "</span></div>";
+  var tl = L.filter(function(l){ return t[l[0]]; }).map(function(l){ return tile(t[l[0]], l[1], l[0] === "sched" && p.total && p.total.sched ? p.total.sched + " till date" : l[0] === "taken" && m.taken ? m.taken + " this month" : l[0] === "meet" && t.met ? t.met + " held" : ""); });
+  if (p.calls && p.calls.calls) tl.push(tile(p.calls.calls, "phone calls", p.calls.connected + " connected"));
+  h += tl.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.55rem;margin-bottom:.9rem">' + tl.join("") + "</div>" : '<p class="empty" style="margin:0 0 .9rem">Nothing in ' + esc(p.name.split(" ")[0]) + "’s sheet for " + esc(isToday ? "today" : dayName(hw.date)) + " yet.</p>";
+  var mo = L.filter(function(l){ return m[l[0]]; }).map(function(l){ return m[l[0]] + " " + l[1]; });
+  if (mo.length) h += '<p class="meta" style="margin:0 0 .5rem"><b>This month:</b> ' + mo.map(esc).join(" · ") + (p.ahead && isToday ? " · <b>" + p.ahead + "</b> interviews / meetings coming up" : "") + "</p>";
+  var cols = L.filter(function(l){ return p.days.some(function(r){ return r[l[0]]; }); });
+  if (cols.length) h += '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.9rem"><thead><tr><th style="text-align:left">Day</th>' + cols.map(function(c){ return '<th style="text-transform:none">' + esc(c[1]) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+    p.days.map(function(r){ var sun = new Date(r.date + "T12:00:00Z").getUTCDay() === 0, any = cols.some(function(c){ return r[c[0]]; }); return "<tr" + (!any ? ' style="opacity:.45"' : "") + "><td>" + (r.date === hw.date ? "<b>" + esc(dayName(r.date)) + "</b>" : esc(dayName(r.date))) + (sun && !any ? ' <span class="meta">holiday</span>' : "") + "</td>" +
+      cols.map(function(c){ var n = r[c[0]] || 0; return '<td style="text-align:center' + (n ? ";font-weight:600;color:#13213a" : "") + '">' + (n || "–") + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
+  var tabs = p.sheet && p.sheet.tabs || {}, names = {pn: "Professional network", call: "Calling log", sched: "Interviews scheduled", taken: "Interviews taken", meet: "Meetings"};
+  h += '<details class="ivset" style="margin-top:.9rem"><summary>⚙ Sheet and where the numbers come from' + (p.sheet && p.sheet.error ? ' <span style="color:var(--bad)">– needs attention</span>' : "") + '</summary><div class="ivhr" style="font-size:.88rem">' +
+    (p.sheet ? '<p style="margin:0 0 .4rem">' + (p.sheet.title ? "<b>" + esc(p.sheet.title) + "</b>, " : "") + (p.sheet.at ? "read " + time(p.sheet.at) + " (every 10 minutes)" : "") + ' · <a href="' + esc(p.sheet.link) + '" target="_blank" rel="noopener">Open the sheet</a> · <button class="linkbtn" type="button" id="hwfresh">Read it now</button></p>' + (p.sheet.error ? '<p style="color:var(--bad);margin:0 0 .4rem">' + esc(p.sheet.error) + "</p>" : "")
+      : '<p style="margin:0 0 .4rem">No sheet linked yet – ' + (d.admin ? "link it under All sent to you → ⚙ Settings → HR sheets." : "use Import from sheet above.") + "</p>") +
+    '<p class="meta" style="margin:0">Tabs read: ' + (Object.keys(names).map(function(k){ return tabs[k] ? names[k] + " ← " + tabs[k].map(esc).join(", ") : ""; }).filter(Boolean).join(" · ") || "none found yet") + (p.sheet && p.sheet.size ? " · " + p.sheet.size + " numbers in the network" : "") + ".</p>" +
+    '<p class="meta" style="margin:.3rem 0 0"><b>Professional network:</b> a new number counts on the day it first appears; it is <b>connected</b> the day it gets an interview-call / meeting date, and that date shows under Meetings. <b>Calling log</b> (a month tab with Date, Contact and Status): every row is a call; connected = a Status such as Interested / Call back / Rejected (not RNR or blank), or an interview fixed in Feedback; “will attend the interview” = interview scheduled; Remarks “Attended” = attended.</p></div></details>';
   if (d.admin && hw.settings) { var st = hw.settings;
-    h += '<details class="ivset" style="margin-top:1rem"' + (S.hwSet ? " open" : "") + '><summary>⚙ Gate form and the 5 pm email</summary><div class="ivhr">' +
+    h += '<details class="ivset" style="margin-top:.4rem"' + (S.hwSet ? " open" : "") + '><summary>⚙ Gate form and the 5 pm email</summary><div class="ivhr">' +
       '<label for="hwform">Job application form – its <b>responses</b> Google Sheet link</label><input id="hwform" value="' + esc(st.formLink) + '" placeholder="https://docs.google.com/spreadsheets/d/…">' +
       '<label for="hwown">Walk-ins count for</label><select id="hwown"><option value="">–</option>' + st.hr.map(function(x){ return opt(x.id, x.name, st.formOwner); }).join("") + "</select>" +
       (st.formError ? '<p class="meta" style="color:var(--bad)">' + esc(st.formError) + "</p>" : st.formAt ? '<p class="meta">Read ' + time(st.formAt) + (st.formTitle ? " – " + esc(st.formTitle) : "") + "</p>" : "") +
       '<label for="hwto" style="margin-top:.6rem">Daily summary at 5 pm (Mon–Sat) goes to</label><input id="hwto" value="' + esc(st.summaryTo) + '" placeholder="emails, separated by commas (empty = the admins)">' +
       '<div class="row" style="gap:.4rem;margin-top:.6rem;flex-wrap:wrap"><button class="btn sm" type="button" id="hwsave">Save</button><button class="btn ghost sm" type="button" id="hwprev">Preview the email</button><button class="btn ghost sm" type="button" id="hwsend">Send today’s summary now</button></div><pre id="hwpre" class="meta" style="white-space:pre-wrap;display:none;margin-top:.6rem"></pre></div></details>'; }
   el.innerHTML = h;
+  var reload = function(q){ return api("/hr-work" + q).then(function(x){ S.hw = x; ivDraw(); }); };
   el.querySelectorAll("[data-hwp]").forEach(function(b){ b.onclick = function(){ S.hwWho = b.dataset.hwp; ivDraw(); }; });
-  var fr = document.getElementById("hwfresh"); fr.onclick = function(){ fr.disabled = true; fr.textContent = "Reading the sheets…"; api("/hr-work?fresh=1").then(function(x){ S.hw = x; ivDraw(); }).catch(function(e){ fr.disabled = false; fr.textContent = "Refresh now"; fail(e); }); };
-  var ds = el.querySelector("details.ivset"); if (ds) ds.ontoggle = function(){ S.hwSet = ds.open; };
-  var sv = document.getElementById("hwsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/hr-work/settings", {method: "POST", body: {formLink: document.getElementById("hwform").value, formOwner: document.getElementById("hwown").value, summaryTo: document.getElementById("hwto").value}}).then(function(x){ toast("Saved" + (x.forms ? " – " + plural(x.forms, "application") + " found" : "")); return api("/hr-work"); }).then(function(x){ S.hw = x; ivDraw(); }).catch(function(e){ sv.disabled = false; fail(e); }); };
-  var pv = document.getElementById("hwprev"); if (pv) pv.onclick = function(){ api("/hr-work/preview").then(function(x){ var pre = document.getElementById("hwpre"); pre.textContent = x.text; pre.style.display = "block"; }).catch(fail); };
+  var di = document.getElementById("hwdate"); di.onchange = function(){ if (di.value) reload("?date=" + encodeURIComponent(di.value)).catch(fail); };
+  var tb = document.getElementById("hwtoday"); if (tb) tb.onclick = function(){ reload("").catch(fail); };
+  var fr = document.getElementById("hwfresh"); if (fr) fr.onclick = function(){ fr.disabled = true; fr.textContent = "Reading…"; reload("?fresh=1&date=" + encodeURIComponent(hw.date)).catch(function(e){ fr.disabled = false; fr.textContent = "Read it now"; fail(e); }); };
+  var ds = el.querySelectorAll("details.ivset"); if (ds.length > 1) ds[1].ontoggle = function(){ S.hwSet = ds[1].open; };
+  var sv = document.getElementById("hwsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/hr-work/settings", {method: "POST", body: {formLink: document.getElementById("hwform").value, formOwner: document.getElementById("hwown").value, summaryTo: document.getElementById("hwto").value}}).then(function(x){ toast("Saved" + (x.forms ? " – " + plural(x.forms, "application") + " found" : "")); return reload(""); }).catch(function(e){ sv.disabled = false; fail(e); }); };
+  var pv = document.getElementById("hwprev"); if (pv) pv.onclick = function(){ api("/hr-work/preview?date=" + encodeURIComponent(hw.date)).then(function(x){ var pre = document.getElementById("hwpre"); pre.textContent = x.text; pre.style.display = "block"; }).catch(fail); };
   var se = document.getElementById("hwsend"); if (se) se.onclick = function(){ se.disabled = true; api("/hr-work/send", {method: "POST"}).then(function(x){ toast("Sent to " + x.to); }).catch(function(e){ se.disabled = false; fail(e); }); };
+}
+// the gate Google Form's responses, newest first, by day (a date picks one day)
+function hwResp(el){
+  var r = S.hw.responses, f = S.hwRespDay || "";
+  var list = r.list.filter(function(x){ return !f || x.date === f; }), days = {};
+  r.list.forEach(function(x){ days[x.date] = (days[x.date] || 0) + 1; });
+  var h = '<div class="row" style="justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.6rem"><span class="meta">' + (r.title ? "<b>" + esc(r.title) + "</b> · " : "") + (r.owner ? "walk-ins count for " + esc(r.owner) + " · " : "") + (r.at ? "read " + time(r.at) + " · " : "") + '<a href="' + esc(r.link) + '" target="_blank" rel="noopener">Open the sheet</a></span>' +
+    '<span class="row" style="gap:.4rem;align-items:center;flex:0 0 auto"><input type="date" id="hwrday" value="' + esc(f) + '" style="width:auto;margin:0" aria-label="Day">' + (f ? '<button class="btn ghost sm" type="button" id="hwrall">All days</button>' : "") + "</span></div>";
+  if (r.error) h += '<p class="meta" style="color:var(--bad)">' + esc(r.error) + "</p>";
+  var dk = Object.keys(days).sort().reverse().slice(0, 10);
+  if (dk.length) h += '<p class="meta" style="margin:0 0 .5rem">' + dk.map(function(k){ return '<button class="linkbtn" type="button" data-hwrd="' + esc(k) + '">' + esc(k === S.hw.today ? "Today" : shortDate(k)) + "</button> " + days[k]; }).join(" · ") + "</p>";
+  h += list.length ? '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.88rem"><thead><tr><th style="text-align:left">Day</th><th style="text-align:left">Name</th><th style="text-align:left">Phone</th><th style="text-align:left">Position</th><th style="text-align:left">Experience</th><th style="text-align:left">Expected salary</th><th style="text-align:left">Can join</th></tr></thead><tbody>' +
+    list.map(function(x){ return "<tr><td>" + esc(x.date === S.hw.today ? "Today" : shortDate(x.date)) + "</td><td>" + esc(x.name) + "</td><td>" + (x.phone ? '<a href="tel:+' + esc(x.phone) + '">' + esc(showPhone(x.phone)) + "</a>" : "") + "</td><td>" + esc(x.role) + "</td><td>" + esc(x.exp) + "</td><td>" + esc(x.expSal) + "</td><td>" + esc(x.join) + "</td></tr>"; }).join("") + "</tbody></table></div>"
+    : '<p class="empty">' + (f ? "No applications on this day." : "No applications yet.") + "</p>";
+  el.innerHTML = h;
+  var di = document.getElementById("hwrday"); di.onchange = function(){ S.hwRespDay = di.value; hwResp(el); };
+  var al = document.getElementById("hwrall"); if (al) al.onclick = function(){ S.hwRespDay = ""; hwResp(el); };
+  el.querySelectorAll("[data-hwrd]").forEach(function(b){ b.onclick = function(){ S.hwRespDay = b.dataset.hwrd; hwResp(el); }; });
 }
 function ivForm(r){
   var d = S.iv, dlg = document.getElementById("ivdlg"), v = function(k){ return esc(r && r[k] != null ? r[k] : ""); };

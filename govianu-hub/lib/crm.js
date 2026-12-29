@@ -1834,7 +1834,8 @@ router.get('/api/hr-work', h(async (req) => {
   if (req.query.fresh || (db.settings.hrForm?.id && !db.settings.hrForm.data)) await hrFormSync();
   const people = req.u.role === 'admin' ? hrPeople() : [req.u];
   const f = db.settings.hrForm || {};
-  return { date: d, target: HW.TARGET, people: people.map((u) => hrWorkOf(u, d)),
+  return { date: d, today: today(), labels: HW.LABELS, people: people.map((u) => hrWorkOf(u, d)),
+    responses: f.id && (req.u.role === 'admin' || f.owner === req.u.id) ? { title: f.title || '', link: f.link || '', at: f.at || 0, error: f.error || '', owner: userById(f.owner)?.name || '', list: f.data?.list || [] } : null,
     settings: req.u.role === 'admin' ? { formLink: f.link || '', formOwner: f.owner || '', formTitle: f.title || '', formAt: f.at || 0, formError: f.error || '', summaryTo: db.settings.hrSummaryTo || '', hr: hrPeople().map((u) => ({ id: u.id, name: u.name })) } : null };
 }));
 router.post('/api/hr-work/settings', h(async (req) => {
@@ -1863,20 +1864,20 @@ router.post('/api/hr-work/settings', h(async (req) => {
 }));
 // the 5 pm email: every HR person's day
 function hrSummaryText(d = today()) {
-  const T = HW.TARGET, L = [];
+  const L = [], line = (c) => HW.LABELS.filter(([k]) => c[k]).map(([k, label]) => `${c[k]} ${label}`);
   const dayText = new Date(d + 'T12:00:00Z').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
   L.push(`HR work for ${dayText}`, '');
   for (const u of hrPeople()) {
-    const w = hrWorkOf(u, d), t = w.today, m = w.month;
-    L.push(`${u.name}${w.sheet ? '' : ' (no sheet linked)'}`);
-    L.push(`  Professional network: ${t.pn} new numbers added (target ${T.pn}), ${t.conn} connected / interview call fixed (target ${T.conn})${w.sheet?.size ? ` – ${w.sheet.size} numbers in the database` : ''}`);
-    L.push(`  Meetings / interview calls on the day: ${t.meet}`);
-    L.push(`  Interviews: ${t.sched} scheduled, ${t.taken} taken`);
-    if (w.form) L.push(`  Walk-in applications (gate form): ${t.forms}`);
-    if (w.calls && w.calls.calls) L.push(`  Calls: ${w.calls.calls} (${w.calls.connected} connected)`);
-    L.push(`  This month so far: ${m.pn} network, ${m.conn} connected, ${m.sched} interviews scheduled, ${m.taken} taken, ${m.meet} meetings${w.form ? `, ${m.forms} walk-in applications` : ''}`);
-    if (w.ahead) L.push(`  Coming up (from the sheet): ${w.ahead} interviews / meetings`);
-    if (w.form?.today.length) { L.push('  Walk-ins today:'); for (const x of w.form.today.slice(0, 20)) L.push(`    • ${x.name}${x.role ? ' – ' + x.role : ''}${x.exp ? ', ' + x.exp + ' exp' : ''}`); }
+    const w = hrWorkOf(u, d), t = { ...w.today };
+    if (w.calls?.calls) t.phone = w.calls.calls;
+    const today = line(t).concat(w.calls?.calls ? [`${w.calls.calls} phone calls (${w.calls.connected} connected)`] : []);
+    L.push(u.name);
+    if (today.length) for (const x of today) L.push(`  • ${x}`);
+    else L.push('  Nothing recorded in the sheet for this day.');
+    const month = line(w.month);
+    if (month.length) L.push(`  This month so far: ${month.join(', ')}`);
+    if (w.ahead) L.push(`  Coming up: ${w.ahead} interviews / meetings`);
+    if (w.form?.today.length) { L.push('  Walk-ins:'); for (const x of w.form.today.slice(0, 20)) L.push(`    – ${x.name}${x.role ? ', ' + x.role : ''}${x.exp ? ', ' + x.exp + ' experience' : ''}`); }
     L.push('');
   }
   L.push('Day by day on the dashboard (Interviews): https://hub.govianu.com/crm');
@@ -1896,7 +1897,7 @@ setInterval(() => {
   (async () => { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); await hrFormSync().catch(() => {}); await sendHrSummary(d); })().catch((e) => console.error('[hr summary]', e.message));
 }, 60_000).unref();
 router.post('/api/hr-work/send', h(async (req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); const r = await sendHrSummary(); if (!r) throw err(400, 'No one to send to'); return r; }));
-router.get('/api/hr-work/preview', h((req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); return { text: hrSummaryText() }; }));
+router.get('/api/hr-work/preview', h((req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); const d = calls.isDate(String(req.query.date || '')) ? String(req.query.date) : today(); return { text: hrSummaryText(d) }; }));
 // whose sheet: your own – or, for the admin, an HR person's (?uid= / body.uid)
 const ivWho = (req) => {
   const id = String(req.body?.uid || req.query?.uid || '');

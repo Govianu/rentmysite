@@ -3,6 +3,9 @@
 //   interviews scheduled – the interview schedule tab, per day
 //   interviews taken     – the "interviews taken" tab, per day, split by who took it (Interviewed by) and who scheduled it
 //   meetings             – the meetings tab(s), per day, and how many were held
+//   calling log          – a month tab of calls (Date, Contact, Status, Feedback, Remarks): calls made, connected (any
+//                          status but RNR / not reachable / switched off …), interviews fixed ("will attend the interview
+//                          on …"), and candidates who attended (Remarks)
 // Only counts are kept (no names or numbers), so this is light to store and safe to show.
 const IV = require('./crm-interviews');
 
@@ -33,6 +36,8 @@ function heads(rows, kind) {
       sched: f(/schedul(ed)?\s*by/i),
       conn: f(/connect|call\s*status|^status|response|picked|answered/i),
       status: f(/status|out\s*come/i),
+      feed: f(/feed\s*back/i),
+      remark: f(/remark/i),
     };
     if (kind === 'sched' && m.date < 0) m.date = f(/first\s*mention|mention|date/i);
     if (m.date >= 0) return { hi: i, m };
@@ -40,6 +45,19 @@ function heads(rows, kind) {
   return { hi: -1, m: {} };
 }
 const yes = (v) => /connect|yes|spoke|talked|interest|answer|picked|done|called/i.test(v) && !/not\s*(connect|interest|answer|picked|reach)|no\s*answer|\bno\b|busy|switch|unreach|wrong/i.test(v);
+const notConn = (v) => !v || /\brnr\b|ring|not\s*(reach|pick|answer|connect|respond)|switch|busy|no\s*(answer|response)|unreach|^nill?$|^na$|invalid|wrong|out\s*of|disconnect/i.test(v);
+// connected: the status is a call outcome (a position typed into the Status column by mistake is not)
+const spoke = (v) => !notConn(v) && /in?te?rest|call\s*back|hold|reject|select|join|attend|later|think|spoke|talk|connect|^yes|follow|schedul|walk|negotiat|expect|confirm/i.test(v);
+const fixed = (v) => /will\s*(attend|come|visit)|interview\s*(on|at|fixed|schedul)|schedul|line\s*d?\s*up/i.test(v) && !/not\s*(attend|come|interest)|already\s*(done|attended)/i.test(v);
+const attended = (v) => /attend|came|visited|selected|rejected|on\s*hold|joined|interview\s*done/i.test(v) && !/not\s*(attend|come)|will\s*attend|didn|did\s*not/i.test(v);
+const MONTH_TAB = /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*'?\d{2,4}|calling|call\s*log|daily\s*call/i;
+// a calling log: Date, a phone column and a Status column, in a month tab (or with RNRs in it)
+function callLog(rows, title) {
+  const { hi, m } = heads(rows, 'call');
+  if (hi < 0 || m.phone < 0 || m.status < 0) return false;
+  if (MONTH_TAB.test(title)) return true;
+  return rows.slice(hi + 1).filter((r) => /\brnr\b/i.test(clean(r[m.status]))).length >= 3;
+}
 const held = (v) => /held|done|taken|complet|over|closed|attended/i.test(v);
 
 // the counts for one sheet: { days: { 'YYYY-MM-DD': { pn, conn, sched, taken, meet, met } }, takenBy: { day: { name: n } }, schedBy: {...}, tabs: {kind: [titles]}, size }
@@ -53,11 +71,12 @@ function fromTabs(tabs, todayStr, seen = {}) {
   const first = !seen._, present = new Set();
   const upto = (d) => (d && todayStr && d > todayStr ? todayStr : d);
   const max = todayStr ? addDays(todayStr, 60) : '9999'; // a typo'd year far ahead is ignored
-  const bump = (d, k, n = 1) => { (out.days[d] ||= { pn: 0, conn: 0, sched: 0, taken: 0, meet: 0, met: 0 })[k] += n; };
+  const bump = (d, k, n = 1) => { (out.days[d] ||= { pn: 0, called: 0, conn: 0, sched: 0, att: 0, taken: 0, meet: 0, met: 0 })[k] += n; };
   for (const t of tabs || []) {
-    const kind = kindOf(t.title);
-    if (!kind) continue;
     const rows = (t.values || []).map((r) => (r || []).map((c) => IV.cellText(c)));
+    let kind = kindOf(t.title);
+    if (!kind && callLog(rows, t.title)) kind = 'call';
+    if (!kind) continue;
     const { hi, m } = heads(rows, kind);
     if (hi < 0) continue;
     (out.tabs[kind] ||= []).push(t.title);
@@ -84,7 +103,18 @@ function fromTabs(tabs, todayStr, seen = {}) {
       if (!d) continue;
       if (raw) cur = d;
       if (d > max || d < '2024-01-01') continue;
-      if (kind === 'pn') continue;
+      if (kind === 'call') {
+        bump(d, 'called');
+        const st = cells[m.status] || '', fb = m.feed >= 0 ? cells[m.feed] || '' : '', rm = m.remark >= 0 ? cells.slice(m.remark).join(' ') : '';
+        if (spoke(st) || fixed(fb)) bump(d, 'conn'); // an interview fixed means they spoke, whatever the Status says
+        if (fixed(fb) || fixed(st)) bump(d, 'sched');
+        if (rm && attended(rm)) {
+          // attended: on the interview's date when the feedback names one ("… on 02/12/2026", "today", "tomorrow"), else the call's
+          const x = fb.match(/(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/), iv = x ? IV.day(x[1]) : /tom+or+ow/i.test(fb) ? addDays(d, 1) : '';
+          bump(iv && iv <= max && iv >= d ? iv : d, 'att');
+        }
+        continue;
+      }
       else if (kind === 'sched') { bump(d, 'sched'); const s = m.sched >= 0 ? clean(cells[m.sched], 40) : ''; if (s) ((out.schedBy[d] ||= {})[s.toLowerCase()] = ((out.schedBy[d] || {})[s.toLowerCase()] || 0) + 1); }
       else if (kind === 'taken') {
         bump(d, 'taken');
@@ -128,20 +158,20 @@ function personDays(u, sheets, form) {
   const first = String(u.name || '').trim().split(/\s+/)[0].toLowerCase();
   const me = (n) => first && (n === first || n.split(/[\s,/&]+/).includes(first));
   const days = {};
-  const add = (d, k, n) => { if (!n) return; (days[d] ||= { pn: 0, conn: 0, sched: 0, taken: 0, meet: 0, met: 0, forms: 0 })[k] += n; };
+  const add = (d, k, n) => { if (!n) return; (days[d] ||= { pn: 0, called: 0, conn: 0, sched: 0, att: 0, taken: 0, meet: 0, met: 0, forms: 0 })[k] += n; };
   for (const [uid, w] of Object.entries(sheets)) {
     if (!w) continue;
     const own = uid === u.id;
     for (const [d, c] of Object.entries(w.days || {})) {
-      if (own) { add(d, 'pn', c.pn); add(d, 'conn', c.conn); add(d, 'meet', c.meet); add(d, 'met', c.met); }
+      if (own) for (const k of ['pn', 'called', 'conn', 'att', 'meet', 'met']) add(d, k, c[k] || 0);
       // interviews: by name when the sheet says who; otherwise the sheet's owner
       const tb = w.takenBy?.[d], sb = w.schedBy?.[d];
       const tMine = tb ? Object.entries(tb).filter(([n]) => me(n)).reduce((a, [, n]) => a + n, 0) : 0;
       const tNamed = tb ? Object.values(tb).reduce((a, n) => a + n, 0) : 0;
-      add(d, 'taken', tMine + (own ? c.taken - tNamed : 0));
+      add(d, 'taken', tMine + (own ? (c.taken || 0) - tNamed : 0));
       // scheduled: the owner's schedule tab; a "Scheduled by" name in someone else's sheet counts for that person
       const sMine = !own && sb ? Object.entries(sb).filter(([n]) => me(n)).reduce((a, [, n]) => a + n, 0) : 0;
-      add(d, 'sched', sMine + (own ? c.sched : 0));
+      add(d, 'sched', sMine + (own ? c.sched || 0 : 0));
     }
   }
   if (form) for (const [d, n] of Object.entries(form.days || {})) add(d, 'forms', n);
@@ -149,7 +179,7 @@ function personDays(u, sheets, form) {
 }
 // today, this month, till date and the last N days as a list (newest first)
 function summary(days, todayStr, n = 14) {
-  const z = () => ({ pn: 0, conn: 0, sched: 0, taken: 0, meet: 0, met: 0, forms: 0 });
+  const z = () => ({ pn: 0, called: 0, conn: 0, sched: 0, att: 0, taken: 0, meet: 0, met: 0, forms: 0 });
   const month = z(), total = z(), mk = todayStr.slice(0, 7);
   for (const [d, c] of Object.entries(days)) if (d <= todayStr) for (const k of Object.keys(month)) { total[k] += c[k] || 0; if (d.slice(0, 7) === mk) month[k] += c[k] || 0; }
   const list = [];
@@ -158,4 +188,6 @@ function summary(days, todayStr, n = 14) {
   return { today: { ...z(), ...(days[todayStr] || {}) }, month, total, days: list, ahead };
 }
 
-module.exports = { TARGET, kindOf, fromTabs, fromForm, personDays, summary, addDays };
+// what each number is called (dashboard and email), in this order
+const LABELS = [['pn', 'professional network added'], ['called', 'calls made'], ['conn', 'connected'], ['sched', 'interviews scheduled'], ['att', 'attended the interview'], ['taken', 'interviews taken'], ['meet', 'meetings / interview calls'], ['forms', 'walk-in applications (gate form)']];
+module.exports = { LABELS, TARGET, kindOf, fromTabs, fromForm, personDays, summary, addDays };
