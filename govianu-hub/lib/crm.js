@@ -1973,10 +1973,11 @@ async function leaveReport(d = today(), fresh = false) {
 }
 async function sendLeaveReport(d = today()) {
   const r = await leaveReport(d);
-  const to = db.settings.leaveReportTo || db.settings.hrSummaryTo || admins().map((a) => a.email).filter(Boolean).join(', ');
+  // HR only (not the admins), unless other addresses are set in Developer mode
+  const to = db.settings.leaveReportTo || hrPeople().map((u) => u.email).filter(Boolean).join(', ');
   if (to) await deliver(to, `Employees on leave and late in – ${LR.dmy(d)}`, r.text);
-  // WhatsApp: the admins and HR (the template joins the lines with " · ")
-  const people = [...admins(), ...hrPeople()].filter((u, i, a) => u.phone && a.findIndex((x) => x.id === u.id) === i);
+  // WhatsApp: HR only
+  const people = hrPeople().filter((u) => u.phone);
   for (const u of people) await staffReport(u, `Leave and late-in report (${LR.dmy(d)})`, r.text).catch((e) => console.error('[leave report] whatsapp', u.name, e.message));
   return { to, whatsapp: people.map((u) => u.name), ...r };
 }

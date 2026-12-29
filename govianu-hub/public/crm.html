@@ -3055,8 +3055,8 @@ function devTab(){
       '<input type="hidden" id="hwto" value="' + esc(st.summaryTo) + '">' +
       '<p class="meta" style="margin:.6rem 0 0">The HR work (interviews, professional network, meetings, walk-ins) goes in the <b>end-of-day report</b> email – no separate mail or WhatsApp.</p>' +
       '<div class="row" style="gap:.4rem;margin-top:.6rem;flex-wrap:wrap"><button class="btn sm" type="button" id="hwsave">Save</button><button class="btn ghost sm" type="button" id="hwprev">Preview the HR part</button></div>' +
-      '<label for="lrto" style="margin-top:1rem">10 am report – who is on leave and who came late (in the office format) – goes to</label><input id="lrto" value="' + esc(st.leaveTo || "") + '" placeholder="emails, separated by commas (empty = the admins)">' +
-      '<p class="meta" style="margin:.2rem 0 0">Also on WhatsApp to the admins and HR. It adds leave / late emails sent to the support mailbox by people who did not put it on the dashboard.</p>' +
+      '<label for="lrto" style="margin-top:1rem">10 am report – who is on leave and who came late (in the office format) – goes to</label><input id="lrto" value="' + esc(st.leaveTo || "") + '" placeholder="emails, separated by commas (empty = the HR people)">' +
+      '<p class="meta" style="margin:.2rem 0 0">Also on WhatsApp to HR (not the admins). It adds leave / late emails sent to the support mailbox by people who did not put it on the dashboard.</p>' +
       '<div class="row" style="gap:.4rem;margin-top:.5rem;flex-wrap:wrap"><button class="btn sm" type="button" id="lrsave">Save</button><button class="btn ghost sm" type="button" id="lrprev">Preview today’s report</button><button class="btn ghost sm" type="button" id="lrsend">Send it now</button></div><pre id="hwpre" class="meta" style="white-space:pre-wrap;display:none;margin-top:.6rem"></pre></div>';
     document.getElementById("devset").innerHTML = h;
     var reload = function(){ return api("/hr-work").then(draw); };
