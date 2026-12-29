@@ -27,6 +27,9 @@ function heads(rows, kind) {
       date: kind === 'taken' ? f(/interview\s*date|^date/i) : kind === 'sched' ? f(/^date|interview\s*date|schedul(ed)?\s*(on|for|date)|last\s*mention/i)
         : kind === 'pn' ? f(/date|latest.*call|called\s*on|^day/i, /birth|dob|join/i) : f(/date|^day/i, /birth|month/i),
       by: f(/interview(ed|er)?\s*by|taken\s*by|interviewer/i),
+      phone: f(/mobile|phone|contact\s*(no|num)|whats\s*app/i),
+      mail: f(/e-?mail/i),
+      name: f(/name/i, /^business/i),
       sched: f(/schedul(ed)?\s*by/i),
       conn: f(/connect|call\s*status|^status|response|picked|answered/i),
       status: f(/status|out\s*come/i),
@@ -39,9 +42,16 @@ function heads(rows, kind) {
 const yes = (v) => /connect|yes|spoke|talked|interest|answer|picked|done|called/i.test(v) && !/not\s*(connect|interest|answer|picked|reach)|no\s*answer|\bno\b|busy|switch|unreach|wrong/i.test(v);
 const held = (v) => /held|done|taken|complet|over|closed|attended/i.test(v);
 
-// the counts for one sheet: { days: { 'YYYY-MM-DD': { pn, conn, sched, taken, meet, met } }, takenBy: { day: { name: n } }, schedBy: {...}, tabs: {kind: [titles]} }
-function fromTabs(tabs, todayStr) {
-  const out = { days: {}, takenBy: {}, schedBy: {}, tabs: {} };
+// the counts for one sheet: { days: { 'YYYY-MM-DD': { pn, conn, sched, taken, meet, met } }, takenBy: { day: { name: n } }, schedBy: {...}, tabs: {kind: [titles]}, size }
+// Professional network (a database of numbers): `seen` (kept between syncs, one entry per number: { a: day added, c: day
+// connected }) gives the day each number first appeared and the day it was first connected – a database row has no
+// "added on" date. A row whose date column is an interview call / meeting date counts as connected the day that date
+// first appears, and as a meeting on the date itself. On the very first read, numbers already there count on their own
+// date if they have one, else on no day (so the existing database is not counted as added today).
+function fromTabs(tabs, todayStr, seen = {}) {
+  const out = { days: {}, takenBy: {}, schedBy: {}, tabs: {}, size: 0 };
+  const first = !seen._, present = new Set();
+  const upto = (d) => (d && todayStr && d > todayStr ? todayStr : d);
   const max = todayStr ? addDays(todayStr, 60) : '9999'; // a typo'd year far ahead is ignored
   const bump = (d, k, n = 1) => { (out.days[d] ||= { pn: 0, conn: 0, sched: 0, taken: 0, meet: 0, met: 0 })[k] += n; };
   for (const t of tabs || []) {
@@ -51,16 +61,30 @@ function fromTabs(tabs, todayStr) {
     const { hi, m } = heads(rows, kind);
     if (hi < 0) continue;
     (out.tabs[kind] ||= []).push(t.title);
+    const callCol = kind === 'pn' && /interview|call|meet|schedul|follow/i.test(rows[hi][m.date] || '');
     let cur = '';
     for (const r of rows.slice(hi + 1)) {
       const cells = r.map((c) => clean(c));
       if (!cells.some(Boolean)) continue;
       const raw = cells[m.date] || '';
+      if (kind === 'pn') {
+        // a database row: no date = not called yet (never the date of the row above)
+        let d = IV.day(raw); if (d && (d > max || d < '2024-01-01')) d = '';
+        const ph = m.phone >= 0 ? IV.digits(cells[m.phone]).slice(-10) : '', ml = m.mail >= 0 ? (cells[m.mail] || '').toLowerCase() : '';
+        const k = ph.length >= 8 ? ph : /@/.test(ml) ? ml : m.name >= 0 && cells[m.name] ? t.title + '|' + cells[m.name].toLowerCase() : '';
+        if (!k || present.has(k)) continue;
+        present.add(k);
+        const e = seen[k] ||= { a: d && !callCol ? upto(d) : first ? upto(d) || '' : todayStr || '', c: '' };
+        const conn = (callCol && d) || (m.conn >= 0 && yes(cells[m.conn] || ''));
+        if (conn && !e.c) e.c = d ? upto(d) : first ? '' : todayStr || '';
+        if (callCol && d) bump(d, 'meet');
+        continue;
+      }
       const d = IV.day(raw) || (raw ? '' : cur);
       if (!d) continue;
       if (raw) cur = d;
       if (d > max || d < '2024-01-01') continue;
-      if (kind === 'pn') { bump(d, 'pn'); if (m.conn >= 0 && yes(cells[m.conn] || '')) bump(d, 'conn'); }
+      if (kind === 'pn') continue;
       else if (kind === 'sched') { bump(d, 'sched'); const s = m.sched >= 0 ? clean(cells[m.sched], 40) : ''; if (s) ((out.schedBy[d] ||= {})[s.toLowerCase()] = ((out.schedBy[d] || {})[s.toLowerCase()] || 0) + 1); }
       else if (kind === 'taken') {
         bump(d, 'taken');
@@ -69,6 +93,14 @@ function fromTabs(tabs, todayStr) {
       } else if (kind === 'meet') { bump(d, 'meet'); if (m.status >= 0 && held(cells[m.status] || '')) bump(d, 'met'); }
     }
   }
+  // the network, per day, from what has been seen (a number counts once, even if it is in two tabs)
+  for (const [k, e] of Object.entries(seen)) {
+    if (k === '_' || !e) continue;
+    if (e.a) bump(e.a, 'pn');
+    if (e.c) bump(e.c, 'conn');
+  }
+  out.size = present.size;
+  if (present.size || out.tabs.pn) seen._ = 1;
   return out;
 }
 function addDays(d, n) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }

@@ -1750,7 +1750,8 @@ async function ivSyncOne(id) {
   const ivs = ivList().filter((x) => ivMine(x, u) && x.src?.sheet === src.id && x.status === 'scheduled' && x.date >= from)
     .map((x) => ({ kind: 'interview', id: x.id, date: x.date, time: x.time || '', title: x.name, detail: [x.role, x.phone && '+' + x.phone].filter(Boolean).join(' · '), tab: x.src.tab, row: x.src.row }));
   const sched = [...ivs, ...meets.filter((m) => m.date >= from)].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 300);
-  const work = HW.fromTabs((raw.tabs || []).filter((t) => !SECRET_TAB.test(t.title)), today());
+  // pnSeen: each network number and the day it first appeared / was first connected (kept between syncs)
+  const work = HW.fromTabs((raw.tabs || []).filter((t) => !SECRET_TAB.test(t.title)), today(), (src.pnSeen ||= {}));
   Object.assign(src, { at: now(), error: '', title: raw.title || src.title || '', tabs, sched, work, office: Boolean(raw.office) });
   save();
   schedMail(u, sched).catch((e) => console.error('[sched mail]', e.message));
@@ -1821,7 +1822,7 @@ function hrWorkOf(u, d = today()) {
   const s = HW.summary(HW.personDays(u, sheets, form), d);
   let cl = null; try { const t = calls.summary(u, d).totals; cl = { calls: t.calls, connected: t.connected, out: t.callsOut }; } catch { /* no calls linked */ }
   const src = ivSrc()[u.id];
-  return { id: u.id, name: u.name, ...s, calls: cl, sheet: src ? { title: src.title || '', link: src.link, at: src.at || 0, error: src.error || '', tabs: src.work?.tabs || {} } : null,
+  return { id: u.id, name: u.name, ...s, calls: cl, sheet: src ? { title: src.title || '', link: src.link, at: src.at || 0, error: src.error || '', tabs: src.work?.tabs || {}, size: src.work?.size || 0 } : null,
     form: form ? { today: form.list.filter((x) => x.date === d), recent: form.list.slice(0, 30) } : null };
 }
 router.get('/api/hr-work', h(async (req) => {
@@ -1868,9 +1869,9 @@ function hrSummaryText(d = today()) {
   for (const u of hrPeople()) {
     const w = hrWorkOf(u, d), t = w.today, m = w.month;
     L.push(`${u.name}${w.sheet ? '' : ' (no sheet linked)'}`);
-    L.push(`  Professional network: ${t.pn} new (target ${T.pn}), ${t.conn} connected (target ${T.conn})`);
+    L.push(`  Professional network: ${t.pn} new numbers added (target ${T.pn}), ${t.conn} connected / interview call fixed (target ${T.conn})${w.sheet?.size ? ` – ${w.sheet.size} numbers in the database` : ''}`);
+    L.push(`  Meetings / interview calls on the day: ${t.meet}`);
     L.push(`  Interviews: ${t.sched} scheduled, ${t.taken} taken`);
-    L.push(`  Meetings: ${t.meet}${t.met ? ` (${t.met} held)` : ''}`);
     if (w.form) L.push(`  Walk-in applications (gate form): ${t.forms}`);
     if (w.calls && w.calls.calls) L.push(`  Calls: ${w.calls.calls} (${w.calls.connected} connected)`);
     L.push(`  This month so far: ${m.pn} network, ${m.conn} connected, ${m.sched} interviews scheduled, ${m.taken} taken, ${m.meet} meetings${w.form ? `, ${m.forms} walk-in applications` : ''}`);
