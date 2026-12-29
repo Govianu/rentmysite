@@ -3016,7 +3016,8 @@ function devTab(){
     sec("devgov", "Missed calls on 8088 330 330 – who gets them, alerts") +
     sec("devsim", "WhatsApp from the team’s phones – SIMs") +
     sec("devlab", "Labour network – sheet, message, who is told") +
-    sec("devog", "Tasks, office location, check-ins and the 3-hour report");
+    sec("devog", "Tasks, office location, check-ins and the 3-hour report") +
+    sec("devoff", "Office timings and holiday today");
   ivCss(); wireOn();
   sheetLine(document.getElementById("devsheet"), true);
   ivHrSheets(document.getElementById("devhrs"));
@@ -3027,6 +3028,11 @@ function devTab(){
     devgov: function(el){ govQueue(el, true); },
     devsim: function(el){ api("/users").then(function(x){ waSimCard(el, S.me.today, x.users.filter(function(u){ return u.active; })); }).catch(fail); },
     devlab: function(el){ labourView(el, true); },
+    devoff: function(el){ api("/hr").then(function(d){ var o = d.office || {};
+      el.innerHTML = '<div class="hrinfo" style="margin:0"><div class="hrchips">' + hrChip("clock", "Office", esc(o.startTime || "9:00 AM") + " – " + esc(o.outTime)) + hrChip("login", "Log in by", esc(o.inTime), "Later than this is marked late") + hrChip("mail", "Not-logged-in email", esc(o.noLoginAt)) + (o.teams ? hrChip("team", "Team timings", esc(o.teams)) : "") + hrChip("doc", "DPRs", "open till midnight") +
+        '</div><div class="hrinfo-r"><label class="holsw" title="No reminders or late marks today"><input type="checkbox" id="devhol"' + (d.holiday ? " checked" : "") + '><span>Holiday today</span></label></div></div>';
+      document.getElementById("devhol").onchange = function(e){ api("/holiday", {method: "POST", body: {date: d.date, on: e.target.checked}}).then(function(){ toast(e.target.checked ? "Holiday – no reminders today" : "Working day"); }).catch(fail); };
+    }).catch(fail); },
     devog: function(el){ el.innerHTML = '<div id="ogset"></div>'; S.ogOpen = true; api("/worktime/ongoing").then(function(d){ ogSettings(d.settings || {}); }).catch(fail); }
   };
   Object.keys(lazy).forEach(function(id){ var dt = document.getElementById("ds-" + id); dt.addEventListener("toggle", function(e){ if (e.target === dt && dt.open && !dt.dataset.on) { dt.dataset.on = 1; lazy[id](document.getElementById(id)); } }); });
@@ -4464,7 +4470,7 @@ function hrHome(){
     V().innerHTML =
       '<div class="hrtop"><div><h1 class="hrh">' + hi + ", " + esc(S.me.me.name.replace(/\s*\(.*\)$/, "").split(" ")[0]) + '</h1><p class="hrsub">' + new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", {weekday: "long", day: "numeric", month: "long"}) + ' <span>·</span> what is happening across Govianu</p></div>' +
         '<div class="chips" role="tablist" aria-label="Period">' + [[1, "Today"], [7, "7 days"], [30, "30 days"]].map(function(x){ return '<button data-days="' + x[0] + '" aria-selected="' + (days === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div></div>" +
-      '<div class="hrinfo"><div class="hrchips">' +
+      '<div class="hrinfo devonly"><div class="hrchips">' +
         hrChip("clock", "Office", esc(d.office.startTime || "9:00 AM") + " – " + esc(d.office.outTime)) +
         hrChip("login", "Log in by", esc(d.office.inTime), "Later than this is marked late") +
         hrChip("mail", "Not-logged-in email", esc(d.office.noLoginAt)) +
@@ -4490,7 +4496,7 @@ function hrHome(){
     V().querySelectorAll("[data-go]").forEach(function(b){ b.onclick = function(){ var g = b.dataset.go; if (g === "approvals"){ S.tab = "approvals"; render(); return; } document.getElementById(g).scrollIntoView({behavior: "smooth", block: "start"}); }; });
     ["fd", "fp", "ft"].forEach(function(id){ document.getElementById(id).onchange = feedRender; });
     var pq = document.getElementById("pq"); pq.oninput = function(){ document.getElementById("pbody").innerHTML = peopleRows(d.people, pq.value); };
-    document.getElementById("hol").onchange = function(e){ api("/holiday", {method: "POST", body: {date: d.date, on: e.target.checked}}).then(function(){ toast(e.target.checked ? "Holiday – no reminders today" : "Working day"); }).catch(fail); };
+    if (document.getElementById("hol")) document.getElementById("hol").onchange = function(e){ api("/holiday", {method: "POST", body: {date: d.date, on: e.target.checked}}).then(function(){ toast(e.target.checked ? "Holiday – no reminders today" : "Working day"); }).catch(fail); };
     // HR ticks "On leave": no "not logged in" / "no DPR" emails for that person today
     document.getElementById("pbody").onchange = function(e){ var c = e.target.closest("[data-lv]"); if (!c) return; api("/leaves/mark", {method: "POST", body: {uid: c.dataset.lv, date: d.date, on: c.checked}}).then(function(){ toast(c.checked ? "Marked on leave – no emails today" : "Leave removed"); hrHome(); }).catch(fail); };
     V().onclick = function(e){
