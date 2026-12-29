@@ -10,6 +10,21 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const crypto = require('crypto');
+
+// Spam: links, betting/crypto/SEO words or foreign scripts in the name or message never reach the inbox or the CRM
+// (the bot is still told "sent", so it learns nothing). Kept in site-enquiries.jsonl with spam: true.
+const SPAM_LINK = /https?:\/\/|www\.|\[url|<a\s|\.(ru|xyz|top|click|link|shop)\b/i;
+const SPAM_WORDS = /\b(casino|betting|1xbet|bet365|crypto|bitcoin|forex|porn|sex|viagra|cialis|backlinks?|seo services?|promo ?code|bonus code|loan offer|telegram|whatsapp me at)\b/i;
+const FOREIGN = /[\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\u0E00-\u0E7F]/;
+const spamOf = (...parts) => { const t = parts.join(' '); return SPAM_LINK.test(t) ? 'link' : SPAM_WORDS.test(t) ? 'words' : FOREIGN.test(t) ? 'script' : ''; };
+// a real phone number: Indian 10 digits (6-9 first, with or without 0 / 91 in front), or an international one typed with +
+function phoneOk(raw) {
+  const d = String(raw || '').replace(/\D/g, '');
+  if (/^\s*\+/.test(String(raw || '')) && !d.startsWith('91')) return d.length >= 8 && d.length <= 14;
+  const ten = d.length === 10 ? d : d.length === 11 && d[0] === '0' ? d.slice(1) : d.length === 12 && d.startsWith('91') ? d.slice(2) : '';
+  return /^[6-9]\d{9}$/.test(ten) && !/^(\d)\1{9}$/.test(ten);
+}
 
 const LABELS = {
   x_property_type: 'Property type', x_land_area: 'Land area', x_road_width: 'Road width', x_sharing_ratio: 'Sharing ratio',
@@ -31,6 +46,32 @@ function createSiteForms(opts = {}) {
   const perIp = Number(env.SITE_FORM_PER_HOUR || 6);
   const hits = new Map(); // ip -> [times]
   let allHits = [];
+
+  // ── security check (our own captcha, no outside service): GET /site/captcha gives a small sum and a signed key;
+  // the form sends the answer back with the key. Each key works once, for 2 hours.
+  const keyFile = path.join(dataDir, 'site-captcha.key');
+  let secret = env.SITE_CAPTCHA_SECRET || '';
+  if (!secret) { try { secret = fs.readFileSync(keyFile, 'utf8').trim(); } catch { /* first run */ } }
+  if (!secret) { secret = crypto.randomBytes(32).toString('hex'); try { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(keyFile, secret, { mode: 0o600 }); } catch (e) { console.error('[site-forms] could not save the captcha key:', e.message); } }
+  const sign = (x) => crypto.createHmac('sha256', secret).update(x).digest('base64url').slice(0, 32);
+  const usedKeys = new Map(); // nonce -> expiry
+  const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  function newCaptcha() {
+    const a = 2 + crypto.randomInt(8), b = 1 + crypto.randomInt(9);
+    const exp = Math.floor(nowMs() / 1000) + 7200, nonce = crypto.randomBytes(9).toString('base64url');
+    return { q: `${a} + ${WORDS[b]}`, k: `${exp}.${nonce}.${sign(`${exp}.${nonce}.${a + b}`)}` };
+  }
+  function captchaOk(k, ans) {
+    const [exp, nonce, sig] = String(k || '').split('.');
+    const n = String(ans || '').trim();
+    if (!exp || !nonce || !sig || !/^\d{1,3}$/.test(n) || Number(exp) < nowMs() / 1000) return false;
+    const want = Buffer.from(sign(`${exp}.${nonce}.${Number(n)}`)), got = Buffer.from(sig);
+    if (want.length !== got.length || !crypto.timingSafeEqual(want, got) || usedKeys.has(nonce)) return false;
+    const t = nowMs() / 1000;
+    for (const [x, e] of usedKeys) if (e < t) usedKeys.delete(x);
+    usedKeys.set(nonce, Number(exp));
+    return true;
+  }
 
   function inbox() {
     if (env.SITE_ENQUIRY_TO) return env.SITE_ENQUIRY_TO;
@@ -60,14 +101,23 @@ function createSiteForms(opts = {}) {
   const router = express.Router();
   router.use(express.urlencoded({ extended: false, limit: '32kb', parameterLimit: 60 }));
 
+  router.get('/captcha', (req, res) => {
+    const o = String(req.get('origin') || '');
+    if (o === origin || o === origin.replace('://', '://www.')) { res.set('Access-Control-Allow-Origin', o); res.set('Vary', 'Origin'); }
+    res.set('Cache-Control', 'no-store');
+    res.json(newCaptcha());
+  });
+
   router.post('/enquiry', async (req, res) => {
     const b = req.body || {};
     const back = backUrl(b.back);
     const go = (hash) => res.redirect(303, back + hash);
     // bots: the hidden "website" box is filled in, or the form was sent within 2 seconds of the page opening
+    // (t is filled in by the page's script; a bot posting straight to us has none)
     const t = parseInt(b.t, 10);
-    if (clean(b.website) || (t && nowMs() / 1000 - t < 2)) return go('#enquiry-sent');
+    if (clean(b.website) || !t || nowMs() / 1000 - t < 3) return go('#enquiry-sent');
     if (limited(req.ip || '')) return go('#enquiry-error');
+    if (!captchaOk(b.cap_k, b.cap_a)) return go('#enquiry-check');
 
     const name = oneLine(b.gv_name, 80);
     const phone = oneLine(b.gv_phone, 20);
@@ -79,7 +129,12 @@ function createSiteForms(opts = {}) {
     const brochure = oneLine(b.gv_brochure, 80);
     const fileId = oneLine(b.gv_brochure_file, 100);
     const jv = clean(b.kind, 10) === 'jv';
-    if (!name || digits.length < 10 || digits.length > 13 || (email && !okEmail) || ((brochure || jv) && !okEmail)) return go('#enquiry-error');
+    if (!name || digits.length < 10 || digits.length > 13 || !phoneOk(phone) || (email && !okEmail) || ((brochure || jv) && !okEmail)) return go('#enquiry-error');
+    const spam = spamOf(name, msg, email, project, brochure);
+    if (spam) {
+      try { fs.mkdirSync(dataDir, { recursive: true }); fs.appendFileSync(path.join(dataDir, 'site-enquiries.jsonl'), JSON.stringify({ at: new Date(nowMs()).toISOString(), spam, name, phone, email, project, msg, page: back, ip: req.ip || '' }) + '\n'); } catch { /* ignore */ }
+      return go('#enquiry-sent');
+    }
 
     const kind = jv ? 'Joint venture proposal' : brochure ? 'Brochure request' : 'New website enquiry';
     const lines = [`Name: ${name}`, `Mobile: ${phone}`, `Email: ${email || '-'}`, `Project: ${project || '-'}`];
@@ -117,4 +172,4 @@ function createSiteForms(opts = {}) {
   return router;
 }
 
-module.exports = { createSiteForms };
+module.exports = { createSiteForms, spamOf, phoneOk };
