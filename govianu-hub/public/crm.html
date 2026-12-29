@@ -794,6 +794,7 @@ function api(path, opts){
   var get = !opts.method || opts.method === "GET", waits = get ? [1200, 2500, 4000, 6000] : [];
   var ask = function(){
     var hd = {"content-type": "application/json"}, as = tabAs();
+    if (localStorage.getItem("gvDev") === "1") hd["x-gv-dev"] = "1"; // the server allows it only for the web developer
     if (as && path !== "/login" && path !== "/accounts/switch") hd["x-crm-as"] = as;
     return fetch(API + path, {method: opts.method || "GET", headers: hd, credentials: "same-origin", body: opts.body ? JSON.stringify(opts.body) : undefined})
       .then(function(r){ if (r.status === 502 || r.status === 503 || r.status === 504) throw {busy: 1}; var b = r.headers.get("x-hub-build"); if (b) { if (!S.build) S.build = b; else if (b !== S.build) S.newBuild = 1; } return r; }, function(){ throw {busy: 1}; })
@@ -969,7 +970,7 @@ function tabsFor(){
   if (!S.me.manager && S.me.me.role === "hr") t.splice(1, 0, ["activity", "Team activity"]);
   // Interviews: after Approvals for HR / admin
   if (S.me.manager || S.me.me.role === "hr") { var ai = -1; t.forEach(function(x, i){ if (x[0] === "approvals" || x[0] === "activity") ai = i; }); t.splice(ai >= 0 ? ai + 1 : 1, 0, ["interviews", "Interviews"]); }
-  if (S.me.me.role === "admin") t.push(["dev", "Developer mode"]);
+  if (S.me.dev) t.push(["dev", "Developer mode"]); // the web developer only – not the admin
   // My drive lives under Projects in the menu
   var di = -1, pi = -1; t.forEach(function(x, i){ if (x[0] === "mydrive") di = i; });
   if (di >= 0) { var md = t.splice(di, 1)[0]; t.forEach(function(x, i){ if (x[0] === "projects") pi = i; }); t.splice(pi >= 0 ? pi + 1 : t.length, 0, md); }
@@ -997,8 +998,8 @@ function warmCache(){
 }
 function render(){
   if (!S.me) return login();
-  // settings show only in Developer mode (admin); everywhere else they are hidden
-  document.body.classList.toggle("devmode", S.me.me.role === "admin" && localStorage.getItem("gvDev") === "1");
+  // settings show only on the Developer mode page (the web developer); everywhere else they are hidden
+  document.body.classList.toggle("devmode", Boolean(S.me.devOn) && S.tab === "dev");
   if (!document.getElementById("devcss")) { var dc = document.createElement("style"); dc.id = "devcss"; dc.textContent = "body:not(.devmode) .devonly{display:none!important}"; document.head.appendChild(dc); }
   warmCache();
   var m = S.me;
@@ -1007,7 +1008,7 @@ function render(){
   app.innerHTML = '<div class="shell"><aside class="side"><div class="logo"><span class="mark">G</span><span>Govianu <span>Employees</span></span></div><span class="deptpill">' + esc(m.deptName) + '</span><span class="navlbl">Menu</span>' +
     '<nav class="tabs" role="tablist" aria-label="Menu">' + tl.map(function(t, i){ return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '"' + (t[0] === "mydrive" && tl[i - 1] && tl[i - 1][0] === "projects" ? ' class="sub"' : "") + ">" + navIcon(t[0]) + "<span>" + t[1] + "</span></button>"; }).join("") + '</nav></aside>' +
     '<div class="mainc"><header class="top"><div class="wrap">' +
-    '<div class="who"><span>' + esc(m.me.name) + (m.me.role !== "employee" ? " · " + esc(m.me.role.toUpperCase()) : "") + '</span><span class="av" title="' + esc(m.me.name) + '">' + initials(m.me.name) + '</span><button class="btn ghost sm" id="pw">My profile</button><button class="btn ghost sm" id="acc" title="Switch or add an account">' + ((m.accounts || []).length > 1 ? "Switch account (" + m.accounts.length + ")" : "+ Account") + '</button><button class="btn ghost sm" id="lo">Sign out</button></div></div></header>' + dayStrip(m) + '<main class="wrap" id="view"></main></div></div><dialog id="pf" class="pd" aria-label="My profile"></dialog>';
+    '<div class="who"><span>' + esc(m.me.name) + (m.devOn ? " · DEVELOPER MODE" : m.me.role !== "employee" ? " · " + esc(m.me.role.toUpperCase()) : "") + '</span><span class="av" title="' + esc(m.me.name) + '">' + initials(m.me.name) + '</span><button class="btn ghost sm" id="pw">My profile</button><button class="btn ghost sm" id="acc" title="Switch or add an account">' + ((m.accounts || []).length > 1 ? "Switch account (" + m.accounts.length + ")" : "+ Account") + '</button><button class="btn ghost sm" id="lo">Sign out</button></div></div></header>' + dayStrip(m) + '<main class="wrap" id="view"></main></div></div><dialog id="pf" class="pd" aria-label="My profile"></dialog>';
   wtWatch();
   document.getElementById("lo").onclick = function(){
     var a = m.attendance, bye = function(){ api("/logout", {method: "POST"}).then(function(r){ if (r.switched) { try { localStorage.setItem("crm_dept", r.dept); } catch (e) {} toast("Signed out – now using your other account"); start(); } else { S.me = null; login(); } }); };
@@ -1981,7 +1982,7 @@ function reachCard(el){
     var s = d.settings || {}, c = d.counts || {}, on = s.on;
     var setup = !d.source ? "Add GOV_REACH_SOURCE_ID (the projects sheet) to the hub .env." : !d.sheet ? "Add GOV_REACH_SHEET_ID (the new re-approach sheet) to the hub .env." : "";
     var offNums = (d.senders || []).filter(function(x){ return x.paused; }).length;
-    el.innerHTML = '<details class="card kbfold" id="reachset"' + (S.reachOpen ? " open" : "") + '><summary><b>Re-approach settings</b> ' + (on ? '<span class="pill ok">Sending</span>' : s.pausedReason ? '<span class="pill bad">Paused</span>' : '<span class="pill">Not sending</span>') + (setup || offNums || d.why || (d.sync && d.sync.error) ? ' <span class="pill warn">needs a look</span>' : "") + ' <span class="meta">· ' + (d.sentToday || 0) + " sent today · " + plural(d.total || 0, "person", "people") + ' in the list</span>' + (d.why ? '<div class="meta" style="color:var(--bad);margin:.4rem 0 0 1rem">Not sending right now: ' + esc(d.why) + '</div>' : '') + '</summary>' +
+    el.innerHTML = '<details class="card kbfold devonly" id="reachset"' + (S.reachOpen ? " open" : "") + '><summary><b>Re-approach settings</b> ' + (on ? '<span class="pill ok">Sending</span>' : s.pausedReason ? '<span class="pill bad">Paused</span>' : '<span class="pill">Not sending</span>') + (setup || offNums || d.why || (d.sync && d.sync.error) ? ' <span class="pill warn">needs a look</span>' : "") + ' <span class="meta">· ' + (d.sentToday || 0) + " sent today · " + plural(d.total || 0, "person", "people") + ' in the list</span>' + (d.why ? '<div class="meta" style="color:var(--bad);margin:.4rem 0 0 1rem">Not sending right now: ' + esc(d.why) + '</div>' : '') + '</summary>' +
       '<div class="sechead" style="margin-top:.8rem"><h2>Enquiries and site visits of the last ' + (s.months || 6) + ' months</h2>' + (d.sheet ? '<a class="linkbtn" target="_blank" rel="noopener" href="' + esc(d.sheet) + '">Open the sheet</a>' : "") + "</div>" +
       '<p class="meta" style="margin:0 0 .5rem">People who enquired (Enquiry tab) or came for a site visit (Visit tab) get a casual WhatsApp – <i>' + esc(d.opener || "") + '</i> – site visits first, then enquiries, newest first. When they reply, the assistant reminds them what they asked about or saw, casually, and turns formal once they are interested; anyone interested is given to Sales. Not interested / booked / DND are left out. Status of everyone (and which number wrote to them) is kept in the sheet.</p>' +
       (setup ? '<p class="meta" style="color:var(--warn)">' + esc(setup) + (d.serviceEmail ? " Share both sheets with " + esc(d.serviceEmail) + " (Editor for the new one)." : "") + "</p>" : "") +
@@ -2666,7 +2667,7 @@ function ivWarn(t){ var b = document.getElementById("ivsync"); if (b) { b.innerH
 // the sync line above the lists
 function ivSyncLine(d){
   if (!d.src || d.admin) return "";
-  return '<details class="ivset" style="margin:.5rem 0 0"><summary>⚙ Sheet sync' + (d.src.error ? ' <span style="color:var(--bad)">– needs attention</span>' : "") + '</summary><div class="meta" id="ivsync" style="margin:.2rem 0 .4rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">Linked to your sheet' + (d.src.title ? " <b>" + esc(d.src.title) + "</b>" : "") +
+  return '<details class="ivset devonly" style="margin:.5rem 0 0"><summary>⚙ Sheet sync' + (d.src.error ? ' <span style="color:var(--bad)">– needs attention</span>' : "") + '</summary><div class="meta" id="ivsync" style="margin:.2rem 0 .4rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center">Linked to your sheet' + (d.src.title ? " <b>" + esc(d.src.title) + "</b>" : "") +
     " – changes in the sheet come in every 10 minutes, and changes here go to the sheet." + (d.src.at ? " Last synced " + time(d.src.at) + "." : "") +
     ' <button class="linkbtn" type="button" id="ivsyncnow">Sync now</button> <a class="linkbtn" href="' + esc(d.src.link) + '" target="_blank" rel="noopener">Open the sheet</a>' +
     (d.src.error ? '<span style="color:var(--bad);flex-basis:100%">' + esc(d.src.error) + "</span>" : "") + "</div></details>";
@@ -2998,18 +2999,37 @@ function hwPane(el){
 }
 // Developer mode (admin): every setting of the dashboard in one place – nowhere else
 function devTab(){
-  var on = localStorage.getItem("gvDev") === "1";
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Developer mode</h1><p class="meta">All the dashboard’s settings: sheets and sync, emails, WhatsApp reports. Nobody else sees this page.</p></div></div>' +
-    '<section class="card"><label style="display:flex;gap:.6rem;align-items:center;margin:0;font-weight:600"><input type="checkbox" id="devon"' + (on ? " checked" : "") + ' style="width:18px;height:18px"> Show the settings inside the other pages too</label><p class="meta" style="margin:.3rem 0 0">Off: the pages show only the work. On: each page shows its own settings (calls, re-approach, labour network, SIM, ongoing tasks …) – turn it off again when done.</p>' +
-    '<p style="margin:.7rem 0 0"><button class="btn ghost sm" type="button" id="devsheet">Google sheet sync – status and key</button></p></section>' +
-    '<section class="card"><h2 style="margin:0 0 .5rem">HR sheets</h2><div id="devhrs"><p class="meta">Loading…</p></div></section>' +
-    '<section class="card"><h2 style="margin:0 0 .5rem">HR work – where the numbers come from</h2><div id="devhw"><p class="meta">Loading…</p></div></section>' +
-    '<section class="card"><h2 style="margin:0 0 .5rem">Gate form, 5 pm summary, 10 am leave report</h2><div id="devset"><p class="meta">Loading…</p></div></section>' +
-    '<section class="card"><h2 style="margin:0 0 .5rem">Interviews – the daily 3.5+ email</h2><div id="devivm"><p class="meta">Loading…</p></div></section>';
-  ivCss();
-  document.getElementById("devon").onchange = function(){ localStorage.setItem("gvDev", this.checked ? "1" : "0"); document.body.classList.toggle("devmode", this.checked); toast(this.checked ? "Settings show on the pages" : "Settings hidden on the pages"); };
-  document.getElementById("devsheet").onclick = function(){ if (typeof sheetSettings === "function") sheetSettings(); };
+  var on = Boolean(S.me.devOn);
+  var head = '<div class="hrtop"><div><h1 class="hrh">Developer mode</h1><p class="meta">Every setting of the dashboard in one place – Google sheets and sync, HR sheets, emails, WhatsApp, re-approach, missed calls, labour, office check-ins. Only the web developer sees this page; nobody sees settings anywhere else.</p></div></div>' +
+    '<section class="card"><label style="display:flex;gap:.6rem;align-items:center;margin:0;font-weight:600"><input type="checkbox" id="devon"' + (on ? " checked" : "") + ' style="width:18px;height:18px"> Developer mode is ' + (on ? "on" : "off") + '</label><p class="meta" style="margin:.3rem 0 0">' + (on ? "You see the whole dashboard as the admin does, and every setting is below. Turn it off to go back to your own dashboard." : "Turn it on to open the settings (you see the dashboard as the admin does while it is on).") + "</p></section>";
+  var wireOn = function(){ document.getElementById("devon").onchange = function(){ localStorage.setItem("gvDev", this.checked ? "1" : "0"); refreshMe(function(){ S.tab = "dev"; render(); }); }; };
+  if (!on) { V().innerHTML = head; wireOn(); return; }
+  var sec = function(id, title, open){ return '<details class="card" id="ds-' + id + '"' + (open ? " open" : "") + ' style="margin-top:.8rem"><summary style="cursor:pointer"><b>' + title + '</b></summary><div id="' + id + '" style="margin-top:.7rem"><p class="meta">Loading…</p></div></details>'; };
+  V().innerHTML = head +
+    sec("devsheet", "Google sheet – sync status, link and key", true) +
+    sec("devhrs", "HR sheets – each HR person’s sheet") +
+    sec("devhw", "HR work – which tabs the numbers come from") +
+    sec("devset", "Gate form, 5 pm HR summary, 10 am leave / late report") +
+    sec("devivm", "Interviews – the daily 3.5+ email") +
+    sec("devreach", "Re-approach – sending, numbers, sheet") +
+    sec("devpots", "Potentials – settings and daily summary") +
+    sec("devgov", "Missed calls on 8088 330 330 – who gets them, alerts") +
+    sec("devsim", "WhatsApp from the team’s phones – SIMs") +
+    sec("devlab", "Labour network – sheet, message, who is told") +
+    sec("devog", "Tasks, office location, check-ins and the 3-hour report");
+  ivCss(); wireOn();
+  sheetLine(document.getElementById("devsheet"), true);
   ivHrSheets(document.getElementById("devhrs"));
+  // the rest load when opened
+  var lazy = {
+    devreach: function(el){ reachCard(el); },
+    devpots: function(el){ reachPots(el); },
+    devgov: function(el){ govQueue(el, true); },
+    devsim: function(el){ api("/users").then(function(x){ waSimCard(el, S.me.today, x.users.filter(function(u){ return u.active; })); }).catch(fail); },
+    devlab: function(el){ labourView(el, true); },
+    devog: function(el){ el.innerHTML = '<div id="ogset"></div>'; S.ogOpen = true; api("/worktime/ongoing").then(function(d){ ogSettings(d.settings || {}); }).catch(fail); }
+  };
+  Object.keys(lazy).forEach(function(id){ var dt = document.getElementById("ds-" + id); dt.addEventListener("toggle", function(e){ if (e.target === dt && dt.open && !dt.dataset.on) { dt.dataset.on = 1; lazy[id](document.getElementById(id)); } }); });
   api("/interviews").then(function(d){ var el = document.getElementById("devivm");
     el.innerHTML = '<div class="ivauto"><span>Every day at ' + esc(d.sendAt || "6:00 PM") + ", candidates rated <b>" + (d.good || 3.5) + "+</b> overall go to the admin for rating, and the list is emailed to</span>" +
       '<input id="ivmail" value="' + esc(d.mailTo || "") + '" placeholder="emails, separated by commas (empty = the admins)"><button class="btn ghost sm" type="button" id="ivmailsave">Save</button></div>';
@@ -4449,7 +4469,7 @@ function hrHome(){
         hrChip("mail", "Not-logged-in email", esc(d.office.noLoginAt)) +
         (d.office.teams ? hrChip("team", "Team timings", esc(d.office.teams)) : "") +
         hrChip("doc", "DPRs", "open till midnight") +
-      '</div><div class="hrinfo-r"><label class="holsw" title="No reminders or late marks today"><input type="checkbox" id="hol"' + (d.holiday ? " checked" : "") + '><span>Holiday today</span></label><span class="hrsep"></span><div id="sheetline" class="sheetchip"></div></div></div>' +
+      '</div><div class="hrinfo-r"><label class="holsw" title="No reminders or late marks today"><input type="checkbox" id="hol"' + (d.holiday ? " checked" : "") + '><span>Holiday today</span></label><span class="hrsep"></span><div id="sheetline" class="sheetchip devonly"></div></div></div>' +
       '<div class="kpis">' +
         tile("Present today", k.present + '<small> / ' + k.staff + "</small>", k.onLeave ? k.onLeave + " on leave" : "", "", "people") +
         tile("DPRs today", k.dprToday + '<small> / ' + k.staff + "</small>", k.staff - k.dprToday ? (k.staff - k.dprToday) + " not sent yet" : "all sent", "", "people") +

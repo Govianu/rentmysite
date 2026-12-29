@@ -80,6 +80,8 @@ function checkPw(pw, stored) {
 // Only admins manage (all departments, approvals, attendance register, employees, calls, leads). HR people use the
 // dashboard like any other department: the HR department is theirs even if it is not ticked on their record.
 const isManager = (u) => Boolean(u && u.role === 'admin');
+// the web developer (Web Development department): in Developer mode they work as the admin – every setting lives there
+const isDev = (u) => Boolean(u && u.role !== 'admin' && u.active !== false && (u.departments || []).includes('webdev'));
 const memberOf = (u, dept) => (u.departments || []).includes(dept) || (u.role === 'hr' && dept === 'hrop');
 const homeDept = (u) => (u.departments || []).find((k) => DEPT[k]) || (u.role === 'hr' ? 'hrop' : 'all');
 const pub = (u) => u && { id: u.id, name: u.name, email: u.email, phone: u.phone || '', phones: (u.phones || []).map((p) => fmtPhone(p)), sheetName: u.sheetName || '', role: u.role, departments: u.departments || [], active: u.active !== false, removedAt: u.removedAt || null, removedBy: u.removedBy || '', joinedAt: u.joinedAt || u.createdAt, hasSheet: Boolean(u.taskSheet || u.taskSheets?.length), gmail: u.gmail?.email || '', empId: u.empId || '', designation: u.designation || '', reportsTo: u.reportsTo || '', doj: u.doj || '', weekOff: Array.isArray(u.weekOff) ? u.weekOff : [], offDays: rules.offDays(u) };
@@ -953,9 +955,11 @@ router.use('/api', (req, res, next) => {
     }
     const u = userById(s.uid);
     if (!u || u.active === false) throw new Error('signed out');
-    req.u = u; req.mgr = isManager(u);
+    // Developer mode: the web developer is seen as the admin (reads and writes still go to their own record)
+    req.dev = isDev(u) && req.get('x-gv-dev') === '1';
+    req.u = req.dev ? new Proxy(u, { get: (t, k) => (k === 'role' ? 'admin' : t[k]) }) : u; req.mgr = isManager(req.u);
     // a session from before HR stopped being a manager may still say "all departments"
-    req.dept = s.dept === 'all' && !req.mgr ? homeDept(u) : s.dept;
+    req.dept = req.dev ? 'all' : s.dept === 'all' && !req.mgr ? homeDept(u) : s.dept;
     next();
   } catch { res.status(401).json({ error: 'Please sign in' }); }
 });
@@ -999,7 +1003,7 @@ const filtered = (req) => Boolean(req.query.uid || req.query.from || req.query.t
 
 router.get('/api/me', h((req) => ({
   chromeExt: String(process.env.GOVIANU_CHROME_EXT_URL || ''), // the extension's Chrome Web Store page, once it is there
-  me: pub(req.u), accounts: accountsOut(req, req.u.id), maxAccounts: MAX_ACCOUNTS, gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
+  me: pub(req.u), dev: isDev(userById(req.u.id)), devOn: Boolean(req.dev), accounts: accountsOut(req, req.u.id), maxAccounts: MAX_ACCOUNTS, gmail: { ready: gmail.configured(), email: req.u.gmail?.rt ? req.u.gmail.email : '', lost: Boolean(req.u.gmail?.lost), error: req.u.gmail?.error || '' }, dept: req.dept, deptName: req.dept === 'all' ? 'All departments' : DEPT[req.dept]?.name, manager: req.mgr, today: today(),
   // the day starts when the person presses "Log in for the day" (and ends with "Log out for the day")
   attendance: rules.withFlags(db.attendance.find((x) => x.uid === req.u.id && x.date === today()) || null),
   onLeave: onLeave(req.u.id, today()), workingDay: rules.workingFor(req.u.id, today()), office: rules.info(req.u),
