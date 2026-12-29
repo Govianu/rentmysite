@@ -1,0 +1,129 @@
+// HR work, day by day, read from each HR person's own Google Sheet (and the walk-in job application form's responses):
+//   professional network – rows added per day in the network / database / email-list tabs (and how many were connected)
+//   interviews scheduled – the interview schedule tab, per day
+//   interviews taken     – the "interviews taken" tab, per day, split by who took it (Interviewed by) and who scheduled it
+//   meetings             – the meetings tab(s), per day, and how many were held
+// Only counts are kept (no names or numbers), so this is light to store and safe to show.
+const IV = require('./crm-interviews');
+
+const clean = (v, n = 120) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+const TARGET = { pn: 200, conn: 40 };
+
+// which kind of tab this is, from its title
+function kindOf(title) {
+  const t = String(title || '');
+  if (/interview/i.test(t) && /taken|done|conduct|held/i.test(t)) return 'taken';
+  if (/interview/i.test(t) && /sched|call|line\s*up/i.test(t)) return 'sched';
+  if (/meeting|\bmom\b/i.test(t) && !/^mom$/i.test(t.trim())) return 'meet';
+  if (/professional|network|data\s*base|database|e-?mail\s*id|contacts?/i.test(t)) return 'pn';
+  return '';
+}
+// the heading row (one of the first 6) and the column for each thing we need
+function heads(rows, kind) {
+  for (let i = 0; i < Math.min(6, rows.length); i++) {
+    const r = rows[i].map((c) => clean(c, 60));
+    const f = (re, not) => r.findIndex((c) => re.test(c) && !(not && not.test(c)));
+    const m = {
+      date: kind === 'taken' ? f(/interview\s*date|^date/i) : kind === 'sched' ? f(/^date|interview\s*date|schedul(ed)?\s*(on|for|date)|last\s*mention/i)
+        : kind === 'pn' ? f(/date|latest.*call|called\s*on|^day/i, /birth|dob|join/i) : f(/date|^day/i, /birth|month/i),
+      by: f(/interview(ed|er)?\s*by|taken\s*by|interviewer/i),
+      sched: f(/schedul(ed)?\s*by/i),
+      conn: f(/connect|call\s*status|^status|response|picked|answered/i),
+      status: f(/status|out\s*come/i),
+    };
+    if (kind === 'sched' && m.date < 0) m.date = f(/first\s*mention|mention|date/i);
+    if (m.date >= 0) return { hi: i, m };
+  }
+  return { hi: -1, m: {} };
+}
+const yes = (v) => /connect|yes|spoke|talked|interest|answer|picked|done|called/i.test(v) && !/not\s*(connect|interest|answer|picked|reach)|no\s*answer|\bno\b|busy|switch|unreach|wrong/i.test(v);
+const held = (v) => /held|done|taken|complet|over|closed|attended/i.test(v);
+
+// the counts for one sheet: { days: { 'YYYY-MM-DD': { pn, conn, sched, taken, meet, met } }, takenBy: { day: { name: n } }, schedBy: {...}, tabs: {kind: [titles]} }
+function fromTabs(tabs, todayStr) {
+  const out = { days: {}, takenBy: {}, schedBy: {}, tabs: {} };
+  const max = todayStr ? addDays(todayStr, 60) : '9999'; // a typo'd year far ahead is ignored
+  const bump = (d, k, n = 1) => { (out.days[d] ||= { pn: 0, conn: 0, sched: 0, taken: 0, meet: 0, met: 0 })[k] += n; };
+  for (const t of tabs || []) {
+    const kind = kindOf(t.title);
+    if (!kind) continue;
+    const rows = (t.values || []).map((r) => (r || []).map((c) => IV.cellText(c)));
+    const { hi, m } = heads(rows, kind);
+    if (hi < 0) continue;
+    (out.tabs[kind] ||= []).push(t.title);
+    let cur = '';
+    for (const r of rows.slice(hi + 1)) {
+      const cells = r.map((c) => clean(c));
+      if (!cells.some(Boolean)) continue;
+      const raw = cells[m.date] || '';
+      const d = IV.day(raw) || (raw ? '' : cur);
+      if (!d) continue;
+      if (raw) cur = d;
+      if (d > max || d < '2024-01-01') continue;
+      if (kind === 'pn') { bump(d, 'pn'); if (m.conn >= 0 && yes(cells[m.conn] || '')) bump(d, 'conn'); }
+      else if (kind === 'sched') { bump(d, 'sched'); const s = m.sched >= 0 ? clean(cells[m.sched], 40) : ''; if (s) ((out.schedBy[d] ||= {})[s.toLowerCase()] = ((out.schedBy[d] || {})[s.toLowerCase()] || 0) + 1); }
+      else if (kind === 'taken') {
+        bump(d, 'taken');
+        const b = m.by >= 0 ? clean(cells[m.by], 40).toLowerCase() : '';
+        if (b) (out.takenBy[d] ||= {})[b] = (out.takenBy[d][b] || 0) + 1;
+      } else if (kind === 'meet') { bump(d, 'meet'); if (m.status >= 0 && held(cells[m.status] || '')) bump(d, 'met'); }
+    }
+  }
+  return out;
+}
+function addDays(d, n) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+
+// the job application form's responses: per day, and the last few people (for the HR person who owns the form)
+function fromForm(values) {
+  const rows = (values || []).map((r) => (r || []).map((c) => clean(IV.cellText(c), 200)));
+  const head = rows[0] || [], f = (re) => head.findIndex((c) => re.test(c));
+  const col = { at: f(/timestamp/i), date: f(/^date/i), name: f(/name/i), phone: f(/phone|mobile|contact/i), role: f(/position|post|role/i), dept: f(/department/i), exp: f(/experience/i), exp2: f(/expected/i), status: f(/current\s*status/i), join: f(/join|notice/i) };
+  const days = {}, list = [];
+  for (const r of rows.slice(1)) {
+    const g = (k) => (col[k] >= 0 ? r[col[k]] || '' : '');
+    if (!g('name') && !g('phone')) continue;
+    const d = IV.day(g('at').split(' ')[0]) || IV.day(g('date'));
+    if (!d) continue;
+    days[d] = (days[d] || 0) + 1;
+    list.push({ date: d, name: g('name'), phone: IV.digits(g('phone')), role: g('role') || g('dept'), exp: g('exp'), expSal: g('exp2'), status: g('status'), join: g('join') });
+  }
+  // newest first (rows are usually oldest first; a stable sort keeps the sheet's order within a day, latest on top)
+  return { days, list: list.reverse().sort((x, y) => y.date.localeCompare(x.date)).slice(0, 150) };
+}
+
+// someone's numbers: their own sheet's counts, plus interviews they took (or scheduled) that sit in another HR sheet
+function personDays(u, sheets, form) {
+  const first = String(u.name || '').trim().split(/\s+/)[0].toLowerCase();
+  const me = (n) => first && (n === first || n.split(/[\s,/&]+/).includes(first));
+  const days = {};
+  const add = (d, k, n) => { if (!n) return; (days[d] ||= { pn: 0, conn: 0, sched: 0, taken: 0, meet: 0, met: 0, forms: 0 })[k] += n; };
+  for (const [uid, w] of Object.entries(sheets)) {
+    if (!w) continue;
+    const own = uid === u.id;
+    for (const [d, c] of Object.entries(w.days || {})) {
+      if (own) { add(d, 'pn', c.pn); add(d, 'conn', c.conn); add(d, 'meet', c.meet); add(d, 'met', c.met); }
+      // interviews: by name when the sheet says who; otherwise the sheet's owner
+      const tb = w.takenBy?.[d], sb = w.schedBy?.[d];
+      const tMine = tb ? Object.entries(tb).filter(([n]) => me(n)).reduce((a, [, n]) => a + n, 0) : 0;
+      const tNamed = tb ? Object.values(tb).reduce((a, n) => a + n, 0) : 0;
+      add(d, 'taken', tMine + (own ? c.taken - tNamed : 0));
+      // scheduled: the owner's schedule tab; a "Scheduled by" name in someone else's sheet counts for that person
+      const sMine = !own && sb ? Object.entries(sb).filter(([n]) => me(n)).reduce((a, [, n]) => a + n, 0) : 0;
+      add(d, 'sched', sMine + (own ? c.sched : 0));
+    }
+  }
+  if (form) for (const [d, n] of Object.entries(form.days || {})) add(d, 'forms', n);
+  return days;
+}
+// today, this month, till date and the last N days as a list (newest first)
+function summary(days, todayStr, n = 14) {
+  const z = () => ({ pn: 0, conn: 0, sched: 0, taken: 0, meet: 0, met: 0, forms: 0 });
+  const month = z(), total = z(), mk = todayStr.slice(0, 7);
+  for (const [d, c] of Object.entries(days)) if (d <= todayStr) for (const k of Object.keys(month)) { total[k] += c[k] || 0; if (d.slice(0, 7) === mk) month[k] += c[k] || 0; }
+  const list = [];
+  for (let i = 0; i < n; i++) { const d = addDays(todayStr, -i); list.push({ date: d, ...z(), ...(days[d] || {}) }); }
+  const ahead = Object.entries(days).filter(([d]) => d > todayStr).reduce((a, [, c]) => a + (c.sched || 0) + (c.meet || 0), 0);
+  return { today: { ...z(), ...(days[todayStr] || {}) }, month, total, days: list, ahead };
+}
+
+module.exports = { TARGET, kindOf, fromTabs, fromForm, personDays, summary, addDays };

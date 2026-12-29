@@ -1750,7 +1750,8 @@ async function ivSyncOne(id) {
   const ivs = ivList().filter((x) => ivMine(x, u) && x.src?.sheet === src.id && x.status === 'scheduled' && x.date >= from)
     .map((x) => ({ kind: 'interview', id: x.id, date: x.date, time: x.time || '', title: x.name, detail: [x.role, x.phone && '+' + x.phone].filter(Boolean).join(' · '), tab: x.src.tab, row: x.src.row }));
   const sched = [...ivs, ...meets.filter((m) => m.date >= from)].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 300);
-  Object.assign(src, { at: now(), error: '', title: raw.title || src.title || '', tabs, sched, office: Boolean(raw.office) });
+  const work = HW.fromTabs((raw.tabs || []).filter((t) => !SECRET_TAB.test(t.title)), today());
+  Object.assign(src, { at: now(), error: '', title: raw.title || src.title || '', tabs, sched, work, office: Boolean(raw.office) });
   save();
   schedMail(u, sched).catch((e) => console.error('[sched mail]', e.message));
   return { added, updated, removed, tabs: Object.keys(tabs).length, meetings: meets.length, scheduled: sched.filter((x) => x.date >= today()).length };
@@ -1795,7 +1796,106 @@ async function ivPush(x, fields, oldName) {
     delete x.sheetDirty; return '';
   } catch (e) { x.sheetDirty = true; return ivSheetErr(e); }
 }
-setInterval(() => { (async () => { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); })(); }, 10 * 60e3).unref();
+setInterval(() => { (async () => { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); await hrFormSync().catch(() => {}); })(); }, 10 * 60e3).unref();
+
+// ── HR work, day by day (lib/crm-hrwork.js): professional network added / connected, interviews scheduled / taken,
+// meetings, and walk-in job applications (the gate Google Form's responses sheet, linked in db.settings.hrForm =
+// { id, link, owner, data, at, error }). A summary for every HR person goes out once a day at 5 pm (Mon–Sat).
+const HW = require('./crm-hrwork');
+const hrPeople = () => db.users.filter((u) => u.active !== false && u.role === 'hr');
+async function hrFormSync() {
+  const f = db.settings.hrForm;
+  if (!f?.id) return null;
+  try {
+    const raw = await userSheetFetch(f.id);
+    const t = (raw.tabs || []).find((x) => /response/i.test(x.title) && !SECRET_TAB.test(x.title)) || (raw.tabs || []).find((x) => !SECRET_TAB.test(x.title));
+    Object.assign(f, { data: HW.fromForm(t?.values || []), title: raw.title || '', at: now(), error: '' });
+  } catch (e) { Object.assign(f, { at: now(), error: e.message }); }
+  save();
+  return f;
+}
+const hrFormOwner = () => db.settings.hrForm?.owner || '';
+function hrWorkOf(u, d = today()) {
+  const sheets = Object.fromEntries(Object.entries(ivSrc()).map(([id, s]) => [id, s.work || null]));
+  const f = db.settings.hrForm, form = f?.data && hrFormOwner() === u.id ? f.data : null;
+  const s = HW.summary(HW.personDays(u, sheets, form), d);
+  let cl = null; try { const t = calls.summary(u, d).totals; cl = { calls: t.calls, connected: t.connected, out: t.callsOut }; } catch { /* no calls linked */ }
+  const src = ivSrc()[u.id];
+  return { id: u.id, name: u.name, ...s, calls: cl, sheet: src ? { title: src.title || '', link: src.link, at: src.at || 0, error: src.error || '', tabs: src.work?.tabs || {} } : null,
+    form: form ? { today: form.list.filter((x) => x.date === d), recent: form.list.slice(0, 30) } : null };
+}
+router.get('/api/hr-work', h(async (req) => {
+  if (req.u.role !== 'admin' && req.u.role !== 'hr') throw err(403, 'HR or admin only');
+  const d = calls.isDate(String(req.query.date || '')) ? String(req.query.date) : today();
+  // ?fresh=1 reads the sheets now; a linked sheet not counted yet (just after an update) is read the first time
+  const ids = (req.u.role === 'admin' ? Object.keys(ivSrc()) : [req.u.id]).filter((id) => ivSrc()[id] && (req.query.fresh || !ivSrc()[id].work));
+  for (const id of ids) await ivSyncOne(id).catch(() => {});
+  if (req.query.fresh || (db.settings.hrForm?.id && !db.settings.hrForm.data)) await hrFormSync();
+  const people = req.u.role === 'admin' ? hrPeople() : [req.u];
+  const f = db.settings.hrForm || {};
+  return { date: d, target: HW.TARGET, people: people.map((u) => hrWorkOf(u, d)),
+    settings: req.u.role === 'admin' ? { formLink: f.link || '', formOwner: f.owner || '', formTitle: f.title || '', formAt: f.at || 0, formError: f.error || '', summaryTo: db.settings.hrSummaryTo || '', hr: hrPeople().map((u) => ({ id: u.id, name: u.name })) } : null };
+}));
+router.post('/api/hr-work/settings', h(async (req) => {
+  if (req.u.role !== 'admin') throw err(403, 'Admin only');
+  const b = req.body || {};
+  if (b.summaryTo !== undefined) {
+    const list = String(b.summaryTo || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (list.some((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) throw err(400, 'Check the email address');
+    db.settings.hrSummaryTo = list.join(', ');
+  }
+  if (b.formLink !== undefined) {
+    const link = String(b.formLink || '').trim();
+    if (!link) delete db.settings.hrForm;
+    else {
+      const m = link.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/) || link.match(/^([a-zA-Z0-9_-]{25,})$/);
+      if (!m) throw err(400, 'Paste the link of the form’s responses Google Sheet (not the form itself)');
+      const old = db.settings.hrForm;
+      db.settings.hrForm = { ...(old?.id === m[1] ? old : {}), id: m[1], link, owner: String(b.formOwner || old?.owner || '') };
+    }
+  }
+  if (b.formOwner !== undefined && db.settings.hrForm) db.settings.hrForm.owner = String(b.formOwner || '');
+  save();
+  const f = db.settings.hrForm ? await hrFormSync() : null;
+  if (f?.error) throw err(400, /403|permission/i.test(f.error) ? `Saved, but the sheet could not be read – share it with ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer` : 'Saved, but the sheet could not be read: ' + f.error);
+  return { ok: true, forms: f ? Object.values(f.data?.days || {}).reduce((a, n) => a + n, 0) : 0 };
+}));
+// the 5 pm email: every HR person's day
+function hrSummaryText(d = today()) {
+  const T = HW.TARGET, L = [];
+  const dayText = new Date(d + 'T12:00:00Z').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  L.push(`HR work for ${dayText}`, '');
+  for (const u of hrPeople()) {
+    const w = hrWorkOf(u, d), t = w.today, m = w.month;
+    L.push(`${u.name}${w.sheet ? '' : ' (no sheet linked)'}`);
+    L.push(`  Professional network: ${t.pn} new (target ${T.pn}), ${t.conn} connected (target ${T.conn})`);
+    L.push(`  Interviews: ${t.sched} scheduled, ${t.taken} taken`);
+    L.push(`  Meetings: ${t.meet}${t.met ? ` (${t.met} held)` : ''}`);
+    if (w.form) L.push(`  Walk-in applications (gate form): ${t.forms}`);
+    if (w.calls && w.calls.calls) L.push(`  Calls: ${w.calls.calls} (${w.calls.connected} connected)`);
+    L.push(`  This month so far: ${m.pn} network, ${m.conn} connected, ${m.sched} interviews scheduled, ${m.taken} taken, ${m.meet} meetings${w.form ? `, ${m.forms} walk-in applications` : ''}`);
+    if (w.ahead) L.push(`  Coming up (from the sheet): ${w.ahead} interviews / meetings`);
+    if (w.form?.today.length) { L.push('  Walk-ins today:'); for (const x of w.form.today.slice(0, 20)) L.push(`    • ${x.name}${x.role ? ' – ' + x.role : ''}${x.exp ? ', ' + x.exp + ' exp' : ''}`); }
+    L.push('');
+  }
+  L.push('Day by day on the dashboard (Interviews): https://hub.govianu.com/crm');
+  return L.join('\n');
+}
+async function sendHrSummary(d = today()) {
+  const to = db.settings.hrSummaryTo || admins().map((a) => a.email).filter(Boolean).join(', ');
+  if (!to || !hrPeople().length) return null;
+  await deliver(to, `HR daily summary – ${new Date(d + 'T12:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`, hrSummaryText(d));
+  return { to, sentAt: now() };
+}
+setInterval(() => {
+  const d = today(), m = require('./crm-rules').minOf(now());
+  const dow = new Date(d + 'T12:00:00Z').getUTCDay();
+  if (dow === 0 || m < 17 * 60 || m > 20 * 60 || db.notices?.[`${d}|hrsum`]) return;
+  db.notices ||= {}; db.notices[`${d}|hrsum`] = now(); save(); // once, even if the send fails
+  (async () => { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); await hrFormSync().catch(() => {}); await sendHrSummary(d); })().catch((e) => console.error('[hr summary]', e.message));
+}, 60_000).unref();
+router.post('/api/hr-work/send', h(async (req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); const r = await sendHrSummary(); if (!r) throw err(400, 'No one to send to'); return r; }));
+router.get('/api/hr-work/preview', h((req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); return { text: hrSummaryText() }; }));
 // whose sheet: your own – or, for the admin, an HR person's (?uid= / body.uid)
 const ivWho = (req) => {
   const id = String(req.body?.uid || req.query?.uid || '');

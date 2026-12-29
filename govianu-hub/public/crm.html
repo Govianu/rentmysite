@@ -2595,12 +2595,12 @@ function wtAsk(st, own){
   if (!d.open) d.showModal();
   setTimeout(function(){ var t = document.getElementById("wtdid"); if (t) t.focus(); }, 50);
 }
-/* ───────── HR → Interviews: interview calls, the admin's rating, onboarding ───────── */
+/* ───────── HR → Interviews: each HR person's work day by day, interview calls, the admin's rating ───────── */
 function interviewsTab(){
-  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Interviews</h1><p class="meta">' + (S.me.me.role === "admin" ? "Candidates HR has sent for your rating, and onboarding of the people you select." : "Interview calls, the admin’s rating, and onboarding of the people selected.") + '</p></div>' +
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Interviews</h1><p class="meta">' + (S.me.me.role === "admin" ? "What each HR person did, day by day, and the candidates they send for your rating." : "Your work day by day – professional network, interviews and meetings – and your interview calls.") + '</p></div>' +
     '<div class="row" style="gap:.5rem;flex:0 0 auto"><button class="btn ghost" id="ivimp" type="button" style="white-space:nowrap">Import from sheet</button><button class="btn" id="ivadd" type="button">+ Add interview</button></div></div><div id="ivbox"><section class="card"><p class="meta">Loading…</p></section></div><dialog id="ivdlg" class="pd" aria-label="Interview"></dialog>';
   ivCss();
-  var load = function(){ api("/interviews").then(function(d){ S.iv = d; ivDraw(); }).catch(function(e){ document.getElementById("ivbox").innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; }); };
+  var load = function(){ Promise.all([api("/interviews"), api("/hr-work").catch(function(){ return null; })]).then(function(a){ S.iv = a[0]; S.hw = a[1]; ivDraw(); }).catch(function(e){ document.getElementById("ivbox").innerHTML = '<section class="card"><p class="meta">' + esc(e.message) + "</p></section>"; }); };
   S.ivLoad = load;
   document.getElementById("ivadd").onclick = function(){ ivForm(null); };
   document.getElementById("ivimp").onclick = ivImport;
@@ -2876,17 +2876,20 @@ function ivFormsPane(el){
   }).catch(function(e){ el.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
 }
 function ivDraw(){
-  var d = S.iv, rows = d.rows, pane = S.ivPane || (d.admin ? "waiting" : "calls");
+  var d = S.iv, rows = d.rows, hw = S.hw, pane = S.ivPane || (hw ? "work" : d.admin ? "waiting" : "calls");
   if (d.admin && pane === "calls") pane = "waiting";
+  if (pane === "onboarding" || (pane === "work" && !hw)) pane = d.admin ? "waiting" : "calls";
   var ia = document.getElementById("ivimp"), ib = document.getElementById("ivadd"); if (d.admin) { if (ia) ia.remove(); if (ib) ib.remove(); }
-  var by = {calls: [], apps: [], waiting: [], onboarding: [], all: rows};
-  rows.forEach(function(r){ if (r.stage === "calls") (r.status === "applied" ? by.apps : by.calls).push(r); else if (r.stage === "waiting") by.waiting.push(r); else if (r.stage === "onboarding") by.onboarding.push(r); });
-  var panes = d.admin ? [["waiting", "Waiting for your rating"], ["onboarding", "Onboarding"], ["all", "All sent to you"], ["forms", "Forms & links"], ["labour", "Labour network"]] : [["calls", "Interview calls"], ["apps", "Website applications"], ["waiting", "Waiting for admin"], ["onboarding", "Onboarding"], ["all", "All candidates"], ["forms", "Forms & links"]].concat(d.src ? [["sheet", "My sheet"]] : []);
+  var by = {calls: [], apps: [], waiting: [], all: rows};
+  rows.forEach(function(r){ if (r.stage === "calls") (r.status === "applied" ? by.apps : by.calls).push(r); else if (r.stage === "waiting") by.waiting.push(r); });
+  var work = hw ? [["work", d.admin ? "HR team – day by day" : "My work – day by day"]] : [];
+  var panes = d.admin ? work.concat([["waiting", "Waiting for your rating"], ["all", "All sent to you"], ["forms", "Forms & links"], ["labour", "Labour network"]]) : work.concat([["calls", "Interview calls"], ["apps", "Website applications"], ["waiting", "Waiting for admin"], ["all", "All candidates"], ["forms", "Forms & links"]]).concat(d.src ? [["sheet", "My sheet"]] : []);
   var nForms = rows.filter(function(r){ return r.formsAll; }).length;
-  var tiles = d.admin ? [["waiting", by.waiting.length, "to rate"], ["onboarding", by.onboarding.length, "onboarding"], ["all", rows.length, "sent to you"], ["forms", nForms, "filled all 3 forms"], ["labour", "→", "labour network"]]
-    : [["calls", by.calls.length, "interview calls"], ["apps", by.apps.length, "new from the website"], ["waiting", by.waiting.length, "with the admin"], ["onboarding", by.onboarding.length, "onboarding"], ["forms", nForms + "/" + rows.length, "filled all 3 forms"]];
-  var hero = '<div class="hirehero"><h2>' + (d.admin ? "Hiring at Govianu" : "Hiring desk") + "</h2><p>" + (d.admin ? "Rate the candidates HR sends you. Every candidate fills 3 forms before they can be selected." : "Interview calls, the 3 forms every candidate fills, the admin’s rating and onboarding – in one place.") + '</p><div class="hstats">' +
-    tiles.map(function(t){ return '<button type="button" class="hstat' + (t[0] === pane ? " on" : "") + '" data-ivp="' + t[0] + '"><b>' + t[1] + "</b><span>" + esc(t[2]) + "</span></button>"; }).join("") + "</div></div>";
+  var me = hw && !d.admin ? hw.people[0] : null, mt = me ? me.today : null;
+  var tiles = d.admin ? (hw ? hw.people.map(function(p){ return ["work", p.today.taken + p.today.sched, p.name.split(" ")[0] + ": interviews today", p.id]; }) : []).concat([["waiting", by.waiting.length, "to rate"], ["all", rows.length, "sent to you"], ["forms", nForms, "filled all 3 forms"], ["labour", "→", "labour network"]])
+    : (mt ? [["work", mt.pn + "/" + hw.target.pn, "network added today"], ["work", mt.conn + "/" + hw.target.conn, "connected today"], ["work", mt.sched, "interviews scheduled today"], ["work", mt.taken, "interviews taken today"], ["work", mt.meet, "meetings today"]] : []).concat([["calls", by.calls.length, "interview calls"], ["apps", by.apps.length, "new from the website"]]);
+  var hero = '<div class="hirehero"><h2>' + (d.admin ? "Hiring at Govianu" : "Hiring desk") + "</h2><p>" + (d.admin ? "Each HR person’s day – network, interviews, meetings – and the candidates they send you to rate." : "Today against your targets: " + (hw ? hw.target.pn + " new professional-network numbers, " + hw.target.conn + " connected." : "")) + '</p><div class="hstats">' +
+    tiles.map(function(t){ return '<button type="button" class="hstat' + (t[0] === pane && (!t[3] || t[3] === S.hwWho) ? " on" : "") + '" data-ivp="' + t[0] + '"' + (t[3] ? ' data-hwwho="' + esc(t[3]) + '"' : "") + "><b>" + t[1] + "</b><span>" + esc(t[2]) + "</span></button>"; }).join("") + "</div></div>";
   var list = by[pane] || [], today = S.me.today; by.sheet = [];
   var card = function(r){
     var when = r.date ? (r.date === today ? "Today" : shortDate(r.date)) + (r.time ? " · " + esc(r.time) : "") : "No date";
@@ -2908,26 +2911,23 @@ function ivDraw(){
     if (d.admin && r.sentAt && !r.decision) h += '<div class="ivrate"><b>Your rating</b>' + ivStars(0, 'data-ivar="' + esc(r.id) + '"') + '<textarea placeholder="Notes (optional)" data-ivan="' + esc(r.id) + '"></textarea>' +
       (r.formsAll ? "" : '<span class="ivneed">Select needs all 3 forms – still missing ' + (3 - nd) + ". HR sends the link from the card.</span>") + '<button class="btn sm ok" type="button" data-ivdec="select" data-id="' + esc(r.id) + '"' + (r.formsAll ? "" : " disabled") + '>Select</button><button class="btn ghost sm" type="button" data-ivdec="hold" data-id="' + esc(r.id) + '">Hold</button><button class="btn ghost sm" type="button" data-ivdec="reject" data-id="' + esc(r.id) + '">Not selected</button></div>';
     if (r.decision) h += '<div class="ivrate meta">Rated by ' + esc(r.ratedBy || "admin") + " " + ivStars(r.rating, "", true) + (r.adminNotes ? " – " + esc(r.adminNotes) : "") + (d.admin ? ' <button class="linkbtn" type="button" data-ivredo="' + esc(r.id) + '">Change</button>' : "") + "</div>";
-    if (r.decision === "select") { var ob = r.onboarding || {};
-      h += '<div class="ivsteps"><b>Onboarding</b><label>Joining date <input type="date" data-ivdoj="' + esc(r.id) + '" value="' + esc(r.doj || "") + '"></label>' +
-        d.steps.map(function(s){ return '<label><input type="checkbox" data-ivstep="' + s[0] + '" data-id="' + esc(r.id) + '"' + (ob[s[0]] ? " checked" : "") + "> " + esc(s[1]) + "</label>"; }).join("") + "</div>"; }
     return h + "</div>";
   };
-  var empty = {apps: "No applications from the website yet – share the links under Forms & links.", calls: "No interview calls yet. Add one, or import them from your sheet.", waiting: d.admin ? "Nothing to rate – candidates HR sends you show here." : "Nobody is waiting for the admin’s rating.", onboarding: "Nobody to onboard – selected candidates show here.", all: d.admin ? "HR hasn’t sent you any candidates yet." : "No candidates yet."}[pane];
+  var empty = {apps: "No applications from the website yet – share the links under Forms & links.", calls: "No interview calls yet. Add one, or import them from your sheet.", waiting: d.admin ? "Nothing to rate – candidates HR sends you show here." : "Nobody is waiting for the admin’s rating.", all: d.admin ? "HR hasn’t sent you any candidates yet." : "No candidates yet."}[pane];
   var sendBar = '<div class="ivauto"><span>Every day at ' + esc(d.sendAt || "6:00 PM") + ", candidates rated <b>" + (d.good || 3.5) + "+</b> overall go to the admin for rating, and the list is emailed to</span>" +
     '<input id="ivmail" value="' + esc(d.mailTo || "") + '" placeholder="emails, separated by commas (empty = the admins)"><button class="btn ghost sm" type="button" id="ivmailsave">Save</button>' + (d.admin ? "" : '<button class="btn sm" type="button" id="ivgood">Send today’s ' + (d.good || 3.5) + "+ now</button>") + "</div>";
   // the admin: the email list and the HR sheets are settings – folded away, opened only when needed
-  var setup = pane === "labour" || pane === "forms" ? "" : d.admin ? '<details class="ivset"' + (S.ivSet ? " open" : "") + '><summary>⚙ Settings – emails and HR sheets</summary>' + sendBar + '<div id="ivhrbox"><p class="meta">Loading HR sheets…</p></div></details>' : sendBar;
+  var setup = pane === "labour" || pane === "forms" || pane === "work" ? "" : d.admin ? '<details class="ivset"' + (S.ivSet ? " open" : "") + '><summary>⚙ Settings – emails and HR sheets</summary>' + sendBar + '<div id="ivhrbox"><p class="meta">Loading HR sheets…</p></div></details>' : sendBar;
   document.getElementById("ivbox").innerHTML = '<div class="hire">' + hero + '<section class="card">' + setup + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + (by[p[0]] && p[0] !== "sheet" ? " <span>" + by[p[0]].length + "</span>" : "") + "</button>"; }).join("") + "</div>" + ivSyncLine(d) +
-    (pane === "sheet" ? '<div id="ivsheet" style="margin-top:.8rem"></div>' : pane === "labour" ? '<div id="labbox" style="margin-top:.8rem"></div>' : pane === "forms" ? '<div id="ivforms" style="margin-top:.8rem"></div>' : '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div>") + "</section></div>";
+    (pane === "work" ? '<div id="hwbox" style="margin-top:.8rem"></div>' : pane === "sheet" ? '<div id="ivsheet" style="margin-top:.8rem"></div>' : pane === "labour" ? '<div id="labbox" style="margin-top:.8rem"></div>' : pane === "forms" ? '<div id="ivforms" style="margin-top:.8rem"></div>' : '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div>") + "</section></div>";
   var box = document.getElementById("ivbox"), find = function(id){ return rows.filter(function(r){ return r.id === id; })[0]; };
-  if (pane === "forms") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; }); ivFormsPane(document.getElementById("ivforms")); return; }
+  if (pane === "forms" || pane === "work") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; if (b.dataset.hwwho) S.hwWho = b.dataset.hwwho; ivDraw(); }; }); if (pane === "work") hwPane(document.getElementById("hwbox")); else ivFormsPane(document.getElementById("ivforms")); return; }
   if (d.admin && pane !== "labour") { var ivs = box.querySelector(".ivset"); ivs.ontoggle = function(){ S.ivSet = ivs.open; if (ivs.open && !ivs.dataset.on) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }; if (ivs.open) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }
   if (pane === "labour") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; }); labourView(document.getElementById("labbox"), true); return; }
   document.getElementById("ivmailsave").onclick = function(){ var b = this; b.disabled = true; api("/interviews/settings", {method: "POST", body: {mailTo: document.getElementById("ivmail").value}}).then(function(x){ b.disabled = false; d.mailTo = x.mailTo; toast("Saved"); }).catch(function(e){ b.disabled = false; fail(e); }); };
   var ig = document.getElementById("ivgood"); if (ig) ig.onclick = function(){ ig.disabled = true; api("/interviews/send-good", {method: "POST"}).then(function(x){ toast(x.sent ? x.sent + " sent to the admin" + (x.to ? " and emailed" : "") : "Nobody new rated " + (d.good || 3.5) + "+ in the last few days"); S.ivLoad(); }).catch(function(e){ ig.disabled = false; fail(e); }); };
   var patch = function(id, body, msg){ return api("/interviews/" + encodeURIComponent(id), {method: "PATCH", body: body}).then(function(x){ var i = rows.indexOf(find(id)); rows[i] = x; if (x.sheetWarn) ivWarn(x.sheetWarn); else if (msg) toast(msg); ivDraw(); }).catch(fail); };
-  box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; ivDraw(); }; });
+  box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; if (b.dataset.hwwho) S.hwWho = b.dataset.hwwho; ivDraw(); }; });
   var sn = document.getElementById("ivsyncnow"); if (sn) sn.onclick = function(){ sn.disabled = true; sn.textContent = "Syncing…"; api("/interviews/sync", {method: "POST"}).then(function(x){ toast("Synced – " + plural(x.added, "new candidate") + ", " + plural(x.updated, "change") + " from the sheet"); S.ivLoad(); }).catch(function(e){ sn.disabled = false; sn.textContent = "Sync now"; fail(e); }); };
   if (pane === "sheet") { ivSheet(document.getElementById("ivsheet")); return; }
   if (pane === "labour") { labourView(document.getElementById("labbox"), true); return; }
@@ -2945,7 +2945,50 @@ function ivDraw(){
   }; });
   box.querySelectorAll("[data-ivredo]").forEach(function(b){ b.onclick = function(){ api("/interviews/" + encodeURIComponent(b.dataset.ivredo) + "/send", {method: "POST"}).then(function(){ S.ivPane = "waiting"; S.ivLoad(); }).catch(fail); }; });
   box.querySelectorAll("[data-ivdoj]").forEach(function(i){ i.onchange = function(){ patch(i.dataset.ivdoj, {doj: i.value}, "Joining date saved"); }; });
-  box.querySelectorAll("[data-ivstep]").forEach(function(c){ c.onchange = function(){ var o = {}; o[c.dataset.ivstep] = c.checked; patch(c.dataset.id, {onboarding: o}, "Saved"); }; });
+}
+// HR work, day by day (from each HR person's sheet): network added / connected against the daily targets, interviews
+// scheduled / taken, meetings, walk-in applications from the gate form. The admin picks the person; settings below.
+function hwPane(el){
+  var hw = S.hw, d = S.iv, T = hw.target;
+  if (!hw.people.length) { el.innerHTML = '<p class="empty">No HR people yet – give someone the HR role under Team.</p>'; return; }
+  var p = hw.people.filter(function(x){ return x.id === S.hwWho; })[0] || hw.people[0]; S.hwWho = p.id;
+  var t = p.today, m = p.month, all = p.total || {};
+  var bar = function(n, of){ var pc = Math.min(100, Math.round(100 * n / (of || 1))); return '<div style="height:6px;border-radius:9px;background:#eef1f5;margin-top:.35rem"><div style="height:6px;border-radius:9px;width:' + pc + '%;background:' + (pc >= 100 ? "#1f9d55" : pc >= 50 ? "#fcbb55" : "#e5484d") + '"></div></div>'; };
+  var tile = function(big, label, extra){ return '<div style="border:1px solid #e6e9ef;border-radius:12px;padding:.7rem .85rem;background:#fff"><b style="font-size:1.5rem;color:#13213a">' + big + '</b><div class="meta" style="margin:0">' + label + "</div>" + (extra || "") + "</div>"; };
+  var h = (d.admin ? '<div class="subtabs keep" style="margin-bottom:.7rem">' + hw.people.map(function(x){ return '<button type="button" data-hwp="' + esc(x.id) + '" aria-selected="' + (x.id === p.id) + '">' + esc(x.name) + "</button>"; }).join("") + "</div>" : "");
+  h += '<div class="row" style="justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem"><b>' + esc(p.name) + " – today</b>" +
+    '<span class="meta">' + (p.sheet ? "From " + (p.sheet.title ? "<b>" + esc(p.sheet.title) + "</b>" : "the sheet") + (p.sheet.at ? ", read " + time(p.sheet.at) : "") + ' · <a href="' + esc(p.sheet.link) + '" target="_blank" rel="noopener">Open the sheet</a>' : "No sheet linked yet – " + (d.admin ? "link it under Waiting for your rating → ⚙ Settings → HR sheets" : "use Import from sheet above")) +
+    ' <button class="linkbtn" type="button" id="hwfresh">Refresh now</button></span></div>';
+  if (p.sheet && p.sheet.error) h += '<p class="meta" style="color:var(--bad)">' + esc(p.sheet.error) + "</p>";
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.55rem;margin-bottom:.9rem">' +
+    tile(t.pn + " <small>/ " + T.pn + "</small>", "professional network added", bar(t.pn, T.pn)) + tile(t.conn + " <small>/ " + T.conn + "</small>", "connected", bar(t.conn, T.conn)) +
+    tile(t.sched, "interviews scheduled today", '<div class="meta" style="margin:.2rem 0 0">' + (all.sched || 0) + " till date</div>") + tile(t.taken, "interviews taken today", '<div class="meta" style="margin:.2rem 0 0">' + m.taken + " this month</div>") +
+    tile(t.meet, "meetings today", t.met ? '<div class="meta" style="margin:.2rem 0 0">' + t.met + " held</div>" : "") +
+    (p.form ? tile(t.forms, "walk-in applications (gate form)") : "") + (p.calls && p.calls.calls ? tile(p.calls.calls, "calls today", '<div class="meta" style="margin:.2rem 0 0">' + p.calls.connected + " connected</div>") : "") + "</div>";
+  h += '<p class="meta" style="margin:0 0 .4rem"><b>This month:</b> ' + m.pn + " network · " + m.conn + " connected · " + m.sched + " interviews scheduled · " + m.taken + " taken · " + m.meet + " meetings" + (p.form ? " · " + m.forms + " walk-ins" : "") + (p.ahead ? " · <b>" + p.ahead + "</b> coming up" : "") + "</p>";
+  var cols = [["pn", "Network added"], ["conn", "Connected"], ["sched", "Interviews scheduled"], ["taken", "Interviews taken"], ["meet", "Meetings"]].concat(p.form ? [["forms", "Walk-ins"]] : []);
+  h += '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.9rem"><thead><tr><th style="text-align:left">Day</th>' + cols.map(function(c){ return "<th>" + c[1] + "</th>"; }).join("") + "</tr></thead><tbody>" +
+    p.days.map(function(r){ var dt = new Date(r.date + "T12:00:00Z"), sun = dt.getUTCDay() === 0; return "<tr" + (sun ? ' style="opacity:.55"' : "") + "><td>" + (r.date === hw.date ? "<b>Today</b>" : esc(dt.toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"}))) + "</td>" +
+      cols.map(function(c){ var n = r[c[0]] || 0, of = c[0] === "pn" ? T.pn : c[0] === "conn" ? T.conn : 0, col = of && !sun ? (n >= of ? "#1b6b43" : "#b42318") : ""; return '<td style="text-align:center' + (col ? ";color:" + col + ";font-weight:600" : "") + '">' + (n || (of && !sun ? 0 : "–")) + (of && n ? '<span class="meta"> / ' + of + "</span>" : "") + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
+  var tabs = p.sheet && p.sheet.tabs || {}, names = {pn: "Professional network", sched: "Interviews scheduled", taken: "Interviews taken", meet: "Meetings"};
+  h += '<p class="meta" style="margin-top:.5rem">Counted from the tabs: ' + (Object.keys(names).map(function(k){ return tabs[k] ? names[k] + " ← " + tabs[k].map(esc).join(", ") : ""; }).filter(Boolean).join(" · ") || "none found yet") +
+    ". A row counts on the date in its Date column; a row with no date counts on the date above it. “Connected” counts rows whose Status / Connected column says connected, spoke, interested or yes.</p>";
+  if (p.form && p.form.recent.length) h += '<details style="margin-top:.6rem"' + (p.form.today.length ? " open" : "") + '><summary><b>Walk-in applications</b> – ' + p.form.today.length + ' today</summary><div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.88rem;margin-top:.4rem"><thead><tr><th style="text-align:left">Day</th><th style="text-align:left">Name</th><th style="text-align:left">Phone</th><th style="text-align:left">Position</th><th style="text-align:left">Experience</th><th style="text-align:left">Expected</th></tr></thead><tbody>' +
+    p.form.recent.map(function(x){ return "<tr><td>" + (x.date === hw.date ? "Today" : esc(shortDate(x.date))) + "</td><td>" + esc(x.name) + "</td><td>" + (x.phone ? '<a href="tel:+' + esc(x.phone) + '">' + esc(showPhone(x.phone)) + "</a>" : "") + "</td><td>" + esc(x.role) + "</td><td>" + esc(x.exp) + "</td><td>" + esc(x.expSal) + "</td></tr>"; }).join("") + "</tbody></table></div></details>";
+  if (d.admin && hw.settings) { var st = hw.settings;
+    h += '<details class="ivset" style="margin-top:1rem"' + (S.hwSet ? " open" : "") + '><summary>⚙ Gate form and the 5 pm email</summary><div class="ivhr">' +
+      '<label for="hwform">Job application form – its <b>responses</b> Google Sheet link</label><input id="hwform" value="' + esc(st.formLink) + '" placeholder="https://docs.google.com/spreadsheets/d/…">' +
+      '<label for="hwown">Walk-ins count for</label><select id="hwown"><option value="">–</option>' + st.hr.map(function(x){ return opt(x.id, x.name, st.formOwner); }).join("") + "</select>" +
+      (st.formError ? '<p class="meta" style="color:var(--bad)">' + esc(st.formError) + "</p>" : st.formAt ? '<p class="meta">Read ' + time(st.formAt) + (st.formTitle ? " – " + esc(st.formTitle) : "") + "</p>" : "") +
+      '<label for="hwto" style="margin-top:.6rem">Daily summary at 5 pm (Mon–Sat) goes to</label><input id="hwto" value="' + esc(st.summaryTo) + '" placeholder="emails, separated by commas (empty = the admins)">' +
+      '<div class="row" style="gap:.4rem;margin-top:.6rem;flex-wrap:wrap"><button class="btn sm" type="button" id="hwsave">Save</button><button class="btn ghost sm" type="button" id="hwprev">Preview the email</button><button class="btn ghost sm" type="button" id="hwsend">Send today’s summary now</button></div><pre id="hwpre" class="meta" style="white-space:pre-wrap;display:none;margin-top:.6rem"></pre></div></details>'; }
+  el.innerHTML = h;
+  el.querySelectorAll("[data-hwp]").forEach(function(b){ b.onclick = function(){ S.hwWho = b.dataset.hwp; ivDraw(); }; });
+  var fr = document.getElementById("hwfresh"); fr.onclick = function(){ fr.disabled = true; fr.textContent = "Reading the sheets…"; api("/hr-work?fresh=1").then(function(x){ S.hw = x; ivDraw(); }).catch(function(e){ fr.disabled = false; fr.textContent = "Refresh now"; fail(e); }); };
+  var ds = el.querySelector("details.ivset"); if (ds) ds.ontoggle = function(){ S.hwSet = ds.open; };
+  var sv = document.getElementById("hwsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/hr-work/settings", {method: "POST", body: {formLink: document.getElementById("hwform").value, formOwner: document.getElementById("hwown").value, summaryTo: document.getElementById("hwto").value}}).then(function(x){ toast("Saved" + (x.forms ? " – " + plural(x.forms, "application") + " found" : "")); return api("/hr-work"); }).then(function(x){ S.hw = x; ivDraw(); }).catch(function(e){ sv.disabled = false; fail(e); }); };
+  var pv = document.getElementById("hwprev"); if (pv) pv.onclick = function(){ api("/hr-work/preview").then(function(x){ var pre = document.getElementById("hwpre"); pre.textContent = x.text; pre.style.display = "block"; }).catch(fail); };
+  var se = document.getElementById("hwsend"); if (se) se.onclick = function(){ se.disabled = true; api("/hr-work/send", {method: "POST"}).then(function(x){ toast("Sent to " + x.to); }).catch(function(e){ se.disabled = false; fail(e); }); };
 }
 function ivForm(r){
   var d = S.iv, dlg = document.getElementById("ivdlg"), v = function(k){ return esc(r && r[k] != null ? r[k] : ""); };
