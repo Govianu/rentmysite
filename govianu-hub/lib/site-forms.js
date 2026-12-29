@@ -47,7 +47,23 @@ function createSiteForms(opts = {}) {
   const hits = new Map(); // ip -> [times]
   let allHits = [];
 
-  // ── security check (our own captcha, no outside service): GET /site/captcha gives a small sum and a signed key;
+  // ── Google reCAPTCHA ("I'm not a robot", with the picture puzzles when Google is unsure) once both keys are in .env:
+  //   RECAPTCHA_SITE_KEY / RECAPTCHA_SECRET  (google.com/recaptcha/admin, type v2 checkbox, domain govianu.com)
+  // The page asks GET /site/captcha which kind to show, so the key never has to be in the website's code.
+  const rcSite = String(env.RECAPTCHA_SITE_KEY || '').trim(), rcSecret = String(env.RECAPTCHA_SECRET || '').trim();
+  const recaptchaOn = Boolean(rcSite && rcSecret);
+  const fetchFn = opts.fetch || ((...a) => fetch(...a));
+  async function recaptchaOk(token, ip) {
+    if (!token) return false;
+    try {
+      const r = await fetchFn('https://www.google.com/recaptcha/api/siteverify', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ secret: rcSecret, response: String(token).slice(0, 4000), remoteip: ip || '' }) });
+      const j = await r.json();
+      if (!j.success) console.warn('[site-forms] reCAPTCHA said no:', (j['error-codes'] || []).join(', '));
+      return j.success === true;
+    } catch (e) { console.error('[site-forms] reCAPTCHA check failed:', e.message); return false; }
+  }
+
+  // ── fallback security check while reCAPTCHA is not set up (our own sum, no outside service): GET /site/captcha gives a small sum and a signed key;
   // the form sends the answer back with the key. Each key works once, for 2 hours.
   const keyFile = path.join(dataDir, 'site-captcha.key');
   let secret = env.SITE_CAPTCHA_SECRET || '';
@@ -105,7 +121,7 @@ function createSiteForms(opts = {}) {
     const o = String(req.get('origin') || '');
     if (o === origin || o === origin.replace('://', '://www.')) { res.set('Access-Control-Allow-Origin', o); res.set('Vary', 'Origin'); }
     res.set('Cache-Control', 'no-store');
-    res.json(newCaptcha());
+    res.json(recaptchaOn ? { recaptcha: rcSite } : newCaptcha());
   });
 
   router.post('/enquiry', async (req, res) => {
@@ -117,7 +133,7 @@ function createSiteForms(opts = {}) {
     const t = parseInt(b.t, 10);
     if (clean(b.website) || !t || nowMs() / 1000 - t < 3) return go('#enquiry-sent');
     if (limited(req.ip || '')) return go('#enquiry-error');
-    if (!captchaOk(b.cap_k, b.cap_a)) return go('#enquiry-check');
+    if (!(recaptchaOn ? await recaptchaOk(b['g-recaptcha-response'], req.ip) : captchaOk(b.cap_k, b.cap_a))) return go('#enquiry-check');
 
     const name = oneLine(b.gv_name, 80);
     const phone = oneLine(b.gv_phone, 20);
