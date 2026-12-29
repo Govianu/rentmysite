@@ -1816,13 +1816,17 @@ async function hrFormSync() {
   return f;
 }
 const hrFormOwner = () => db.settings.hrForm?.owner || '';
-function hrWorkOf(u, d = today()) {
+// fallback: nothing in their sheet for that day (no date was picked) → their last day with something, so it is never blank
+function hrWorkOf(u, d = today(), fallback = false) {
   const sheets = Object.fromEntries(Object.entries(ivSrc()).map(([id, s]) => [id, s.work || null]));
   const f = db.settings.hrForm, form = f?.data && hrFormOwner() === u.id ? f.data : null;
-  const s = HW.summary(HW.personDays(u, sheets, form, (db.settings.hrConn || {})[u.id]), d);
+  const days = HW.personDays(u, sheets, form, (db.settings.hrConn || {})[u.id]);
+  const has = (c) => c && HW.LABELS.some(([k]) => c[k] >= 1);
+  if (fallback && !has(days[d])) { const last = Object.keys(days).filter((x) => x < d && x >= HW.addDays(d, -60) && has(days[x])).sort().pop(); if (last) d = last; }
+  const s = HW.summary(days, d);
   let cl = null; try { const t = calls.summary(u, d).totals; cl = { calls: t.calls, connected: t.connected, out: t.callsOut }; } catch { /* no calls linked */ }
   const src = ivSrc()[u.id];
-  return { id: u.id, name: u.name, ...s, calls: cl, sheet: src ? { title: src.title || '', link: src.link, at: src.at || 0, error: src.error || '', tabs: src.work?.tabs || {}, size: src.work?.size || 0 } : null,
+  return { id: u.id, name: u.name, date: d, ...s, calls: cl, sheet: src ? { title: src.title || '', link: src.link, at: src.at || 0, error: src.error || '', tabs: src.work?.tabs || {}, size: src.work?.size || 0 } : null,
     form: form ? { today: form.list.filter((x) => x.date === d), recent: form.list.slice(0, 30) } : null };
 }
 router.get('/api/hr-work', h(async (req) => {
@@ -1834,7 +1838,7 @@ router.get('/api/hr-work', h(async (req) => {
   if (req.query.fresh || (db.settings.hrForm?.id && !db.settings.hrForm.data)) await hrFormSync();
   const people = req.u.role === 'admin' ? hrPeople() : [req.u];
   const f = db.settings.hrForm || {};
-  return { date: d, today: today(), labels: HW.LABELS, conn: Object.fromEntries(people.map((u) => [u.id, (db.settings.hrConn || {})[u.id] || {}])), people: people.map((u) => hrWorkOf(u, d)),
+  return { date: d, today: today(), labels: HW.LABELS, conn: Object.fromEntries(people.map((u) => [u.id, (db.settings.hrConn || {})[u.id] || {}])), people: people.map((u) => hrWorkOf(u, d, !req.query.date)),
     responses: f.id ? { title: f.title || '', link: f.link || '', at: f.at || 0, error: f.error || '', owner: userById(f.owner)?.name || '', list: f.data?.list || [] } : null,
     settings: req.u.role === 'admin' ? { formLink: f.link || '', formOwner: f.owner || '', formTitle: f.title || '', formAt: f.at || 0, formError: f.error || '', summaryTo: db.settings.hrSummaryTo || '', leaveTo: db.settings.leaveReportTo || '', hr: hrPeople().map((u) => ({ id: u.id, name: u.name })) } : null };
 }));

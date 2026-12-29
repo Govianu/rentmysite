@@ -955,6 +955,7 @@ var NAV_IC = {
   people: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   reports: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'
 };
+NAV_IC.dev = '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>';
 NAV_IC.activity = NAV_IC.ongoing; NAV_IC.mycalls = NAV_IC.calls; NAV_IC.mysheet = NAV_IC.reports; NAV_IC.team = NAV_IC.hr;
 function navIcon(k){ return '<svg class="nic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (NAV_IC[k] || '<circle cx="12" cy="12" r="3"/>') + "</svg>"; }
 function tabsFor(){
@@ -968,6 +969,7 @@ function tabsFor(){
   if (!S.me.manager && S.me.me.role === "hr") t.splice(1, 0, ["activity", "Team activity"]);
   // Interviews: after Approvals for HR / admin
   if (S.me.manager || S.me.me.role === "hr") { var ai = -1; t.forEach(function(x, i){ if (x[0] === "approvals" || x[0] === "activity") ai = i; }); t.splice(ai >= 0 ? ai + 1 : 1, 0, ["interviews", "Interviews"]); }
+  if (S.me.me.role === "admin") t.push(["dev", "Developer mode"]);
   // My drive lives under Projects in the menu
   var di = -1, pi = -1; t.forEach(function(x, i){ if (x[0] === "mydrive") di = i; });
   if (di >= 0) { var md = t.splice(di, 1)[0]; t.forEach(function(x, i){ if (x[0] === "projects") pi = i; }); t.splice(pi >= 0 ? pi + 1 : t.length, 0, md); }
@@ -995,6 +997,9 @@ function warmCache(){
 }
 function render(){
   if (!S.me) return login();
+  // settings show only in Developer mode (admin); everywhere else they are hidden
+  document.body.classList.toggle("devmode", S.me.me.role === "admin" && localStorage.getItem("gvDev") === "1");
+  if (!document.getElementById("devcss")) { var dc = document.createElement("style"); dc.id = "devcss"; dc.textContent = "body:not(.devmode) .devonly{display:none!important}"; document.head.appendChild(dc); }
   warmCache();
   var m = S.me;
   if (!tabsFor().some(function(t){ return t[0] === S.tab; }) && ["calls", "reach", "leads"].indexOf(S.tab) >= 0) S.tab = m.manager ? "hr" : "today";
@@ -1014,7 +1019,7 @@ function render(){
   document.getElementById("pw").onclick = profile;
   document.getElementById("acc").onclick = accountsMenu;
   app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }; });
-  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, ongoing: ongoingTab, activity: ongoingTab, help: helpPage, register: register, reports: reports, people: people, interviews: interviewsTab}[S.tab] || today)();
+  ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, ongoing: ongoingTab, activity: ongoingTab, help: helpPage, register: register, reports: reports, people: people, interviews: interviewsTab, dev: devTab}[S.tab] || today)();
 }
 // the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
 function needsDayIn(m){ var a = m.attendance; return m.me.role !== "admin" && m.workingDay && !m.onLeave && !(a && a.in); }
@@ -1316,7 +1321,7 @@ function waSimCard(el, date, team){
         '<div class="tw"><table class="ptable"><thead><tr><th>Person</th><th>Messages sent</th><th>Clients messaged</th><th>Clients who replied</th><th>By SIM</th></tr></thead><tbody>' +
         rows.map(function(p){ return "<tr><td><b>" + esc(p.name) + "</b></td><td>" + p.sent + "</td><td>" + p.clients + "</td><td>" + p.replied + '</td><td class="meta">' + sims(p) + "</td></tr>"; }).join("") + "</tbody></table></div>"
         : '<p class="meta"><b>No SIM linked yet.</b> Open Settings below to link one.</p>') +
-      '<details class="rpfold" style="margin-top:.8rem"><summary><b>Settings</b> <span class="meta">· link a SIM and say whose it is</span></summary>' +
+      '<details class="rpfold devonly" style="margin-top:.8rem"><summary><b>Settings</b> <span class="meta">· link a SIM and say whose it is</span></summary>' +
         '<ol class="meta" style="margin:.5rem 0 .6rem 1.1rem;padding:0"><li>In Zernio: <b>Webhooks</b> → add this address, events <b>message.sent</b> and <b>message.received</b>.</li><li>Link each SIM in Zernio (WhatsApp → existing number → “I chat from the WhatsApp Business app”, scan the QR on that phone).</li><li>Send one message from that phone – the number appears below; choose whose SIM it is.</li></ol>' +
         '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap"><input id="wahook" readonly value="' + esc(d.hook) + '" style="flex:1;min-width:260px;font-family:monospace;font-size:.8rem"><button class="btn ghost sm" id="wacopy" type="button">Copy</button><button class="btn ghost sm" id="wanew" type="button" title="The old address stops working">New address</button></div>' +
         '<p class="meta" style="margin:.3rem 0 .6rem">' + (d.testAt ? "Zernio test received " + when(d.testAt) + "." : "Keep this address private – it lets messages in.") + "</p>" +
@@ -1734,7 +1739,7 @@ function govQueue(el, mgr, all){
     // what needs a look still shows on the closed row
     var badTpl = [d.template, d.alertTemplate].some(function(t){ return t && t.status !== "approved"; }), badAl = (d.alerts || []).filter(function(x){ return x.status === "failed"; }).length;
     if (!mgr) inner = '<p class="meta" style="margin:0 0 .4rem">' + (M ? "Everyone who called 8088 330 330 or wrote to the Govianu WhatsApp, who has them and whether they were called back. Use “Reassign to…” to give a caller to someone else in Sales – they get a WhatsApp alert." : "Callers given to you. Our assistant has asked them on WhatsApp what the call was about – read the chat, then call them back.") + "</p>";
-    var fold = mgr ? '<details class="rpfold" id="govfold"' + (S.govFold ? " open" : "") + '><summary>Settings and alerts' + (badTpl ? ' <span class="pill warn">template not approved yet</span>' : "") + (badAl ? ' <span class="pill bad">' + plural(badAl, "alert") + " not delivered</span>" : "") + '</summary><div style="margin-top:.6rem">' + inner + "</div></details>" : inner;
+    var fold = mgr ? '<details class="rpfold devonly" id="govfold"' + (S.govFold ? " open" : "") + '><summary>Settings and alerts' + (badTpl ? ' <span class="pill warn">template not approved yet</span>' : "") + (badAl ? ' <span class="pill bad">' + plural(badAl, "alert") + " not delivered</span>" : "") + '</summary><div style="margin-top:.6rem">' + inner + "</div></details>" : inner;
     el.innerHTML = '<section class="card"><div class="sechead"><h2>' + (M ? "Calls on 8088 330 330 (Govianu)" : "Missed calls on 8088 330 330 (Govianu)") + '</h2><span style="display:flex;gap:1rem">' + MARKED_BTN + '<button class="linkbtn" id="govrf">Refresh</button></span></div>' +
       fold +
       (rows.length ? '<p class="lead" style="margin:.3rem 0 .6rem">' + plural(rows.length, "caller") + (open ? " · " + open + " not called back yet" : rows.some(function(r){ return r.mark; }) ? " · nobody waiting for a call back" : " · all called back") + "</p>" : "") +
@@ -1863,7 +1868,7 @@ function reachPots(el){
       (blank && team.length ? '<label for="rpall" style="margin:0">Give all ' + blank + ' not assigned to</label><select id="rpall" style="width:auto">' + opt("", "—", "") + team.map(function(u){ return opt(u.id, u.name, ""); }).join("") + "</select>" : "") +
       '<button class="btn ghost sm" id="rpprev" type="button">See the daily summary</button><button class="btn ghost sm" id="rpmail" type="button">Send it now</button>' +
       (d.mail ? '<span class="meta">Daily at ' + esc(d.mail.at) + " to " + (d.mail.to.length ? esc(d.mail.to.join(", ")) : "nobody yet") + "</span>" : "") + "</div>" : "";
-    var fold = settings || tools ? '<details class="rpfold"' + (S.rpFold ? " open" : "") + '><summary>Settings and daily summary' + (d.mail && d.mail.to.length ? ' <span class="meta">· alerts go to ' + esc(d.mail.to.join(", ")) + "</span>" : "") + (d.mail && !d.mail.to.length ? ' <span class="pill warn">nobody is told about new potentials – tick who assigns them</span>' : "") + "</summary>" + settings + tools + "</details>" : "";
+    var fold = settings || tools ? '<details class="rpfold devonly"' + (S.rpFold ? " open" : "") + '><summary>Settings and daily summary' + (d.mail && d.mail.to.length ? ' <span class="meta">· alerts go to ' + esc(d.mail.to.join(", ")) + "</span>" : "") + (d.mail && !d.mail.to.length ? ' <span class="pill warn">nobody is told about new potentials – tick who assigns them</span>' : "") + "</summary>" + settings + tools + "</details>" : "";
     rpCss();
     var calledCount = rows.length - notCalled - blank - rev;
     var hl = d.health || [], hbad = hl.filter(function(x){ return !x.phone || x.failing; });
@@ -1874,7 +1879,7 @@ function reachPots(el){
       "</tbody></table></div></details>" : "";
     el.innerHTML = '<section class="card"><div class="sechead"><h2>' + H2 + '</h2><span style="display:flex;gap:1rem">' + MARKED_BTN + '<button class="linkbtn" id="rprf">Refresh</button></span></div>' +
       '<p class="meta" style="margin:0 0 .7rem">' + (d.all ? "Earlier enquiries who replied to our WhatsApp and look interested. Choose who should call under “Assigned to” – nobody has them until you do." : "Earlier enquiries who replied to our WhatsApp and look interested – given to you. Tap a person to read the chat, then call them.") + "</p>" +
-      ((fold || health) ? '<details class="rpfold" id="rpset"' + (S.rpSet ? " open" : "") + '><summary><b>Settings</b>' + (hbad.length ? ' <span class="pill bad">alerts not reaching ' + plural(hbad.length, "person", "people") + "</span>" : "") + '</summary><div style="margin-top:.6rem;display:grid;gap:.6rem">' + fold + health + "</div></details>" : "") +
+      ((fold || health) ? '<details class="rpfold devonly" id="rpset"' + (S.rpSet ? " open" : "") + '><summary><b>Settings</b>' + (hbad.length ? ' <span class="pill bad">alerts not reaching ' + plural(hbad.length, "person", "people") + "</span>" : "") + '</summary><div style="margin-top:.6rem;display:grid;gap:.6rem">' + fold + health + "</div></details>" : "") +
       (rows.length ? '<div style="display:flex;gap:.5rem;margin:0 0 .7rem;flex-wrap:wrap"><span class="pill">' + plural(rows.length, "potential") + '</span>' + (blank ? '<span class="pill warn">' + blank + " not assigned yet</span>" : "") + (notCalled ? '<span class="pill bad">' + notCalled + " not called yet</span>" : "") + (calledCount ? '<span class="pill ok">' + calledCount + " called</span>" : "") + (rev ? '<span class="pill">' + rev + " for review</span>" : "") + "</div>" : "") +
       '<div class="tw"><table class="ptable rptab"><thead><tr><th></th><th>Person</th><th>Since</th>' + (d.all ? "<th>Assigned to</th>" : "") + "<th>Status</th><th></th></tr></thead><tbody>" +
       (rows.map(function(r){
@@ -2179,7 +2184,7 @@ function sheetSettings(){
 function sheetLine(el, withButton){
   api("/sheet").then(function(s){
     var txt = !s.connected ? "No Google Sheet connected yet" : !s.auto ? "Google Sheet: the server has no Google key yet" : s.ok === false ? "Google Sheet: " + s.error : s.at ? "Google Sheet synced " + agoShort(s.at) : "Google Sheet: first sync in a few minutes";
-    el.innerHTML = '<span class="pill ' + (s.ok === false || !s.auto ? "warn" : s.at ? "ok" : "") + '">' + esc(txt) + '</span>' + (s.url ? ' <a href="' + esc(s.url) + '" target="_blank" rel="noopener">Open sheet</a>' : "") + (withButton && s.connected ? ' · <button class="linkbtn" id="sync">Sync now</button>' : "") + (withButton && S.me.me.role === "admin" ? ' · <button class="linkbtn" id="sset" title="Sheet link and Google key">Settings</button>' : "");
+    el.innerHTML = '<span class="pill ' + (s.ok === false || !s.auto ? "warn" : s.at ? "ok" : "") + '">' + esc(txt) + '</span>' + (s.url ? ' <a href="' + esc(s.url) + '" target="_blank" rel="noopener">Open sheet</a>' : "") + (withButton && s.connected ? ' · <button class="linkbtn" id="sync">Sync now</button>' : "") + (withButton && S.me.me.role === "admin" ? ' · <button class="linkbtn devonly" id="sset" title="Sheet link and Google key">Settings</button>' : "");
     var ss = document.getElementById("sset"); if (ss) ss.onclick = sheetSettings;
     var b = document.getElementById("sync");
     if (b) b.onclick = function(){ b.disabled = true; b.textContent = "Syncing…"; api("/sheet/sync", {method: "POST"}).then(function(r){ toast(r.ok ? "Synced: " + r.pulled + " from the sheet, " + r.pushed + " to the sheet" : r.error); sheetLine(el, withButton); }).catch(function(e){ toast(e.message); sheetLine(el, withButton); }); };
@@ -2758,7 +2763,7 @@ function labourView(box, admin){
       h += '<div class="labhero' + (on ? " on" : "") + '"><div><b class="t"><span class="labdot"></span>' + (on ? "Messaging is ON" : "Messaging is OFF") + "</b><p>" + (d.why ? esc(d.why) : on ? "Workers get the WhatsApp hi through the day, Monday–Saturday 10 AM – 7 PM." : "Press Start messaging when the sheet is linked and the message is approved.") + (d.settings.pausedReason ? " · " + esc(d.settings.pausedReason) : "") + "</p></div>" +
         '<div class="labnums"><div><b>' + (d.today || 0) + "</b><span>sent today of " + d.settings.perDay + "</span></div><div><b>" + queued + "</b><span>waiting</span></div><div><b>" + (d.total - queued) + "</b><span>messaged</span></div><div><b>" + cnt("good") + "</b><span>good workers</span></div></div>" +
         (d.linked ? '<button class="btn' + (on ? " ghost" : "") + '" type="button" id="labrun">' + (on ? "Pause" : "Start messaging") + "</button>" : "") + "</div>";
-      h += '<details class="ivset"' + (!d.linked || S.labSet ? " open" : "") + ' id="labsetd"><summary>⚙ Settings – labour sheet, WhatsApp message, who is told</summary><div class="labset">' +
+      h += '<details class="ivset devonly"' + (!d.linked || S.labSet ? " open" : "") + ' id="labsetd"><summary>⚙ Settings – labour sheet, WhatsApp message, who is told</summary><div class="labset">' +
         '<div><h4>1. The labour sheet</h4><div class="ivauto" style="margin:0"><input id="lablink" placeholder="Paste the Google Sheet link" value="' + esc(d.settings.link || "") + '"><button class="btn sm" type="button" id="lablinkb">' + (d.linked ? "Update" : "Link") + "</button>" + (d.linked ? '<button class="btn ghost sm" type="button" id="labimp">Read the sheet again</button>' : "") + "</div>" +
         '<p class="meta">Share the sheet (Viewer is enough) with <b>' + esc(d.serviceEmail || "the hub’s Google account") + "</b> first." + (d.lastImport ? " Last read " + time(d.lastImport.at) + ": " + plural(d.lastImport.added, "new number") + ", " + d.lastImport.skipped.dead + " skipped (not interested / number not working), " + (d.lastImport.skipped.customer || 0) + " already our customers." : "") + (d.linked && !d.prices ? " No “Labour price list” tab found – the assistant judges rates by what is usual." : "") + "</p></div>" +
         (d.tabs.length ? '<div><h4>2. Which tabs to message</h4><p class="meta" style="margin:0 0 .3rem">Material suppliers start unticked. Each tab’s trade goes in the message, e.g. “we need a good team for plumbing work”.</p><div class="labtabs">' + d.tabs.map(function(t){ return '<label><input type="checkbox" data-labtab="' + esc(t.title) + '"' + (t.on ? " checked" : "") + "> " + esc(t.title.trim()) + (t.n != null ? ' <span class="meta">(' + t.n + ")</span>" : "") + "</label>"; }).join("") + "</div></div>" : "") +
@@ -2887,13 +2892,15 @@ function ivDraw(){
   var nForms = rows.filter(function(r){ return r.formsAll; }).length;
   // the hero: the day (date picker), and for the admin who; each number is a box – tap it to see the people behind it
   var hp = hw && hw.people.length ? hw.people.filter(function(x){ return x.id === S.hwWho; })[0] || hw.people[0] : null; if (hp) S.hwWho = hp.id;
-  var hwToday = hw && hw.date === hw.today, dayWord = hw ? (hwToday ? "today" : new Date(hw.date + "T12:00:00Z").toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"})) : "";
+  var hday = hp ? hp.date || hw.date : "", hwToday = hw && hday === hw.today, dayWord = hw ? (hwToday ? "today" : new Date(hday + "T12:00:00Z").toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"})) : "";
   var did = function(p){ var t = p.today, o = (hw.labels || []).filter(function(l){ return t[l[0]]; }).map(function(l){ return [Math.round(t[l[0]]), l[1], l[0]]; }); if (p.calls && p.calls.calls) o.push([p.calls.calls, "phone calls", ""]); return o; };
   var tiles = hp ? (did(hp).length ? did(hp).map(function(x){ return ["work", x[0], x[1], x[2]]; }) : [["work", "–", "nothing in the sheet for " + dayWord, ""]]) : [];
+  // the first box is picked when none is (its people show below)
+  if (pane === "work" && hp && !tiles.some(function(t){ return t[3] && t[3] === S.hwK; })) S.hwK = (tiles.filter(function(t){ return t[3]; })[0] || [])[3] || "";
   if (d.admin) tiles = tiles.concat([["labour", "→", "labour network"]]);
   else tiles = tiles.concat(by.apps.length ? [["apps", by.apps.length, "new from the website"]] : []);
-  var hero = '<div class="hirehero"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem;flex-wrap:wrap;position:relative;z-index:1"><div><h2>' + (d.admin ? "Hiring at Govianu" : "Hiring desk") + "</h2><p>" + (hp ? esc((d.admin ? hp.name + " – " : "What you did ") + (d.admin ? dayWord : dayWord) + ". Tap a box to see who.") : "") + "</p></div>" +
-    (hw ? '<input type="date" id="hwdate" value="' + esc(hw.date) + '" max="' + esc(hw.today) + '" aria-label="Day" style="width:auto;margin:0;background:#fff;color:#13213a;border-radius:10px">' : "") + "</div>" +
+  var hero = '<div class="hirehero"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem;flex-wrap:wrap;position:relative;z-index:1"><div><h2>' + (d.admin ? "Hiring at Govianu" : "Hiring desk") + "</h2><p>" + (hp ? esc((d.admin ? hp.name + " – " : "What you did ") + dayWord + (hw.date === hw.today && hday !== hw.today ? " (nothing in the sheet yet today – the last day with work)" : "") + ". Tap a box to see who.") : "") + "</p></div>" +
+    (hw ? '<input type="date" id="hwdate" value="' + esc(hday || hw.date) + '" max="' + esc(hw.today) + '" aria-label="Day" style="width:auto;margin:0;background:#fff;color:#13213a;border-radius:10px">' : "") + "</div>" +
     (d.admin && hw && hw.people.length > 1 ? '<div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.7rem;position:relative;z-index:1">' + hw.people.map(function(x){ return '<button type="button" data-hwp="' + esc(x.id) + '" style="border-radius:999px;padding:.3rem .9rem;border:1px solid rgba(255,255,255,.35);font:inherit;font-size:.88rem;cursor:pointer;' + (x.id === S.hwWho ? "background:#fcbb55;color:#13213a;border-color:#fcbb55;font-weight:700" : "background:transparent;color:#fff") + '">' + esc(x.name) + "</button>"; }).join("") + "</div>" : "") +
     '<div class="hstats">' +
     tiles.map(function(t){ return '<button type="button" class="hstat' + ((t[0] === "work" && pane === "work" && t[3] && t[3] === S.hwK) || (t[0] !== "work" && t[0] === pane) ? " on" : "") + '" data-ivp="' + t[0] + '"' + (t[0] === "work" ? ' data-hwk="' + esc(t[3] || "") + '"' : "") + "><b>" + t[1] + "</b><span>" + esc(t[2]) + "</span></button>"; }).join("") + "</div></div>";
@@ -2924,16 +2931,16 @@ function ivDraw(){
   var sendBar = '<div class="ivauto"><span>Every day at ' + esc(d.sendAt || "6:00 PM") + ", candidates rated <b>" + (d.good || 3.5) + "+</b> overall go to the admin for rating, and the list is emailed to</span>" +
     '<input id="ivmail" value="' + esc(d.mailTo || "") + '" placeholder="emails, separated by commas (empty = the admins)"><button class="btn ghost sm" type="button" id="ivmailsave">Save</button>' + (d.admin ? "" : '<button class="btn sm" type="button" id="ivgood">Send today’s ' + (d.good || 3.5) + "+ now</button>") + "</div>";
   // the admin: the email list and the HR sheets are settings – folded away, opened only when needed
-  var setup = pane === "labour" || pane === "forms" || pane === "work" || pane === "resp" ? "" : d.admin ? '<details class="ivset"' + (S.ivSet ? " open" : "") + '><summary>⚙ Settings – emails and HR sheets</summary>' + sendBar + '<div id="ivhrbox"><p class="meta">Loading HR sheets…</p></div></details>' : sendBar;
-  document.getElementById("ivbox").innerHTML = '<div class="hire">' + hero + '<section class="card">' + setup + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + (by[p[0]] && p[0] !== "sheet" ? " <span>" + by[p[0]].length + "</span>" : "") + "</button>"; }).join("") + "</div>" + (pane === "work" || pane === "resp" ? "" : ivSyncLine(d)) +
+  var setup = "", _old = pane === "labour" || pane === "forms" || pane === "work" || pane === "resp" ? "" : d.admin ? '<details class="ivset"' + (S.ivSet ? " open" : "") + '><summary>⚙ Settings – emails and HR sheets</summary>' + sendBar + '<div id="ivhrbox"><p class="meta">Loading HR sheets…</p></div></details>' : sendBar;
+  document.getElementById("ivbox").innerHTML = '<div class="hire">' + hero + '<section class="card">' + setup + '<div class="subtabs keep" role="tablist">' + panes.map(function(p){ return '<button role="tab" data-ivp="' + p[0] + '" aria-selected="' + (p[0] === pane) + '">' + p[1] + (by[p[0]] && p[0] !== "sheet" ? " <span>" + by[p[0]].length + "</span>" : "") + "</button>"; }).join("") + "</div>" +
     (pane === "work" || pane === "resp" ? '<div id="hwbox" style="margin-top:.8rem"></div>' : pane === "sheet" ? '<div id="ivsheet" style="margin-top:.8rem"></div>' : pane === "labour" ? '<div id="labbox" style="margin-top:.8rem"></div>' : pane === "forms" ? '<div id="ivforms" style="margin-top:.8rem"></div>' : '<div class="ivl" style="margin-top:.8rem">' + (list.map(card).join("") || '<p class="empty">' + empty + "</p>") + "</div>") + "</section></div>";
   var box = document.getElementById("ivbox"), find = function(id){ return rows.filter(function(r){ return r.id === id; })[0]; };
   var hdi = document.getElementById("hwdate"); if (hdi) hdi.onchange = function(){ if (hdi.value) api("/hr-work?date=" + encodeURIComponent(hdi.value)).then(function(x){ S.hw = x; ivDraw(); }).catch(fail); };
   box.querySelectorAll(".hirehero [data-hwp]").forEach(function(b){ b.onclick = function(){ S.hwWho = b.dataset.hwp; S.hwK = ""; S.ivPane = "work"; ivDraw(); }; });
   if (pane === "forms" || pane === "work" || pane === "resp") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; if (b.dataset.hwk != null) S.hwK = b.dataset.hwk === S.hwK && b.classList.contains("on") ? "" : b.dataset.hwk; ivDraw(); }; }); if (pane === "work") hwPane(document.getElementById("hwbox")); else if (pane === "resp") hwResp(document.getElementById("hwbox")); else ivFormsPane(document.getElementById("ivforms")); return; }
-  if (d.admin && pane !== "labour") { var ivs = box.querySelector(".ivset"); ivs.ontoggle = function(){ S.ivSet = ivs.open; if (ivs.open && !ivs.dataset.on) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }; if (ivs.open) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }
+  if (false) { var ivs = box.querySelector(".ivset"); ivs.ontoggle = function(){ S.ivSet = ivs.open; if (ivs.open && !ivs.dataset.on) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }; if (ivs.open) { ivs.dataset.on = 1; ivHrSheets(document.getElementById("ivhrbox")); } }
   if (pane === "labour") { box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; if (b.dataset.hwk != null) S.hwK = b.dataset.hwk; ivDraw(); }; }); labourView(document.getElementById("labbox"), true); return; }
-  document.getElementById("ivmailsave").onclick = function(){ var b = this; b.disabled = true; api("/interviews/settings", {method: "POST", body: {mailTo: document.getElementById("ivmail").value}}).then(function(x){ b.disabled = false; d.mailTo = x.mailTo; toast("Saved"); }).catch(function(e){ b.disabled = false; fail(e); }); };
+  if (document.getElementById("ivmailsave")) document.getElementById("ivmailsave").onclick = function(){ var b = this; b.disabled = true; api("/interviews/settings", {method: "POST", body: {mailTo: document.getElementById("ivmail").value}}).then(function(x){ b.disabled = false; d.mailTo = x.mailTo; toast("Saved"); }).catch(function(e){ b.disabled = false; fail(e); }); };
   var ig = document.getElementById("ivgood"); if (ig) ig.onclick = function(){ ig.disabled = true; api("/interviews/send-good", {method: "POST"}).then(function(x){ toast(x.sent ? x.sent + " sent to the admin" + (x.to ? " and emailed" : "") : "Nobody new rated " + (d.good || 3.5) + "+ in the last few days"); S.ivLoad(); }).catch(function(e){ ig.disabled = false; fail(e); }); };
   var patch = function(id, body, msg){ return api("/interviews/" + encodeURIComponent(id), {method: "PATCH", body: body}).then(function(x){ var i = rows.indexOf(find(id)); rows[i] = x; if (x.sheetWarn) ivWarn(x.sheetWarn); else if (msg) toast(msg); ivDraw(); }).catch(fail); };
   box.querySelectorAll("[data-ivp]").forEach(function(b){ b.onclick = function(){ S.ivPane = b.dataset.ivp; if (b.dataset.hwk != null) S.hwK = b.dataset.hwk === S.hwK && b.classList.contains("on") ? "" : b.dataset.hwk; ivDraw(); }; });
@@ -2961,19 +2968,67 @@ function hwPane(el){
   var hw = S.hw, d = S.iv, L = hw.labels || [];
   if (!hw.people.length) { el.innerHTML = '<p class="empty">No HR people yet – give someone the HR role under Team.</p>'; return; }
   var p = hw.people.filter(function(x){ return x.id === S.hwWho; })[0] || hw.people[0]; S.hwWho = p.id;
-  var isToday = hw.date === hw.today, cv = (hw.conn || {})[p.id] || {};
+  var day = p.date || hw.date, isToday = day === hw.today, cv = (hw.conn || {})[p.id] || {};
   var dayName = function(x){ return x === hw.today ? "Today" : new Date(x + "T12:00:00Z").toLocaleDateString("en-IN", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"}); };
-  // connected: typed in by the HR person until calls are tracked from the phone
-  var h = '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap;margin:0 0 .9rem;background:#f5f7fb;border-radius:10px;padding:.55rem .8rem"><label for="hwconn" style="margin:0;font-weight:600">' + (d.admin ? esc(p.name.split(" ")[0]) + "’s connected" : "Connected") + " calls on " + esc(isToday ? "today" : dayName(hw.date)) + '</label><input id="hwconn" type="number" min="0" inputmode="numeric" value="' + esc(cv[hw.date] != null ? cv[hw.date] : "") + '" placeholder="how many" style="width:120px;margin:0"><button class="btn sm" type="button" id="hwconnsave">Save</button><span class="meta">' + (d.admin ? "As told by " + esc(p.name.split(" ")[0]) + "." : "How many people you actually spoke to – type it in at the end of the day.") + "</span></div>";
+  var h = "";
+  // connected: typed in by the HR person themselves (until calls are tracked from the phone)
+  if (!d.admin) h += '<div class="row" style="gap:.5rem;align-items:center;flex-wrap:wrap;margin:0 0 .9rem;background:#f5f7fb;border-radius:10px;padding:.55rem .8rem"><label for="hwconn" style="margin:0;font-weight:600">Connected calls on ' + esc(isToday ? "today" : dayName(day)) + '</label><input id="hwconn" type="number" min="0" inputmode="numeric" value="' + esc(cv[day] != null ? cv[day] : "") + '" placeholder="how many" style="width:120px;margin:0"><button class="btn sm" type="button" id="hwconnsave">Save</button><span class="meta">How many people you actually spoke to.</span></div>';
   h += '<div id="hwlist"><p class="meta">Loading…</p></div>';
+  el.innerHTML = h;
+  var cs = document.getElementById("hwconnsave"); if (cs) cs.onclick = function(){ cs.disabled = true; api("/hr-work/connected", {method: "POST", body: {uid: p.id, date: day, n: document.getElementById("hwconn").value}}).then(function(){ toast("Saved"); return api("/hr-work?date=" + encodeURIComponent(day)); }).then(function(x){ S.hw = x; ivDraw(); }).catch(function(e){ cs.disabled = false; fail(e); }); };
+  var box = document.getElementById("hwlist"), k = S.hwK || "", label = (L.filter(function(l){ return l[0] === k; })[0] || ["", ""])[1];
+  var table = function(items, cols){ return '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.9rem;margin-top:.4rem"><thead><tr><th style="text-align:left;width:2.5rem">#</th>' + cols.map(function(c){ return '<th style="text-align:left">' + c + "</th>"; }).join("") + "</tr></thead><tbody>" + items.join("") + "</tbody></table></div>"; };
+  var phoneLink = function(ph){ return ph ? '<a href="tel:+91' + esc(String(ph).slice(-10)) + '">' + esc(String(ph).slice(-10).replace(/(\d{5})(\d{5})$/, "$1 $2")) + "</a>" : ""; };
+  if (k === "conn" && cv[day] != null) {
+    box.innerHTML = '<div class="ivhr"><b>' + esc(dayName(day)) + " – " + cv[day] + ' connected calls</b><p class="meta" style="margin:.2rem 0 0">Typed in by ' + esc(p.name.split(" ")[0]) + ". The names come once calls are tracked from the phone.</p></div>";
+  } else if (k && label) {
+    // the box that is picked: the people behind that number, from the sheet
+    api("/hr-work/list?uid=" + encodeURIComponent(p.id) + "&date=" + encodeURIComponent(day) + "&k=" + encodeURIComponent(k)).then(function(x){
+      box.innerHTML = '<div class="ivhr"><b>' + esc(dayName(day)) + " – " + x.items.length + " " + esc(label) + "</b>" +
+        (x.items.length ? table(x.items.map(function(it, i){ return "<tr><td>" + (i + 1) + "</td><td>" + esc(it.name || "–") + "</td><td>" + phoneLink(it.phone) + "</td><td>" + esc(it.note || "") + "</td></tr>"; }), ["Name", "Phone", "From the sheet"]) : '<p class="meta">The list is ready after the sheet is read again (within 10 minutes).</p>') + "</div>";
+    }).catch(function(e){ box.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
+  } else {
+    // no number at all in the last 60 days: what is scheduled in the sheet, if anything
+    api("/schedule").then(function(x){
+      var me = (x.people || []).filter(function(q){ return q.id === p.id; })[0], items = me ? me.items : [];
+      box.innerHTML = items.length ? '<div class="ivhr"><b>Scheduled – interviews and meetings</b>' + table(items.map(function(it, i){ return "<tr><td>" + (i + 1) + "</td><td>" + esc(it.date === hw.today ? "Today" : shortDate(it.date)) + (it.time ? " · " + esc(it.time) : "") + "</td><td>" + esc(it.kind === "interview" ? "Interview" : "Meeting") + "</td><td>" + esc(it.title || "") + "</td><td>" + esc(it.detail || "") + "</td></tr>"; }), ["When", "What", "Who", "Details"]) + "</div>"
+        : '<p class="empty">Nothing in ' + esc(p.name.split(" ")[0]) + "’s sheet yet.</p>";
+    }).catch(function(e){ box.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
+  }
+}
+// Developer mode (admin): every setting of the dashboard in one place – nowhere else
+function devTab(){
+  var on = localStorage.getItem("gvDev") === "1";
+  V().innerHTML = '<div class="hrtop"><div><h1 class="hrh">Developer mode</h1><p class="meta">All the dashboard’s settings: sheets and sync, emails, WhatsApp reports. Nobody else sees this page.</p></div></div>' +
+    '<section class="card"><label style="display:flex;gap:.6rem;align-items:center;margin:0;font-weight:600"><input type="checkbox" id="devon"' + (on ? " checked" : "") + ' style="width:18px;height:18px"> Show the settings inside the other pages too</label><p class="meta" style="margin:.3rem 0 0">Off: the pages show only the work. On: each page shows its own settings (calls, re-approach, labour network, SIM, ongoing tasks …) – turn it off again when done.</p>' +
+    '<p style="margin:.7rem 0 0"><button class="btn ghost sm" type="button" id="devsheet">Google sheet sync – status and key</button></p></section>' +
+    '<section class="card"><h2 style="margin:0 0 .5rem">HR sheets</h2><div id="devhrs"><p class="meta">Loading…</p></div></section>' +
+    '<section class="card"><h2 style="margin:0 0 .5rem">HR work – where the numbers come from</h2><div id="devhw"><p class="meta">Loading…</p></div></section>' +
+    '<section class="card"><h2 style="margin:0 0 .5rem">Gate form, 5 pm summary, 10 am leave report</h2><div id="devset"><p class="meta">Loading…</p></div></section>' +
+    '<section class="card"><h2 style="margin:0 0 .5rem">Interviews – the daily 3.5+ email</h2><div id="devivm"><p class="meta">Loading…</p></div></section>';
+  ivCss();
+  document.getElementById("devon").onchange = function(){ localStorage.setItem("gvDev", this.checked ? "1" : "0"); document.body.classList.toggle("devmode", this.checked); toast(this.checked ? "Settings show on the pages" : "Settings hidden on the pages"); };
+  document.getElementById("devsheet").onclick = function(){ if (typeof sheetSettings === "function") sheetSettings(); };
+  ivHrSheets(document.getElementById("devhrs"));
+  api("/interviews").then(function(d){ var el = document.getElementById("devivm");
+    el.innerHTML = '<div class="ivauto"><span>Every day at ' + esc(d.sendAt || "6:00 PM") + ", candidates rated <b>" + (d.good || 3.5) + "+</b> overall go to the admin for rating, and the list is emailed to</span>" +
+      '<input id="ivmail" value="' + esc(d.mailTo || "") + '" placeholder="emails, separated by commas (empty = the admins)"><button class="btn ghost sm" type="button" id="ivmailsave">Save</button></div>';
+    document.getElementById("ivmailsave").onclick = function(){ var b = this; b.disabled = true; api("/interviews/settings", {method: "POST", body: {mailTo: document.getElementById("ivmail").value}}).then(function(){ b.disabled = false; toast("Saved"); }).catch(function(e){ b.disabled = false; fail(e); }); };
+  }).catch(function(e){ document.getElementById("devivm").innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
+  var draw = function(hw){
+    S.hw = hw; var d = {admin: true}, h = "";
+    hw.people.forEach(function(p){
   var tabs = p.sheet && p.sheet.tabs || {}, names = {pn: "Professional network", call: "Calling log", sched: "Interviews scheduled", taken: "Interviews taken", meet: "Meetings"};
-  h += '<details class="ivset" style="margin-top:.9rem"><summary>⚙ Sheet and where the numbers come from' + (p.sheet && p.sheet.error ? ' <span style="color:var(--bad)">– needs attention</span>' : "") + '</summary><div class="ivhr" style="font-size:.88rem">' +
-    (p.sheet ? '<p style="margin:0 0 .4rem">' + (p.sheet.title ? "<b>" + esc(p.sheet.title) + "</b>, " : "") + (p.sheet.at ? "read " + time(p.sheet.at) + " (every 10 minutes)" : "") + ' · <a href="' + esc(p.sheet.link) + '" target="_blank" rel="noopener">Open the sheet</a> · <button class="linkbtn" type="button" id="hwfresh">Read it now</button></p>' + (p.sheet.error ? '<p style="color:var(--bad);margin:0 0 .4rem">' + esc(p.sheet.error) + "</p>" : "")
-      : '<p style="margin:0 0 .4rem">No sheet linked yet – ' + (d.admin ? "link it under All sent to you → ⚙ Settings → HR sheets." : "use Import from sheet above.") + "</p>") +
+  h += '<div class="ivhr" style="font-size:.88rem"><b style="font-size:.98rem">' + esc(p.name) + "</b>" + (p.sheet && p.sheet.error ? ' <span style="color:var(--bad)">– needs attention</span>' : "") +
+    (p.sheet ? '<p style="margin:0 0 .4rem">' + (p.sheet.title ? "<b>" + esc(p.sheet.title) + "</b>, " : "") + (p.sheet.at ? "read " + time(p.sheet.at) + " (every 10 minutes)" : "") + ' · <a href="' + esc(p.sheet.link) + '" target="_blank" rel="noopener">Open the sheet</a> · <button class="linkbtn" type="button" data-hwfresh="1">Read it now</button></p>' + (p.sheet.error ? '<p style="color:var(--bad);margin:0 0 .4rem">' + esc(p.sheet.error) + "</p>" : "")
+      : '<p style="margin:0 0 .4rem">No sheet linked yet – ' + (d.admin ? "link it under HR sheets above." : "use Import from sheet above.") + "</p>") +
     '<p class="meta" style="margin:0">Tabs read: ' + (Object.keys(names).map(function(k){ return tabs[k] ? names[k] + " ← " + tabs[k].map(esc).join(", ") : ""; }).filter(Boolean).join(" · ") || "none found yet") + (p.sheet && p.sheet.size ? " · " + p.sheet.size + " numbers in the network" : "") + ".</p>" +
-    '<p class="meta" style="margin:.3rem 0 0"><b>Professional network:</b> a new number counts on the day it first appears; it is <b>connected</b> the day it gets an interview-call / meeting date, and that date shows under Meetings. <b>Calling log</b> (a month tab with Date, Contact and Status): every row is a call; connected = a Status such as Interested / Call back / Rejected (not RNR or blank), or an interview fixed in Feedback; “will attend the interview” = interview scheduled; Remarks “Attended” = attended.</p></div></details>';
-  if (d.admin && hw.settings) { var st = hw.settings;
-    h += '<details class="ivset" style="margin-top:.4rem"' + (S.hwSet ? " open" : "") + '><summary>⚙ Gate form and the 5 pm email</summary><div class="ivhr">' +
+    '<p class="meta" style="margin:.3rem 0 0"><b>Professional network:</b> a new number counts on the day it first appears; it is <b>connected</b> the day it gets an interview-call / meeting date, and that date shows under Meetings. <b>Calling log</b> (a month tab with Date, Contact and Status): every row is a call; connected = a Status such as Interested / Call back / Rejected (not RNR or blank), or an interview fixed in Feedback; “will attend the interview” = interview scheduled; Remarks “Attended” = attended.</p></div>';
+    });
+    document.getElementById("devhw").innerHTML = h || '<p class="meta">No HR people yet.</p>';
+    document.querySelectorAll("[data-hwfresh]").forEach(function(b){ b.onclick = function(){ b.disabled = true; b.textContent = "Reading…"; api("/hr-work?fresh=1").then(draw).catch(function(e){ b.disabled = false; fail(e); }); }; });
+    h = ""; var st = hw.settings;
+    h += '<div class="ivhr">' +
       '<label for="hwform">Job application form – its <b>responses</b> Google Sheet link</label><input id="hwform" value="' + esc(st.formLink) + '" placeholder="https://docs.google.com/spreadsheets/d/…">' +
       '<label for="hwown">Walk-ins count for</label><select id="hwown"><option value="">–</option>' + st.hr.map(function(x){ return opt(x.id, x.name, st.formOwner); }).join("") + "</select>" +
       (st.formError ? '<p class="meta" style="color:var(--bad)">' + esc(st.formError) + "</p>" : st.formAt ? '<p class="meta">Read ' + time(st.formAt) + (st.formTitle ? " – " + esc(st.formTitle) : "") + "</p>" : "") +
@@ -2981,40 +3036,18 @@ function hwPane(el){
       '<div class="row" style="gap:.4rem;margin-top:.6rem;flex-wrap:wrap"><button class="btn sm" type="button" id="hwsave">Save</button><button class="btn ghost sm" type="button" id="hwprev">Preview the email</button><button class="btn ghost sm" type="button" id="hwsend">Send today’s summary now</button></div><p class="meta" style="margin:.4rem 0 0">The email goes to the addresses above; each HR person also gets their own day on WhatsApp.</p>' +
       '<label for="lrto" style="margin-top:1rem">10 am report – who is on leave and who came late (in the office format) – goes to</label><input id="lrto" value="' + esc(st.leaveTo || "") + '" placeholder="emails, separated by commas (empty = the same as the 5 pm email)">' +
       '<p class="meta" style="margin:.2rem 0 0">Also on WhatsApp to the admins and HR. It adds leave / late emails sent to the support mailbox by people who did not put it on the dashboard.</p>' +
-      '<div class="row" style="gap:.4rem;margin-top:.5rem;flex-wrap:wrap"><button class="btn sm" type="button" id="lrsave">Save</button><button class="btn ghost sm" type="button" id="lrprev">Preview today’s report</button><button class="btn ghost sm" type="button" id="lrsend">Send it now</button></div><pre id="hwpre" class="meta" style="white-space:pre-wrap;display:none;margin-top:.6rem"></pre></div></details>'; }
-  el.innerHTML = h;
-  var cs = document.getElementById("hwconnsave"); cs.onclick = function(){ cs.disabled = true; api("/hr-work/connected", {method: "POST", body: {uid: p.id, date: hw.date, n: document.getElementById("hwconn").value}}).then(function(){ toast("Saved"); return api("/hr-work?date=" + encodeURIComponent(hw.date)); }).then(function(x){ S.hw = x; ivDraw(); }).catch(function(e){ cs.disabled = false; fail(e); }); };
-  var box = document.getElementById("hwlist"), k = S.hwK || "", label = (L.filter(function(l){ return l[0] === k; })[0] || ["", ""])[1];
-  var table = function(items, cols){ return '<div style="overflow-x:auto"><table class="ptable" style="width:100%;font-size:.9rem;margin-top:.4rem"><thead><tr><th style="text-align:left;width:2.5rem">#</th>' + cols.map(function(c){ return '<th style="text-align:left">' + c + "</th>"; }).join("") + "</tr></thead><tbody>" + items.join("") + "</tbody></table></div>"; };
-  var phoneLink = function(ph){ return ph ? '<a href="tel:+91' + esc(String(ph).slice(-10)) + '">' + esc(String(ph).slice(-10).replace(/(\d{5})(\d{5})$/, "$1 $2")) + "</a>" : ""; };
-  if (k === "conn" && cv[hw.date] != null) {
-    box.innerHTML = '<div class="ivhr"><b>' + esc(dayName(hw.date)) + " – " + cv[hw.date] + ' connected calls</b><p class="meta" style="margin:.2rem 0 0">Typed in by ' + esc(p.name.split(" ")[0]) + ". The names come once calls are tracked from the phone.</p></div>";
-  } else if (k && label) {
-    // a box was tapped: the people behind that number, from the sheet
-    api("/hr-work/list?uid=" + encodeURIComponent(p.id) + "&date=" + encodeURIComponent(hw.date) + "&k=" + encodeURIComponent(k)).then(function(x){
-      box.innerHTML = '<div class="ivhr"><div class="row" style="justify-content:space-between;align-items:center;gap:.5rem"><b>' + esc(dayName(hw.date)) + " – " + x.items.length + " " + esc(label) + '</b><button class="linkbtn" type="button" id="hwlclose">Show the schedule</button></div>' +
-        (x.items.length ? table(x.items.map(function(it, i){ return "<tr><td>" + (i + 1) + "</td><td>" + esc(it.name || "–") + "</td><td>" + phoneLink(it.phone) + "</td><td>" + esc(it.note || "") + "</td></tr>"; }), ["Name", "Phone", "From the sheet"]) : '<p class="meta">The list is ready after the sheet is read again (within 10 minutes).</p>') + "</div>";
-      document.getElementById("hwlclose").onclick = function(){ S.hwK = ""; ivDraw(); };
-    }).catch(function(e){ box.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
-  } else {
-    // nothing tapped: the interviews and meetings scheduled in the sheet, from this day on
-    api("/schedule").then(function(x){
-      var me = (x.people || []).filter(function(q){ return q.id === p.id; })[0], items = me ? me.items.filter(function(it){ return it.date >= hw.date; }) : [];
-      box.innerHTML = '<div class="ivhr"><b>Scheduled – interviews and meetings' + (isToday ? "" : " from " + esc(dayName(hw.date))) + "</b> <span class=\"meta\">" + plural(items.length, "item") + "</span>" +
-        (items.length ? table(items.map(function(it, i){ return "<tr><td>" + (i + 1) + "</td><td>" + esc(it.date === hw.today ? "Today" : shortDate(it.date)) + (it.time ? " · " + esc(it.time) : "") + "</td><td>" + esc(it.kind === "interview" ? "Interview" : "Meeting") + "</td><td>" + esc(it.title || "") + "</td><td>" + esc(it.detail || "") + "</td></tr>"; }), ["When", "What", "Who", "Details"])
-          : '<p class="meta" style="margin:.3rem 0 0">Nothing scheduled in ' + esc(p.name.split(" ")[0]) + "’s sheet " + (isToday ? "from today" : "from this day") + ". Tap a box above to see who is behind a number.</p>") + "</div>";
-    }).catch(function(e){ box.innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
-  }
-  var reload = function(q){ return api("/hr-work" + q).then(function(x){ S.hw = x; ivDraw(); }); };
-  var fr = document.getElementById("hwfresh"); if (fr) fr.onclick = function(){ fr.disabled = true; fr.textContent = "Reading…"; reload("?fresh=1&date=" + encodeURIComponent(hw.date)).catch(function(e){ fr.disabled = false; fr.textContent = "Read it now"; fail(e); }); };
-  var ds = el.querySelectorAll("details.ivset"); if (ds.length > 1) ds[1].ontoggle = function(){ S.hwSet = ds[1].open; };
-  var sv = document.getElementById("hwsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/hr-work/settings", {method: "POST", body: {formLink: document.getElementById("hwform").value, formOwner: document.getElementById("hwown").value, summaryTo: document.getElementById("hwto").value}}).then(function(x){ toast("Saved" + (x.forms ? " – " + plural(x.forms, "application") + " found" : "")); return reload(""); }).catch(function(e){ sv.disabled = false; fail(e); }); };
+      '<div class="row" style="gap:.4rem;margin-top:.5rem;flex-wrap:wrap"><button class="btn sm" type="button" id="lrsave">Save</button><button class="btn ghost sm" type="button" id="lrprev">Preview today’s report</button><button class="btn ghost sm" type="button" id="lrsend">Send it now</button></div><pre id="hwpre" class="meta" style="white-space:pre-wrap;display:none;margin-top:.6rem"></pre></div>';
+    document.getElementById("devset").innerHTML = h;
+    var reload = function(){ return api("/hr-work").then(draw); };
+  var sv = document.getElementById("hwsave"); if (sv) sv.onclick = function(){ sv.disabled = true; api("/hr-work/settings", {method: "POST", body: {formLink: document.getElementById("hwform").value, formOwner: document.getElementById("hwown").value, summaryTo: document.getElementById("hwto").value}}).then(function(x){ toast("Saved" + (x.forms ? " – " + plural(x.forms, "application") + " found" : "")); return reload(); }).catch(function(e){ sv.disabled = false; fail(e); }); };
   var pv = document.getElementById("hwprev"); if (pv) pv.onclick = function(){ api("/hr-work/preview?date=" + encodeURIComponent(hw.date)).then(function(x){ var pre = document.getElementById("hwpre"); pre.textContent = x.text; pre.style.display = "block"; }).catch(fail); };
   var lp = function(fresh){ var pre = document.getElementById("hwpre"); pre.style.display = "block"; pre.textContent = "Reading the dashboard and the support mailbox…"; api("/leave-report" + (fresh ? "?fresh=1" : "")).then(function(x){ pre.textContent = x.text + "\n\n— " + (x.mail.error ? "Support mailbox not read: " + x.mail.error : "Support mailbox: " + x.mail.mails + " leave / late emails since 5 pm yesterday, " + x.mail.found + " used") + (x.mail.at ? " (read " + time(x.mail.at) + ")" : ""); }).catch(function(e){ pre.textContent = e.message; }); };
   var lv = document.getElementById("lrprev"); if (lv) lv.onclick = function(){ lp(true); };
   var ls = document.getElementById("lrsave"); if (ls) ls.onclick = function(){ api("/leave-report/settings", {method: "POST", body: {to: document.getElementById("lrto").value}}).then(function(x){ hw.settings.leaveTo = x.to; toast("Saved"); }).catch(fail); };
   var lsn = document.getElementById("lrsend"); if (lsn) lsn.onclick = function(){ lsn.disabled = true; api("/leave-report/send", {method: "POST"}).then(function(x){ toast("Sent" + (x.to ? " to " + x.to : "") + (x.whatsapp.length ? " and on WhatsApp to " + x.whatsapp.join(", ") : "")); }).catch(function(e){ lsn.disabled = false; fail(e); }); };
   var se = document.getElementById("hwsend"); if (se) se.onclick = function(){ se.disabled = true; api("/hr-work/send", {method: "POST"}).then(function(x){ toast("Sent to " + x.to); }).catch(function(e){ se.disabled = false; fail(e); }); };
+  };
+  api("/hr-work").then(draw).catch(function(e){ document.getElementById("devhw").innerHTML = '<p class="meta">' + esc(e.message) + "</p>"; });
 }
 // the gate Google Form's responses, newest first, by day (a date picks one day)
 function hwResp(el){
@@ -3139,7 +3172,7 @@ function ongoingTab(){
 function ogSettings(c){
   var el = document.getElementById("ogset"); if (!el || !S.me || S.me.me.role !== "admin") return;
   var o = c.office || {}, any = c.anywhere || [];
-  el.innerHTML = '<details class="card" style="margin-top:1rem"' + (S.ogOpen ? " open" : "") + ' id="ogfold"><summary><b>Tasks, office location, check-ins and the 3-hour report</b> <span class="meta">· admin</span></summary>' +
+  el.innerHTML = '<details class="card devonly" style="margin-top:1rem"' + (S.ogOpen ? " open" : "") + ' id="ogfold"><summary><b>Tasks, office location, check-ins and the 3-hour report</b> <span class="meta">· admin</span></summary>' +
     '<h3>Office location – “Log in for the day” works only here</h3><p class="meta">Stand in the office and press the button (on a phone works best). ' + (c.office ? "Set " + when(c.office.at) + " by " + esc(c.office.by || "") + "." : "<b>Not set yet – people can log in from anywhere.</b>") + ' Phones and laptops are often only accurate to 20–50 m indoors, so up to 50 m of the device’s reported accuracy is allowed on top of the distance.</p>' +
     '<div class="row"><div style="flex:1 1 140px"><label for="wolat">Latitude</label><input id="wolat" value="' + esc(o.lat != null ? o.lat : "") + '"></div><div style="flex:1 1 140px"><label for="wolng">Longitude</label><input id="wolng" value="' + esc(o.lng != null ? o.lng : "") + '"></div><div style="flex:0 1 130px"><label for="worad">Distance (m)</label><input id="worad" type="number" min="5" max="2000" value="' + esc(o.radius || 200) + '"></div><div style="flex:0;align-self:flex-end;display:flex;gap:.5rem"><button class="btn ghost" id="wohere" type="button">Use where I am now</button>' + (c.office ? '<button class="btn bad" id="wooff" type="button">Turn off</button>' : "") + "</div></div>" +
     '<div class="row" style="margin-top:.5rem"><div style="flex:1 1 260px"><label for="womap">…or paste a Google Maps link of the office</label><input id="womap" placeholder="https://maps.app.goo.gl/…"></div><div style="flex:0;align-self:flex-end"><button class="btn ghost" id="womapgo" type="button" style="white-space:nowrap">Read the link</button></div></div>' +
