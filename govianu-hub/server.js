@@ -1,4 +1,6 @@
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
+// Google Sheets: stay under the per-minute quota (the sheet worker gets the rest of the minute – lib/sheet-jobs.js)
+require('./lib/gquota').install({ perMin: Number(process.env.GSHEETS_PER_MIN) || 35 });
 const path = require('path');
 const fs = require('fs');
 const express = require('express');

@@ -5,7 +5,7 @@ const MAX_MS = 15 * 60_000;
 let last = Promise.resolve();
 function one(job, args, onMail) {
   return new Promise((resolve, reject) => {
-    const p = fork(path.join(__dirname, 'sheet-worker.js'), [], { execArgv: ['--max-old-space-size=700'], env: process.env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    const p = fork(path.join(__dirname, 'sheet-worker.js'), [], { execArgv: ['--max-old-space-size=700'], env: { ...process.env, GSHEETS_PER_MIN: '20' }, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
     let done = false;
     const end = (f, v) => { if (done) return; done = true; clearTimeout(t); f(v); };
     const t = setTimeout(() => { end(reject, new Error('Reading the sheets took too long – it is tried again in a few minutes')); p.kill('SIGKILL'); }, MAX_MS);

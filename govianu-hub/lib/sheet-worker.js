@@ -1,6 +1,7 @@
 // A separate, short-lived process for the heavy Google Sheets work (reading and writing thousands of rows): while it runs
 // the dashboard keeps answering, and its memory is given back when it ends. Started by lib/sheet-jobs.js, one at a time.
 // It never opens the hub's own data: it gets the few settings it needs and sends back the result.
+require('./gquota').install(); // its share of the Google Sheets quota (GSHEETS_PER_MIN from lib/sheet-jobs.js)
 const JOBS = {
   // read the whole leads workbook into one small file per tab
   async leads({ DATA_DIR, id, prev }) {
