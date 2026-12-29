@@ -1925,27 +1925,7 @@ function hrSummaryText(d = today()) {
   L.push('Day by day on the dashboard (Interviews): https://hub.govianu.com/crm');
   return L.join('\n');
 }
-// each HR person gets their own day on WhatsApp (the approved team-alert template, as other staff alerts)
-function hrOwnText(u, d) {
-  const w = hrWorkOf(u, d), t = w.today, items = HW.LABELS.filter(([k]) => t[k]).map(([k, l]) => `${t[k]} ${l}`);
-  if (w.calls?.calls) items.push(`${w.calls.calls} phone calls (${w.calls.connected} connected)`);
-  const month = HW.LABELS.filter(([k]) => w.month[k]).map(([k, l]) => `${w.month[k]} ${l}`);
-  return `Your work today, ${u.name.split(' ')[0]}:\n${items.length ? items.map((x) => '• ' + x).join('\n') : 'Nothing recorded in your sheet today – please update it.'}${month.length ? `\nThis month: ${month.join(', ')}` : ''}`;
-}
-async function sendHrWhatsApp(d = today()) {
-  let n = 0;
-  for (const u of hrPeople()) if (u.phone && !onLeave(u.id, d)) { await staffReport(u, `Your work today (${LR.dmy(d)})`, hrOwnText(u, d)).catch((e) => console.error('[hr summary] whatsapp', u.name, e.message)); n++; }
-  return n;
-}
-setInterval(() => {
-  const d = today(), m = require('./crm-rules').minOf(now());
-  const dow = new Date(d + 'T12:00:00Z').getUTCDay();
-  if (dow === 0 || m < 17 * 60 || m > 20 * 60 || db.notices?.[`${d}|hrsum`]) return;
-  db.notices ||= {}; db.notices[`${d}|hrsum`] = now(); save(); // once, even if the send fails
-  // the HR work goes to the office in the end-of-day report; here only each HR person gets their own day on WhatsApp
-  (async () => { await hrFresh(); await sendHrWhatsApp(d); })().catch((e) => console.error('[hr summary]', e.message));
-}, 60_000).unref();
-router.post('/api/hr-work/send', h(async (req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); return { whatsapp: await sendHrWhatsApp() }; }));
+// the HR work goes to the office only in the end-of-day report; HR get only the 10 am leave / late report
 // ── 10 am: who is on leave and who came late today (lib/crm-leavereport.js), by email and WhatsApp. Leave or late
 // emails to the support mailbox from people who did not put it on the dashboard are added (read once a day, kept).
 const LR = require('./crm-leavereport');
