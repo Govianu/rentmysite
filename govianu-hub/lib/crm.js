@@ -1829,14 +1829,14 @@ router.get('/api/hr-work', h(async (req) => {
   if (req.u.role !== 'admin' && req.u.role !== 'hr') throw err(403, 'HR or admin only');
   const d = calls.isDate(String(req.query.date || '')) ? String(req.query.date) : today();
   // ?fresh=1 reads the sheets now; a linked sheet not counted yet (just after an update) is read the first time
-  const ids = (req.u.role === 'admin' ? Object.keys(ivSrc()) : [req.u.id]).filter((id) => ivSrc()[id] && (req.query.fresh || !ivSrc()[id].work));
+  const ids = (req.u.role === 'admin' ? Object.keys(ivSrc()) : [req.u.id]).filter((id) => ivSrc()[id] && (req.query.fresh || ivSrc()[id].work?.v !== HW.V));
   for (const id of ids) await ivSyncOne(id).catch(() => {});
   if (req.query.fresh || (db.settings.hrForm?.id && !db.settings.hrForm.data)) await hrFormSync();
   const people = req.u.role === 'admin' ? hrPeople() : [req.u];
   const f = db.settings.hrForm || {};
   return { date: d, today: today(), labels: HW.LABELS, people: people.map((u) => hrWorkOf(u, d)),
     responses: f.id && (req.u.role === 'admin' || f.owner === req.u.id) ? { title: f.title || '', link: f.link || '', at: f.at || 0, error: f.error || '', owner: userById(f.owner)?.name || '', list: f.data?.list || [] } : null,
-    settings: req.u.role === 'admin' ? { formLink: f.link || '', formOwner: f.owner || '', formTitle: f.title || '', formAt: f.at || 0, formError: f.error || '', summaryTo: db.settings.hrSummaryTo || '', hr: hrPeople().map((u) => ({ id: u.id, name: u.name })) } : null };
+    settings: req.u.role === 'admin' ? { formLink: f.link || '', formOwner: f.owner || '', formTitle: f.title || '', formAt: f.at || 0, formError: f.error || '', summaryTo: db.settings.hrSummaryTo || '', leaveTo: db.settings.leaveReportTo || '', hr: hrPeople().map((u) => ({ id: u.id, name: u.name })) } : null };
 }));
 router.post('/api/hr-work/settings', h(async (req) => {
   if (req.u.role !== 'admin') throw err(403, 'Admin only');
@@ -1883,8 +1883,21 @@ function hrSummaryText(d = today()) {
   L.push('Day by day on the dashboard (Interviews): https://hub.govianu.com/crm');
   return L.join('\n');
 }
+// each HR person gets their own day on WhatsApp (the approved team-alert template, as other staff alerts)
+function hrOwnText(u, d) {
+  const w = hrWorkOf(u, d), t = w.today, items = HW.LABELS.filter(([k]) => t[k]).map(([k, l]) => `${t[k]} ${l}`);
+  if (w.calls?.calls) items.push(`${w.calls.calls} phone calls (${w.calls.connected} connected)`);
+  const month = HW.LABELS.filter(([k]) => w.month[k]).map(([k, l]) => `${w.month[k]} ${l}`);
+  return `Your work today, ${u.name.split(' ')[0]}:\n${items.length ? items.map((x) => '• ' + x).join('\n') : 'Nothing recorded in your sheet today – please update it.'}${month.length ? `\nThis month: ${month.join(', ')}` : ''}`;
+}
+async function sendHrWhatsApp(d = today()) {
+  let n = 0;
+  for (const u of hrPeople()) if (u.phone && !onLeave(u.id, d)) { await require('./engine').alertEmployee(govOf().asEmp(u), hrOwnText(u, d)).catch((e) => console.error('[hr summary] whatsapp', u.name, e.message)); n++; }
+  return n;
+}
 async function sendHrSummary(d = today()) {
   const to = db.settings.hrSummaryTo || admins().map((a) => a.email).filter(Boolean).join(', ');
+  sendHrWhatsApp(d).catch((e) => console.error('[hr summary] whatsapp', e.message));
   if (!to || !hrPeople().length) return null;
   await deliver(to, `HR daily summary – ${new Date(d + 'T12:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`, hrSummaryText(d));
   return { to, sentAt: now() };
@@ -1897,6 +1910,75 @@ setInterval(() => {
   (async () => { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); await hrFormSync().catch(() => {}); await sendHrSummary(d); })().catch((e) => console.error('[hr summary]', e.message));
 }, 60_000).unref();
 router.post('/api/hr-work/send', h(async (req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); const r = await sendHrSummary(); if (!r) throw err(400, 'No one to send to'); return r; }));
+// ── 10 am: who is on leave and who came late today (lib/crm-leavereport.js), by email and WhatsApp. Leave or late
+// emails to the support mailbox from people who did not put it on the dashboard are added (read once a day, kept).
+const LR = require('./crm-leavereport');
+async function mailLeaves(d, fresh = false) {
+  const store = (db.settings.mailLeaves ||= {});
+  for (const k of Object.keys(store)) if (k < HW.addDays(today(), -10)) delete store[k];
+  if (!fresh && store[d]) return store[d];
+  const v = { at: now(), items: [], error: '' };
+  try {
+    const since = new Date(HW.addDays(d, -1) + 'T17:00:00+05:30').getTime(); // from 5 pm the day before
+    const mails = await LR.readMailbox(since);
+    const staff = db.users.filter((u) => u.active !== false && u.role !== 'admin');
+    v.mails = mails.length;
+    v.items = await LR.extract(d, mails, staff);
+  } catch (e) { v.error = e.message; console.error('[leave report] mailbox', e.message); }
+  store[d] = v; save();
+  return v;
+}
+async function leaveReport(d = today(), fresh = false) {
+  const staff = db.users.filter((u) => u.active !== false && u.role !== 'admin');
+  const byName = (n) => { const k = String(n || '').trim().toLowerCase(); return k && (staff.find((u) => u.name.toLowerCase() === k) || staff.find((u) => u.name.toLowerCase().split(/\s+/)[0] === k.split(/\s+/)[0])); };
+  const rows = [], seen = new Set();
+  for (const l of db.leaves.filter((x) => x.from <= d && x.to >= d && (x.status === 'approved' || x.status === 'pending'))) {
+    const u = userById(l.uid); if (!u || u.active === false || seen.has(u.id)) continue; seen.add(u.id);
+    rows.push({ name: u.name, designation: u.designation, reason: LEAVE_CODE[l.type] || String(l.type || 'Leave').toUpperCase(), compOff: l.type === 'comp-off' ? 'Yes' : 'NA', task: l.handover || 'NA', note: [l.type === 'unpaid' ? 'LOP' : '', l.status === 'pending' ? 'Approval pending' : ''].filter(Boolean).join(', ') });
+  }
+  const m = await mailLeaves(d, fresh), mailLate = new Set();
+  for (const x of m.items || []) {
+    const u = staff.find((y) => y.email && y.email.toLowerCase() === x.from) || byName(x.staff) || byName(x.name);
+    if (x.kind === 'late') { if (u) mailLate.add(u.id); continue; }
+    if (u && seen.has(u.id)) continue;
+    if (u) seen.add(u.id);
+    rows.push({ name: u?.name || x.name, designation: u?.designation, reason: x.reason || 'NA', compOff: x.compOff || 'NA', task: x.task || 'NA', note: 'Informed by email, not on the dashboard' });
+  }
+  const late = [];
+  for (const a of db.attendance.filter((x) => x.date === d && x.in)) {
+    const u = userById(a.uid); if (!u || u.role === 'admin' || seen.has(u.id)) continue;
+    const f = rules.flags(a); if (!f.late) continue;
+    late.push({ name: u.name, informed: Boolean(f.lateOk || f.latePending || mailLate.has(u.id)), at: a.in });
+  }
+  // told by email they will be late but not in yet
+  for (const id of mailLate) if (!late.some((x) => x.name === userById(id)?.name) && !seen.has(id)) { const u = userById(id); if (u) late.push({ name: u.name, informed: true, at: Infinity }); }
+  late.sort((a, b) => a.at - b.at);
+  return { text: LR.format(d, rows, late), mail: { at: m.at, error: m.error || '', mails: m.mails || 0, found: (m.items || []).length }, rows: rows.length, late: late.length };
+}
+async function sendLeaveReport(d = today()) {
+  const r = await leaveReport(d);
+  const to = db.settings.leaveReportTo || db.settings.hrSummaryTo || admins().map((a) => a.email).filter(Boolean).join(', ');
+  if (to) await deliver(to, `Employees on leave and late in – ${LR.dmy(d)}`, r.text);
+  // WhatsApp: the admins and HR (the template joins the lines with " · ")
+  const people = [...admins(), ...hrPeople()].filter((u, i, a) => u.phone && a.findIndex((x) => x.id === u.id) === i);
+  for (const u of people) await require('./engine').alertEmployee(govOf().asEmp(u), r.text).catch((e) => console.error('[leave report] whatsapp', u.name, e.message));
+  return { to, whatsapp: people.map((u) => u.name), ...r };
+}
+setInterval(() => {
+  const d = today(), m = require('./crm-rules').minOf(now());
+  if (new Date(d + 'T12:00:00Z').getUTCDay() === 0 || (db.settings.holidays || []).includes(d) || m < 10 * 60 || m > 13 * 60 || db.notices?.[`${d}|leaverep`]) return;
+  db.notices ||= {}; db.notices[`${d}|leaverep`] = now(); save(); // once, even if the send fails
+  sendLeaveReport(d).catch((e) => console.error('[leave report]', e.message));
+}, 60_000).unref();
+router.get('/api/leave-report', h(async (req) => { if (req.u.role !== 'admin' && req.u.role !== 'hr') throw err(403, 'HR or admin only'); const d = calls.isDate(String(req.query.date || '')) ? String(req.query.date) : today(); return { date: d, to: db.settings.leaveReportTo || '', ...(await leaveReport(d, Boolean(req.query.fresh))) }; }));
+router.post('/api/leave-report/send', h(async (req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); return sendLeaveReport(today()); }));
+router.post('/api/leave-report/settings', h((req) => {
+  if (req.u.role !== 'admin') throw err(403, 'Admin only');
+  const list = String(req.body?.to || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (list.some((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) throw err(400, 'Check the email address');
+  db.settings.leaveReportTo = list.join(', '); save();
+  return { to: db.settings.leaveReportTo };
+}));
 router.get('/api/hr-work/preview', h((req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); const d = calls.isDate(String(req.query.date || '')) ? String(req.query.date) : today(); return { text: hrSummaryText(d) }; }));
 // whose sheet: your own – or, for the admin, an HR person's (?uid= / body.uid)
 const ivWho = (req) => {

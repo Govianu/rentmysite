@@ -11,6 +11,7 @@ const IV = require('./crm-interviews');
 
 const clean = (v, n = 120) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
 const TARGET = { pn: 200, conn: 40 };
+const V = 3; // counted by this version: a sheet counted by an older one is read again
 
 // which kind of tab this is, from its title
 function kindOf(title) {
@@ -67,7 +68,7 @@ const held = (v) => /held|done|taken|complet|over|closed|attended/i.test(v);
 // first appears, and as a meeting on the date itself. On the very first read, numbers already there count on their own
 // date if they have one, else on no day (so the existing database is not counted as added today).
 function fromTabs(tabs, todayStr, seen = {}) {
-  const out = { days: {}, takenBy: {}, schedBy: {}, tabs: {}, size: 0 };
+  const out = { v: V, days: {}, takenBy: {}, schedBy: {}, tabs: {}, size: 0 };
   const first = !seen._, present = new Set();
   const upto = (d) => (d && todayStr && d > todayStr ? todayStr : d);
   const max = todayStr ? addDays(todayStr, 60) : '9999'; // a typo'd year far ahead is ignored
@@ -190,4 +191,4 @@ function summary(days, todayStr, n = 14) {
 
 // what each number is called (dashboard and email), in this order
 const LABELS = [['pn', 'professional network added'], ['called', 'calls made'], ['conn', 'connected'], ['sched', 'interviews scheduled'], ['att', 'attended the interview'], ['taken', 'interviews taken'], ['meet', 'meetings / interview calls'], ['forms', 'walk-in applications (gate form)']];
-module.exports = { LABELS, TARGET, kindOf, fromTabs, fromForm, personDays, summary, addDays };
+module.exports = { V, LABELS, TARGET, kindOf, fromTabs, fromForm, personDays, summary, addDays };
