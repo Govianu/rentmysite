@@ -1893,7 +1893,18 @@ router.post('/api/hr-work/settings', h(async (req) => {
   if (f?.error) throw err(400, /403|permission/i.test(f.error) ? `Saved, but the sheet could not be read – share it with ${require('./crm-sheet').serviceEmail() || 'the service account'} as a Viewer` : 'Saved, but the sheet could not be read: ' + f.error);
   return { ok: true, forms: f ? Object.values(f.data?.days || {}).reduce((a, n) => a + n, 0) : 0 };
 }));
-// the 5 pm email: every HR person's day
+// read every HR sheet and the gate form again (before the HR WhatsApp and the end-of-day report)
+async function hrFresh() { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); await hrFormSync().catch(() => {}); }
+// the HR part of the end-of-day report: each HR person's day from their sheet (only what was done)
+function hrEodLines(u, d) {
+  const w = hrWorkOf(u, d), t = w.today, out = HW.LABELS.filter(([k]) => t[k]).map(([k, l]) => `${Math.round(t[k])} ${l}`);
+  if (w.calls?.calls) out.push(`${w.calls.calls} phone calls (${w.calls.connected} connected)`);
+  const L = [`  • ${u.name}: ${out.length ? out.join(', ') : 'nothing in their sheet for today'}`];
+  if (w.ahead) L.push(`      Coming up: ${w.ahead} interviews / meetings`);
+  if (w.form?.today.length) L.push(`      Walk-ins: ${w.form.today.slice(0, 15).map((x) => x.name + (x.role ? ' (' + x.role + ')' : '')).join(', ')}`);
+  return L;
+}
+// the HR work text (Developer mode preview)
 function hrSummaryText(d = today()) {
   const L = [], line = (c) => HW.LABELS.filter(([k]) => c[k]).map(([k, label]) => `${c[k]} ${label}`);
   const dayText = new Date(d + 'T12:00:00Z').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -1926,21 +1937,15 @@ async function sendHrWhatsApp(d = today()) {
   for (const u of hrPeople()) if (u.phone && !onLeave(u.id, d)) { await staffReport(u, `Your work today (${LR.dmy(d)})`, hrOwnText(u, d)).catch((e) => console.error('[hr summary] whatsapp', u.name, e.message)); n++; }
   return n;
 }
-async function sendHrSummary(d = today()) {
-  const to = db.settings.hrSummaryTo || admins().map((a) => a.email).filter(Boolean).join(', ');
-  sendHrWhatsApp(d).catch((e) => console.error('[hr summary] whatsapp', e.message));
-  if (!to || !hrPeople().length) return null;
-  await deliver(to, `HR daily summary – ${new Date(d + 'T12:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`, hrSummaryText(d));
-  return { to, sentAt: now() };
-}
 setInterval(() => {
   const d = today(), m = require('./crm-rules').minOf(now());
   const dow = new Date(d + 'T12:00:00Z').getUTCDay();
   if (dow === 0 || m < 17 * 60 || m > 20 * 60 || db.notices?.[`${d}|hrsum`]) return;
   db.notices ||= {}; db.notices[`${d}|hrsum`] = now(); save(); // once, even if the send fails
-  (async () => { for (const id of Object.keys(ivSrc())) await ivSyncOne(id).catch(() => {}); await hrFormSync().catch(() => {}); await sendHrSummary(d); })().catch((e) => console.error('[hr summary]', e.message));
+  // the HR work goes to the office in the end-of-day report; here only each HR person gets their own day on WhatsApp
+  (async () => { await hrFresh(); await sendHrWhatsApp(d); })().catch((e) => console.error('[hr summary]', e.message));
 }, 60_000).unref();
-router.post('/api/hr-work/send', h(async (req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); const r = await sendHrSummary(); if (!r) throw err(400, 'No one to send to'); return r; }));
+router.post('/api/hr-work/send', h(async (req) => { if (req.u.role !== 'admin') throw err(403, 'Admin only'); return { whatsapp: await sendHrWhatsApp() }; }));
 // ── 10 am: who is on leave and who came late today (lib/crm-leavereport.js), by email and WhatsApp. Leave or late
 // emails to the support mailbox from people who did not put it on the dashboard are added (read once a day, kept).
 const LR = require('./crm-leavereport');
@@ -3089,6 +3094,9 @@ async function eodReport(date = today()) {
         for (const x of p.ups.slice(-6)) L.push(`      ${ist(x.at)}  ${cut(x.text, 110)}`);
       }
     }
+    // HR: interviews, professional network, meetings and walk-ins from their own sheets
+    const hrIds = new Set(hrPeople().map((u) => u.id)), hp = t.people.filter((p) => hrIds.has(p.u.id));
+    if (hp.length) { L.push('', '  Interviews and professional network (from their sheets):'); for (const p of hp) { try { L.push(...hrEodLines(p.u, date)); } catch { /* sheet not read */ } } }
     const wp = t.people.filter((p) => p.projects?.length);
     if (wp.length) {
       const by = new Map();
@@ -3169,6 +3177,7 @@ async function officeMail(to, cc, subject, text) {
   return null;
 }
 async function sendEod(date = today(), manual = false) {
+  await hrFresh().catch(() => {}); // the HR sheets as they are now
   const r = await eodReport(date);
   const from = await officeMail(r.to, r.cc, r.subject, r.text);
   db.notices ||= {}; db.notices[`${date}|eod${manual ? '-manual' : ''}`] = now(); save();
