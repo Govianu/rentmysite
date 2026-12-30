@@ -1979,13 +1979,15 @@ async function mailLeaves(d, fresh = false) {
   store[d] = v; save();
   return v;
 }
+// designation for the report: the one HR filled in, else the person's department(s) in the CRM
+const desigOf = (u) => (u && (u.designation || (u.departments || []).map((k) => DEPT[k]?.name).filter(Boolean).join(', '))) || '';
 async function leaveReport(d = today(), fresh = false) {
   const staff = db.users.filter((u) => u.active !== false && u.role !== 'admin');
   const byName = (n) => { const k = String(n || '').trim().toLowerCase(); return k && (staff.find((u) => u.name.toLowerCase() === k) || staff.find((u) => u.name.toLowerCase().split(/\s+/)[0] === k.split(/\s+/)[0])); };
   const rows = [], seen = new Set();
   for (const l of db.leaves.filter((x) => x.from <= d && x.to >= d && (x.status === 'approved' || x.status === 'pending'))) {
     const u = userById(l.uid); if (!u || u.active === false || seen.has(u.id)) continue; seen.add(u.id);
-    rows.push({ name: u.name, designation: u.designation, reason: LEAVE_CODE[l.type] || String(l.type || 'Leave').toUpperCase(), compOff: l.type === 'comp-off' ? 'Yes' : 'NA', task: l.handover || 'NA', note: [l.type === 'unpaid' ? 'LOP' : '', l.status === 'pending' ? 'Approval pending' : ''].filter(Boolean).join(', ') });
+    rows.push({ name: u.name, designation: desigOf(u), reason: LEAVE_CODE[l.type] || String(l.type || 'Leave').toUpperCase(), compOff: l.type === 'comp-off' ? 'Yes' : 'NA', task: l.handover || 'NA', note: [l.type === 'unpaid' ? 'LOP' : '', l.status === 'pending' ? 'Approval pending' : ''].filter(Boolean).join(', ') });
   }
   const m = await mailLeaves(d, fresh), mailLate = new Set();
   for (const x of m.items || []) {
@@ -1993,7 +1995,7 @@ async function leaveReport(d = today(), fresh = false) {
     if (x.kind === 'late') { if (u) mailLate.add(u.id); continue; }
     if (u && seen.has(u.id)) continue;
     if (u) seen.add(u.id);
-    rows.push({ name: u?.name || x.name, designation: u?.designation, reason: x.reason || 'NA', compOff: x.compOff || 'NA', task: x.task || 'NA', note: 'Informed by email' });
+    rows.push({ name: u?.name || x.name, designation: desigOf(u), reason: x.reason || 'NA', compOff: x.compOff || 'NA', task: x.task || 'NA', note: 'Informed by email' });
   }
   const late = [];
   for (const a of db.attendance.filter((x) => x.date === d && x.in)) {
