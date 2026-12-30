@@ -2391,11 +2391,13 @@ window.addEventListener("message", function(e){
   if (d.op === "paired") { S.ext = {paired: true, uid: S.me && S.me.me.id}; pipBtn(); var g = document.getElementById("ghdlg"); if (g && g.open) { g.close(); toast("Done – pop-ups are on for this laptop"); } }
 });
 // the extension is there but not connected (or connected to someone else): connect it to whoever is signed in here
-function ghPair(){
+function ghPair(force){
   if (!S.me || !S.ext || S.ghPairing || (S.ext.paired && S.ext.uid === S.me.me.id)) return;
+  // an admin account opened next to someone's own account never takes their laptop's pop-ups by itself
+  if (!force && S.me.me.role === "admin" && (S.me.accounts || []).length > 1) return;
   // already this laptop's pop-ups for another account that is still signed in here: keep it (opening someone else's
   // account in a tab must not move the pop-ups to them) – it moves only when that account signs out of this laptop
-  if (S.ext.paired && S.ext.uid && devOwnerHere(S.ext.uid)) return;
+  if (!force && S.ext.paired && S.ext.uid && devOwnerHere(S.ext.uid)) return;
   S.ghPairing = true;
   var hd = {"content-type": "application/json"}, as = tabAs(); if (as) hd["x-crm-as"] = as;
   fetch(API + "/helper/new", {method: "POST", headers: hd, credentials: "same-origin", body: JSON.stringify({base: ghBase(), json: 1})}).then(function(r){ return r.ok ? r.json() : null; }).then(function(x){
@@ -2438,7 +2440,8 @@ function ghOpen(){
   var d = document.getElementById("ghdlg"), store = S.me && S.me.chromeExt;
   if (!d) { d = document.createElement("dialog"); d.id = "ghdlg"; d.className = "ghdlg"; document.body.appendChild(d); }
   var on = S.ext && S.ext.paired;
-  d.innerHTML = '<h3>Pop-ups on this laptop</h3>' + (on ? '<p><b>Pop-ups are on for this laptop.</b> The 3-hour check (red) and new lead alerts (blue) pop up on top of the screen, even when the dashboard is closed – as long as Chrome is open.</p>' :
+  var forWho = on && S.ext.uid && S.ext.uid !== S.me.me.id ? ((S.me.accounts || []).filter(function(a){ return a.id === S.ext.uid; })[0] || {name: "another account"}).name : "";
+  d.innerHTML = '<h3>Pop-ups on this laptop</h3>' + (forWho ? '<p style="color:var(--bad)"><b>They are for ' + esc(forWho) + ' right now, not for you.</b> <button class="btn sm" type="button" id="ghmine">Use them for me (' + esc(S.me.me.name) + ')</button></p>' : "") + (on ? '<p><b>Pop-ups are on for this laptop.</b> The 3-hour check (red) and new lead alerts (blue) pop up on top of the screen, even when the dashboard is closed – as long as Chrome is open.</p>' :
     '<p>The 3-hour check (red) and new lead alerts (blue) pop up on top of the screen, even when the dashboard is closed. Works on every laptop – Windows, Mac and Chromebook – in Chrome. Nothing pops up before you log in for the day or after you log out.</p>' +
     (store ? '<ol><li>Click <b>Add to Chrome</b> and then <b>Add extension</b>.</li><li>Come back to this page – it connects by itself. Done.</li></ol>' :
       '<ol><li>Click <b>Download</b> – a file <b>govianu-popups.zip</b> is saved.</li><li>Open it from your Downloads and copy the <b>govianu-popups</b> folder inside it to My files / Downloads (unzip it).</li><li>In Chrome, open <b>chrome://extensions</b>, switch on <b>Developer mode</b> (top right), click <b>Load unpacked</b> and choose the <b>govianu-popups</b> folder.</li><li>Come back to this page and reload it – it connects by itself. A green <b>G</b> appears next to the address bar.</li></ol>')) +
@@ -2447,6 +2450,7 @@ function ghOpen(){
     (GH_WIN && !on ? '<button class="btn ghost" type="button" id="ghdl">Windows: the tray program instead</button>' : "") +
     '<button class="btn ghost" type="button" id="ghoff">Switch off on all my laptops</button><button class="btn ghost" type="button" id="ghx">Close</button></div>';
   d.querySelector("#ghx").onclick = function(){ d.close(); };
+  var gm = d.querySelector("#ghmine"); if (gm) gm.onclick = function(){ gm.disabled = true; ghPair(true); wtPush(true); setTimeout(function(){ d.close(); toast("Pop-ups on this laptop are yours now"); }, 1200); };
   d.querySelector("#ghoff").onclick = function(){ api("/helper/off", {method: "POST"}).then(function(){ try { localStorage.removeItem(ghKey()); } catch (e) {} ghPost({op: "off"}); S.ext = S.ext ? {paired: false} : S.ext; toast("Switched off – the pop-ups stop within a minute"); d.close(); pipBtn(); }).catch(fail); };
   var dl = d.querySelector("#ghdl"); if (dl) dl.onclick = function(){
     var btn = this, hd = {}, as = tabAs(); if (as) hd["x-crm-as"] = as; btn.disabled = true;
