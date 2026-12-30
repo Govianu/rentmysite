@@ -22,18 +22,15 @@ const HUB_URL = process.env.CRM_URL || 'https://hub.govianu.com/crm';
 // A team's own week off and day-wise hours, from a date. Sales: Tuesday is the week off and Sunday is a working day,
 // 10 AM – 6 PM (same 15-minute login buffer). Someone's own week off set on Employees → Edit still wins.
 // all: the hours on every working day (a team without weekOff keeps the office's week off).
-// Architecture and Site Engineer: 8:30 AM – 6 PM. HR: 8:30 AM – 5:30 PM.
+// Everyone else: 9 AM – 6 PM (log in by 9:15). HR, Architecture and Site Engineer: 8:30 AM – 5:30 PM.
 const TEAM_RULES = {
   sales: { from: '2026-12-07', name: 'Sales', weekOff: [2], hours: { 0: { start: '10:00', out: '18:00' } } },
-  architecture: { from: '2026-12-10', name: 'Architecture', all: { start: '08:30', out: '18:00' } },
-  siteeng: { from: '2026-12-15', name: 'Site Engineer', all: { start: '08:30', out: '18:00' } },
+  architecture: { from: '2026-12-10', name: 'Architecture', all: { start: '08:30', out: '17:30' } },
+  siteeng: { from: '2026-12-15', name: 'Site Engineer', all: { start: '08:30', out: '17:30' } },
   hrop: { from: '2026-12-10', name: 'HR', all: { start: '08:30', out: '17:30' } },
 };
 const BUFFER = IN - START, NOLOGIN_GAP = NOLOGIN_AT - START;
-// From 1 January 2027 (the MD's instruction): everyone 8:30 AM – 5:30 PM, log in by 8:45 AM (late after that), the
-// "not logged in" email at 9 AM, and no login 2 hours after the start (10:30 AM) = marked Absent for the day.
-// Only a team's own day-wise hours stay (Sales on Sunday 10 AM – 6 PM, Tuesday week off).
-const OFFICE_2027 = { from: '2027-01-01', start: '08:30', out: '17:30', buffer: 15, absentAfter: 120 };
+// (The plan to move everyone to 8:30 AM – 5:30 PM from 1 January 2027, with Absent after 2 hours, was dropped.)
 const weekday = (date) => new Date(date + 'T12:00:00+05:30').getUTCDay();
 const teamOf = (u, date) => {
   for (const k of [...(u?.departments || []), ...(u?.role === 'hr' ? ['hrop'] : [])]) { const t = TEAM_RULES[k]; if (t && date >= t.from) return t; }
@@ -65,10 +62,6 @@ function createRules(ctx) {
   // the hours for a person on a day (Sales on Sunday: 10–6); in = log in by, nologin = when the reminder goes
   function shift(u, date = today()) {
     const t = teamOf(u, date);
-    if (date >= OFFICE_2027.from) {
-      const h = t?.hours?.[weekday(date)] || OFFICE_2027, start = hm(h.start, '08:30'), out = hm(h.out, '17:30');
-      return { start, in: start + OFFICE_2027.buffer, out, nologin: start + NOLOGIN_GAP, absent: start + OFFICE_2027.absentAfter };
-    }
     const h = t?.hours?.[weekday(date)] || t?.all, start = h ? hm(h.start, '09:00') : START, out = h ? hm(h.out, '18:00') : OUT;
     return { start, in: start + BUFFER, out, nologin: start + NOLOGIN_GAP, absent: null };
   }
@@ -239,12 +232,7 @@ function createRules(ctx) {
     autoCheckIn, afterCheckIn, afterCheckOut, tick, start, dprMail, poaMail, dprToday, tasksToday, staff,
     // the office's hours, or a person's own for today (Sales on Sunday: 10–6)
     info: (u) => {
-      const d = today(), sh = u ? shift(u) : d >= OFFICE_2027.from ? shift(null, d) : { start: START, in: IN, out: OUT, nologin: NOLOGIN_AT };
-      if (d >= OFFICE_2027.from) {
-        const s = sh;
-        return { startTime: clock(s.start), inMin: s.in, outMin: s.out, inTime: clock(s.in), outTime: clock(s.out), noLoginAt: clock(s.nologin), absentAt: s.absent != null ? clock(s.absent) : '', dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF,
-          teams: `Everyone: ${clock(hm(OFFICE_2027.start))} – ${clock(hm(OFFICE_2027.out))}, log in by ${clock(hm(OFFICE_2027.start) + OFFICE_2027.buffer)}, no login by ${clock(hm(OFFICE_2027.start) + OFFICE_2027.absentAfter)} = Absent · Sales: Tuesday off, Sunday 10:00 AM – 6:00 PM`, dprTo: DPR_TO, dprCc: DPR_CC };
-      }
+      const d = today(), sh = u ? shift(u) : { start: START, in: IN, out: OUT, nologin: NOLOGIN_AT };
       const teams = Object.values(TEAM_RULES).filter((t) => d >= t.from).map((t) => `${t.name}: ${t.weekOff ? t.weekOff.map((x) => DAYS[x]).join(', ') + ' off' : ''}${t.all ? ` ${clock(hm(t.all.start, '09:00'))} – ${clock(hm(t.all.out, '18:00'))}` : ''}${Object.entries(t.hours || {}).map(([k, h]) => `, ${DAYS[k]} ${clock(hm(h.start, '09:00'))} – ${clock(hm(h.out, '18:00'))}`).join('')}`);
       return { startTime: clock(sh.start), inMin: sh.in, outMin: sh.out, inTime: clock(sh.in), outTime: clock(sh.out), noLoginAt: clock(sh.nologin), dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF, teams: teams.join(' · '), dprTo: DPR_TO, dprCc: DPR_CC };
     },
