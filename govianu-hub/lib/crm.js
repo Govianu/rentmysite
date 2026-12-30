@@ -1993,7 +1993,7 @@ async function leaveReport(d = today(), fresh = false) {
     if (x.kind === 'late') { if (u) mailLate.add(u.id); continue; }
     if (u && seen.has(u.id)) continue;
     if (u) seen.add(u.id);
-    rows.push({ name: u?.name || x.name, designation: u?.designation, reason: x.reason || 'NA', compOff: x.compOff || 'NA', task: x.task || 'NA', note: 'Informed by email, not on the dashboard' });
+    rows.push({ name: u?.name || x.name, designation: u?.designation, reason: x.reason || 'NA', compOff: x.compOff || 'NA', task: x.task || 'NA', note: 'Informed by email' });
   }
   const late = [];
   for (const a of db.attendance.filter((x) => x.date === d && x.in)) {
@@ -2610,7 +2610,8 @@ async function staffReport(u, title, text) {
   const pend = (st.db.settings.staffTexts ||= {});
   pend[p] = [...(pend[p] || []).filter((x) => x.title !== title && now() - x.at < 2 * 864e5), { title, text: plainText, at: now() }].slice(-5);
   st.save();
-  await require('./engine').alertEmployee(govOf().asEmp(u), `${title} is ready – reply "ok" here to get it line by line.\n\n${text}`).catch((e) => console.error('[staff report]', u.name, e.message));
+  // WhatsApp joins a template's lines, so only the notice goes now; the report itself comes line by line after "ok"
+  await require('./engine').alertEmployee(govOf().asEmp(u), `${title} is ready – reply "ok" here to get it line by line.`, null, { noOpen: true }).catch((e) => console.error('[staff report]', u.name, e.message));
   return 'template';
 }
 async function flushStaffTexts(p) {

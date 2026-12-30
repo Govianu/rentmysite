@@ -151,7 +151,7 @@ Then mark "Group created" on the lead.`);
 }
 
 // card: a lead card ({ text, fields }) – sent line by line instead of the text (the text stays in the dashboard alerts)
-async function alertEmployee(emp, text, phone, { email = false, card = null, again = null } = {}) {
+async function alertEmployee(emp, text, phone, { email = false, card = null, again = null, noOpen = false } = {}) {
   if (!emp) return;
   if (phone && marks.muted(phone)) return; // marked for review or deleted: nobody is alerted or reminded
   const note = again ? null : notify(emp.id, text, phone);
@@ -159,7 +159,7 @@ async function alertEmployee(emp, text, phone, { email = false, card = null, aga
   if (!card && !again && phone && String(emp.id || '').startsWith('crm:')) { try { const c = require('./crm').alertCard(text, phone); if (c) { card = c; text = c.text; } } catch (e) { console.error('[alert] card', e.message); } }
   const alert = { to: emp.name, raw: text, lead: phone || '', tries: again ? (again.tries || 0) : 0, ...(note ? { nid: note.id } : {}) }; // kept so a failed alert can be sent again
   // On the phone the alert opens the lead itself (or the "waiting for reply" list for a reminder about several)
-  text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;
+  if (!noOpen) text = `${text}\n\n👉 Open: ${phone ? teamDash(phone) : BRANDS.rentmysite.site}`;
   text = plain(text); // WhatsApp goes without emojis
   const p = normPhone(emp.phone);
   if (p && card && myop.configured() && await sendCard(p, emp, card, alert)) return;
