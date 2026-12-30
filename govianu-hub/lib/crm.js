@@ -524,10 +524,9 @@ async function driveFiles(key) {
   const main = DEPT[key]?.drive?.[0];
   if (!main) return null;
   const hit = driveCache[key];
-  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.files;
-  const files = await driveLister(main.id).catch((e) => { console.error('[crm] drive', key, e.message); return null; });
-  if (files) driveCache[key] = { at: Date.now(), files };
-  return files;
+  const load = () => driveLister(main.id).then((files) => { if (files) driveCache[key] = { at: Date.now(), files }; return files; }, (e) => { console.error('[crm] drive', key, e.message); if (hit) hit.busy = false; return null; });
+  if (hit?.files) { if (Date.now() - hit.at > 10 * 60_000 && !hit.busy) { hit.busy = true; load(); } return hit.files; }
+  return load();
 }
 // ───────── My drive: each person's own Drive folders, read through the service account ─────────
 // The person shares their folder with the service account (Viewer) and pastes its link once. We also list the files
@@ -543,10 +542,9 @@ let driveSearch = async (q) => {
 const driveMemo = new Map();
 async function driveQuery(q) {
   const hit = driveMemo.get(q);
-  if (hit && Date.now() - hit.at < 3 * 60_000) return hit.files;
-  const files = await driveSearch(q);
-  if (files) driveMemo.set(q, { at: Date.now(), files });
-  return files;
+  const load = () => driveSearch(q).then((files) => { if (files) driveMemo.set(q, { at: Date.now(), files }); return files; }, (e) => { if (hit) hit.busy = false; throw e; });
+  if (hit?.files) { if (Date.now() - hit.at > 3 * 60_000 && !hit.busy) { hit.busy = true; load().catch(() => {}); } return hit.files; }
+  return load();
 }
 const driveIdFrom = (link) => { const s = String(link || '').trim(); const m = s.match(/\/folders\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/) || s.match(/^([\w-]{20,})$/); return m ? m[1] : ''; };
 const driveSeen = new Map(); // user id -> folder ids they may open (their folders and what is inside them)
@@ -617,6 +615,7 @@ const zlib = require('zlib');
 const encOf = (req) => { const ae = String(req.get('accept-encoding') || ''); return /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : ''; };
 router.use((req, res, next) => {
   const t0 = Date.now(), enc = encOf(req);
+  if (req.method !== 'GET') govRowsCache.clear(); // a change: lists worked out ahead are thrown away
   if (enc) {
     const json = res.json.bind(res);
     res.json = (obj) => {
@@ -2385,12 +2384,15 @@ function soon(key, p, none) {
   p = Promise.resolve(p).then((v) => (lastSaid[key] = v), () => lastSaid[key] ?? none);
   return Promise.race([p, new Promise((r) => setTimeout(() => r(lastSaid[key] ?? none), 2000).unref?.())]);
 }
+const govRowsCache = new Map();
 router.get('/api/govcalls', h(async (req) => {
   const all = req.mgr || (reachMgr(req.u) && req.query.all === '1');
   if (!all && !isSales(req.u)) throw err(403, 'Govianu calls are for the Sales team');
+  const ck = all ? 'all' : req.u.id, ch = govRowsCache.get(ck);
   const staff = staffPhones();
-  const rows = withCalls(() => Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staff.has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (all || l.salesId === req.u.id)).map(govRow).filter((r) => !all || r.missedAt || !r.callsIn || r.callsMissed))
+  const rows = ch && now() - ch.at < 20_000 ? ch.rows : withCalls(() => Object.values(hubDb().leads).filter((l) => govOf().everGov(l) && !l.govRemoved && !l.spam && !l.testNumber && !l.staffChat && !staff.has(l.phone) && !require('./govreach').quiet(l) && !govOf().isReachPot(l) && (all || l.salesId === req.u.id)).map(govRow).filter((r) => !all || r.missedAt || !r.callsIn || r.callsMissed))
     .sort((a, b) => Math.max(b.lastInAt || 0, b.calledAt || 0, b.createdAt || 0) - Math.max(a.lastInAt || 0, a.calledAt || 0, a.createdAt || 0)).slice(0, 300);
+  if (!ch || ch.rows !== rows) govRowsCache.set(ck, { at: now(), rows });
   const out = { rows, mgr: req.mgr, all };
   if (all && !req.mgr) out.team = govOf().salesTeam().map((u) => ({ id: u.id, name: u.name }));
   if (req.mgr) {
@@ -3220,6 +3222,13 @@ const worktime = require('./crm-worktime');
 // ── tasks and activity from each person's linked sheets (lib/crm-sheettasks.js) → My tasks today, Ongoing tasks, end-of-day report
 const sheetTaskLib = require("./crm-sheettasks");
 const sheetWork = new Map(); // uid → { at, tasks, activity, error }
+// one reading of a person's sheets at a time (a second ask waits for the same one)
+const sheetWorkRun = new Map();
+function sheetWorkOnce(u, fresh = false) {
+  if (sheetWorkRun.has(u.id)) return sheetWorkRun.get(u.id);
+  const p = refreshSheetWork(u, fresh).catch(() => null).finally(() => sheetWorkRun.delete(u.id));
+  sheetWorkRun.set(u.id, p); return p;
+}
 async function refreshSheetWork(u, fresh = false) {
   if (!hasSources(u)) { sheetWork.delete(u.id); return null; }
   const d = today(), read = [];
@@ -3255,8 +3264,12 @@ worktime.init({ sheetTasks: (u) => sheetWork.get(u.id) || null, db, save: () => 
 const hrOrAdmin = (req, res, next) => (req.u.role === 'admin' || req.u.role === 'hr' ? next() : res.status(403).json({ error: 'HR or admin only' }));
 router.get('/api/worktime/me', h(async (req) => {
   // their sheet is read again when they open My tasks (at most every 2 minutes, or now with ?fresh=1), waiting up to 8 seconds
-  const w = sheetWork.get(req.u.id);
-  if (hasSources(req.u) && (req.query.fresh === '1' || !w || now() - w.at > 120_000)) await Promise.race([refreshSheetWork(req.u, req.query.fresh === '1').catch(() => null), new Promise((r) => setTimeout(r, 8000))]);
+  // the last copy is shown at once and read again in the background; only the very first time (or ?fresh=1) waits
+  const w = sheetWork.get(req.u.id), fresh = req.query.fresh === '1';
+  if (hasSources(req.u)) {
+    if (fresh || !w) await Promise.race([sheetWorkOnce(req.u, fresh), new Promise((r) => setTimeout(r, fresh ? 8000 : 5000))]);
+    else if (now() - w.at > 120_000) sheetWorkOnce(req.u, false);
+  }
   const assigned = db.tasks.filter((t) => t.uid === req.u.id && t.assigned && (!t.doneAt || new Date(t.doneAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === today())).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || a.dueAt - b.dueAt).map(taskOut);
   const doneToday = (t) => !t.doneAt || new Date(t.doneAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) === today();
   const own = db.tasks.filter((t) => t.uid === req.u.id && !t.assigned && doneToday(t)).sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || a.createdAt - b.createdAt).map(taskOut);
@@ -4153,4 +4166,27 @@ router.delete('/api/expected/:id', mgr, h((req) => { db.expected = (db.expected 
 
 // every number of everyone in the employee dashboard (main + extra SIMs): their calls / WhatsApps to Govianu are tests, not customers
 const staffPhones = () => new Set(db.users.filter((u) => u.active !== false).flatMap(phonesOf));
-module.exports = { alertCard, webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, flushStaffTexts, reachRemindTick, reachCalled, pickedUpMail, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); } };
+// ── Kept across restarts (every update restarts the server): the copies of Google data – each person's sheet, Drive
+// lists, the inductions, the inventory – so the first visits after an update open at once instead of waiting for Google.
+// They are read again in the background as usual.
+const WARM = path.join(DATA_DIR, 'crm-warm.json');
+function warmSave() {
+  try {
+    const o = { at: now(), sheetWork: [...sheetWork], driveCache: Object.fromEntries(Object.entries(driveCache).map(([k, v]) => [k, { at: v.at, files: v.files }])), driveMemo: [...driveMemo].map(([k, v]) => [k, { at: v.at, files: v.files }]),
+      indCache: [...indCache].map(([k, v]) => [k, { at: v.at, m: v.m }]), invCache: invCache ? { at: invCache.at, sid: invCache.sid, data: invCache.data } : null };
+    fs.writeFileSync(WARM + '.tmp', JSON.stringify(o)); fs.renameSync(WARM + '.tmp', WARM);
+  } catch (e) { console.error('[crm warm]', e.message); }
+}
+(() => {
+  try {
+    const o = JSON.parse(fs.readFileSync(WARM, 'utf8'));
+    if (!o || now() - o.at > 24 * 3600_000) return; // a day old: read fresh
+    for (const [k, v] of o.sheetWork || []) if (!sheetWork.has(k)) sheetWork.set(k, v);
+    for (const [k, v] of Object.entries(o.driveCache || {})) if (!driveCache[k]) driveCache[k] = v;
+    for (const [k, v] of o.driveMemo || []) if (!driveMemo.has(k)) driveMemo.set(k, v);
+    for (const [k, v] of o.indCache || []) if (!indCache.has(k)) indCache.set(k, v);
+    if (!invCache && o.invCache) invCache = o.invCache;
+  } catch { /* first start */ }
+})();
+setInterval(warmSave, 5 * 60_000).unref();
+module.exports = { alertCard, webEnquiry: (r) => webenq.add(r), leadsData, teamLeads, sheetSync, staffPhones, linkCallyzerPhone, undoNameLinks, router, addExpected, rules, onLeave, startRules: () => { rules.start(); startEod(); worktime.startTimer(); startReachMail(); if (callyzer.start()) console.log('[crm] Callyzer call sync on'); }, setDriveSearch: (fn) => { driveSearch = fn; driveSearchSet = true; driveMemo.clear(); }, setDriveLister: (fn) => { driveLister = fn; }, setMailer: (fn) => { mailer = fn; mailReady = () => true; }, gmail, setUserSheetFetch: (fn) => { userSheetFetch = fn; userSheetCache.clear(); }, setFolderLister: (fn) => { folderLister = fn; folderCache.clear(); }, parseMine, addUser, importTab, importTabs, importAll, importFromSheet, startSheetSync, sheet, eodReport, sendEod, reachMail, sendReachMail, reachCard, reachCardOf, reachAssignedNotify, reachNewNotify, sendGroupCard, flushGroupCards, flushStaffTexts, reachRemindTick, reachCalled, pickedUpMail, leadsData, setSmtpSend: (fn) => { smtpSend = fn; }, DEPARTMENTS, db, save, flush: () => { dbFile.flush(); callyzer.flush(); warmSave(); } };
