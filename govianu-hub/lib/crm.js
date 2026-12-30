@@ -611,10 +611,44 @@ function importAll(got) {
 
 // ───────── HTTP ─────────
 const router = express.Router();
+// Speed: answers over ~1.4 KB go compressed (brotli / gzip – a JSON list shrinks 5–10×), and any request slower than
+// 0.8 s is written to the log ("[slow api] GET /api/… 1234 ms") so the slow ones can be found
+const zlib = require('zlib');
+const encOf = (req) => { const ae = String(req.get('accept-encoding') || ''); return /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : ''; };
+router.use((req, res, next) => {
+  const t0 = Date.now(), enc = encOf(req);
+  if (enc) {
+    const json = res.json.bind(res);
+    res.json = (obj) => {
+      const body = JSON.stringify(obj);
+      if (body === undefined || body.length < 1400 || res.headersSent) return json(obj);
+      const buf = enc === 'br' ? zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: Buffer.byteLength(body) } }) : zlib.gzipSync(body, { level: 6 });
+      res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': enc, 'Content-Length': String(buf.length), Vary: 'Accept-Encoding' });
+      return res.end(buf);
+    };
+  }
+  res.on('finish', () => { const ms = Date.now() - t0; if (ms > 800 && !/\/(events|stream)\b/.test(req.path)) console.log(`[slow api] ${req.method} ${req.originalUrl.split('?')[0]} ${ms} ms`); });
+  next();
+});
+// the page (650 KB): compressed once at start (it changes only with an update + restart, which also changes its tag);
+// an open browser that already has it gets "not changed" (304) instead of the whole page again
+const PAGE = (() => {
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, '..', 'public', 'crm.html'));
+    return { raw, br: zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }), gz: zlib.gzipSync(raw, { level: 9 }), tag: '"' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20) + '"' };
+  } catch { return null; }
+})();
 const h = (fn) => async (req, res) => {
   try { const out = await fn(req, res); if (!res.headersSent) res.json(out ?? { ok: true }); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 };
-router.get('/', (req, res) => res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, '..', 'public', 'crm.html')));
+router.get('/', (req, res) => {
+  if (!PAGE) return res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, '..', 'public', 'crm.html'));
+  res.set({ 'Cache-Control': 'no-cache', ETag: PAGE.tag, Vary: 'Accept-Encoding', 'Content-Type': 'text/html; charset=utf-8' });
+  if (String(req.get('if-none-match') || '').split(/\s*,\s*/).includes(PAGE.tag)) return res.status(304).end();
+  const enc = encOf(req), buf = enc === 'br' ? PAGE.br : enc === 'gzip' ? PAGE.gz : PAGE.raw;
+  if (enc) res.set('Content-Encoding', enc);
+  res.set('Content-Length', String(buf.length)).end(buf);
+});
 // the "How the dashboard works" video, served next to the page (whatever the hub's base path is)
 router.get('/govianu-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'govianu-works.mp4'), (e) => { if (e && !res.headersSent) res.status(404).end(); }));
 router.get('/how-it-works.mp4', (req, res) => res.set('Cache-Control', 'public, max-age=3600').sendFile(path.join(__dirname, '..', 'public', 'how-it-works.mp4')));

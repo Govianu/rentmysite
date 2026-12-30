@@ -788,7 +788,37 @@ dialog{border-radius:8px}
 var API = location.pathname.replace(/\/$/, "") + "/api";
 var app = document.getElementById("app"), S = {tab: "today"};
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+// Tabs open at once: each tab's data is asked for ahead – after sign-in, and when a finger / the mouse reaches its
+// menu button. A tab then takes the answer that is already here (used once, at most a minute old). Any change
+// (POST / PATCH / DELETE) throws the answers away, so nothing old is shown after saving.
+var PF = {};
 function api(path, opts){
+  var get = !opts || !opts.method || opts.method === "GET";
+  if (!get) PF = {};
+  else { var e = PF[path]; if (e && Date.now() - e.at < 60000) { delete PF[path]; return e.p; } }
+  return apiNet(path, opts);
+}
+function prefetch(path){
+  var e = PF[path]; if (e && Date.now() - e.at < 60000) return;
+  e = {at: Date.now()}; e.p = apiNet(path); e.p.catch(function(){ if (PF[path] === e) delete PF[path]; }); PF[path] = e;
+}
+// what each tab reads first (as the tab itself asks for it)
+function tabPaths(tab){
+  var m = S.me; if (!m) return [];
+  var t = m.today, mon = S.month || t.slice(0, 7), dk = S.deptKey || (m.dept !== "all" ? m.dept : (m.me.departments || [])[0] || "sales");
+  return ({hr: ["/hr?days=" + (S.hrDays || 7)], team: ["/hr?days=" + (S.hrDays || 7)], leave: ["/leaves"], attendance: ["/attendance?month=" + mon], approvals: ["/leaves?all=1", "/codes"],
+    calls: ["/calls/team?date=" + (S.callDate || t)], leads: ["/leadsdata"], mycalls: ["/govknowledge"], mydrive: ["/drive"], mysheet: ["/sheet/team"], projects: ["/projects"],
+    ongoing: ["/worktime/ongoing"], activity: ["/worktime/ongoing"], register: ["/attendance/register?month=" + mon, "/overview"], people: ["/users"], interviews: ["/interviews", "/hr-work"], dept: ["/dept/" + dk]})[tab] || [];
+}
+function prefetchTab(tab){ tabPaths(tab).forEach(prefetch); }
+// after sign-in: every tab of the menu, one after another (a quarter second apart, so the server is not rushed)
+function warmTabs(){
+  if (S.tabsWarm || !S.me) return; S.tabsWarm = true;
+  var list = tabsFor().map(function(x){ return x[0]; }).filter(function(x){ return x !== S.tab; });
+  var i = 0, next = function(){ if (!S.me || i >= list.length) return; prefetchTab(list[i++]); setTimeout(next, 250); };
+  setTimeout(next, 1500);
+}
+function apiNet(path, opts){
   opts = opts || {};
   // while the server restarts (an update) it does not answer for a few seconds: reading is tried again by itself
   var get = !opts.method || opts.method === "GET", waits = get ? [1200, 2500, 4000, 6000] : [];
@@ -912,7 +942,7 @@ function login(mode){
     };
   });
 }
-function start(){ gmailReturn(); api("/me").then(function(m){ S.adding = null; S.me = m; S.tab = m.manager ? "hr" : "today"; if (location.hash === "#activity") S.tab = m.manager ? "ongoing" : m.me.role === "hr" ? "activity" : S.tab; govLink(m); render(); }).catch(function(){ S.adding = null; S.me = null; login(); }); }
+function start(){ gmailReturn(); api("/me").then(function(m){ S.adding = null; S.me = m; S.tabsWarm = false; S.tab = m.manager ? "hr" : "today"; if (location.hash === "#activity") S.tab = m.manager ? "ongoing" : m.me.role === "hr" ? "activity" : S.tab; govLink(m); render(); }).catch(function(){ S.adding = null; S.me = null; login(); }); }
 function govLink(m){
   var q = new URLSearchParams(location.search), p = q.get("gl"); if (!p) return;
   q.delete("gl"); try { history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); } catch (e) {}
@@ -1019,7 +1049,9 @@ function render(){
   var dsb = document.getElementById("dsback"); if (dsb) dsb.onclick = function(){ comeBack(outNow(S.me), function(){ refreshMe(render); }); };
   document.getElementById("pw").onclick = profile;
   document.getElementById("acc").onclick = accountsMenu;
-  app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }; });
+  app.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); };
+    var ahead = function(){ prefetchTab(b.dataset.tab); }; b.addEventListener("pointerenter", ahead); b.addEventListener("touchstart", ahead, {passive: true}); b.addEventListener("focus", ahead); });
+  warmTabs();
   ({today: today, dept: dept, leave: leave, attendance: myAttendance, team: hrHome, hr: hrHome, approvals: approvals, calls: salesCalls, reach: reachTab, leads: leadsTab, mycalls: callsTab, mydrive: myDrive, mysheet: mySheet, projects: allProjects, ongoing: ongoingTab, activity: ongoingTab, help: helpPage, register: register, reports: reports, people: people, interviews: interviewsTab, dev: devTab}[S.tab] || today)();
 }
 // the day starts when the person presses "Log in for the day" – until then a friendly strip shows on every page
