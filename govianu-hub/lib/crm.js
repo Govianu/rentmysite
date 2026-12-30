@@ -913,6 +913,8 @@ router.get('/api/helper/state', h((req) => {
 }));
 router.post('/api/helper/assign', express.json(), h(async (req) => popupAssign(helperUser(req), String(req.body?.phone || ''), String(req.body?.uid || ''), String(req.body?.enq || ''))));
 router.post('/api/helper/now', express.json(), h((req) => { const u = helperUser(req); worktime.checkIn(u, { did: req.body?.did, next: req.body?.next }); return { ok: true }; }));
+// 'Not me' on a pop-up: unlink only this laptop's key (the account's other laptops stay on)
+router.post('/api/helper/forget', h((req) => { const k = String(req.get('x-helper-key') || ''); if (k.length > 20) { const hs = helperHash(k); db.helpers = (db.helpers || []).filter((x) => x.hash !== hs); save(); } return { ok: true }; }));
 router.post('/api/helper/seen', h((req) => { const u = helperUser(req); for (const x of db.alertInbox?.[u.id] || []) x.seenAt ||= now(); save(); return { ok: true }; }));
 
 // ───────── Careers: the 3 recruitment forms candidates fill on their phone (lib/crm-recruit.js) – public, no login.

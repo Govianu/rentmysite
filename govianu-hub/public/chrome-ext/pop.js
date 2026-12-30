@@ -19,10 +19,10 @@ async function load() {
 }
 function check(st) {
   const hrs = Math.round((st.checkEvery || 180) / 60);
-  $('app').innerHTML = `<header class="red"><h1>GO UPDATE YOUR ${hrs}-HOUR CHECK</h1><p>Write what you did and what you will do next – it goes to HR.</p></header>
+  $('app').innerHTML = `<header class="red"><h1>GO UPDATE YOUR ${hrs}-HOUR CHECK</h1><p>For <b>${esc(st.name || '')}</b> – write what you did and what you will do next. It goes to HR.</p></header>
   <main><label for="did">What did you do in the last ${hrs} hours?</label><textarea id="did" placeholder="e.g. Called 18 Kengeri leads, 4 interested, fixed 1 site visit"></textarea>
   <label for="next">What will you do next?</label><textarea id="next" placeholder="e.g. Follow up the 4 interested leads on WhatsApp"></textarea>
-  <p class="err" id="err"></p><div class="row"><button id="send">Send</button><button class="ghost" id="later">Remind me in 10 min</button></div></main>`;
+  <p class="err" id="err"></p><div class="row"><button id="send">Send</button><button class="ghost" id="later">Remind me in 10 min</button><button class="ghost" id="notme">Not ${esc(st.name || 'me')} – stop here</button></div></main>`;
   $('did').focus();
   $('send').onclick = async () => {
     const did = $('did').value.trim(), next = $('next').value.trim();
@@ -31,6 +31,12 @@ function check(st) {
     $('send').disabled = true;
     try { await call('/api/helper/now', { did, next }); await chrome.storage.local.set({ snooze: 0 }); chrome.action.setBadgeText({ text: '' }); load(); }
     catch (e) { $('send').disabled = false; $('err').textContent = e.message; }
+  };
+  // not this person's laptop: unlink only this laptop's key
+  $('notme').onclick = async () => {
+    if (!confirm('These pop-ups are for ' + (st.name || 'another account') + '. Stop them on this laptop?')) return;
+    try { await call('/api/helper/forget', {}); } catch { /* key removed below anyway */ }
+    await chrome.storage.local.remove(['key', 'state']); chrome.action.setBadgeText({ text: 'off' }); window.close();
   };
   $('later').onclick = async () => { await chrome.storage.local.set({ snooze: Date.now() + 10 * 60_000 }); window.close(); };
 }

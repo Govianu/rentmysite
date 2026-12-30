@@ -105,7 +105,8 @@ function Close-Alert { if ($script:alertForm -and -not $script:alertForm.IsDispo
 function Show-Check($st) {
   if ($script:checkForm -and -not $script:checkForm.IsDisposed) { $script:checkForm.TopMost = $true; $script:checkForm.BringToFront(); return }
   $hrs = [math]::Round(([double]$st.checkEvery) / 60, 1)
-  $fm = New-PopForm 'Govianu - your 3-hour check' ([System.Drawing.Color]::FromArgb(217, 45, 32)) "GO UPDATE YOUR $hrs-HOUR CHECK" 'Write what you did and what you will do next - it goes to HR.' 470
+  $who = [string]$st.name
+  $fm = New-PopForm ('Govianu - 3-hour check for ' + $who) ([System.Drawing.Color]::FromArgb(217, 45, 32)) "GO UPDATE YOUR $hrs-HOUR CHECK" ('For ' + $who + ' - write what you did and what you will do next. It goes to HR.') 470
   $l1 = New-Object System.Windows.Forms.Label; $l1.Text = "What did you do in the last $hrs hours?"; $l1.Font = New-Font 11 $true; $l1.SetBounds(24, 126, 610, 24)
   $t1 = New-Object System.Windows.Forms.TextBox; $t1.Multiline = $true; $t1.MaxLength = 400; $t1.Font = New-Font 11 $false; $t1.ScrollBars = 'Vertical'; $t1.SetBounds(24, 152, 610, 82)
   $l2 = New-Object System.Windows.Forms.Label; $l2.Text = 'What will you do next?'; $l2.Font = New-Font 11 $true; $l2.SetBounds(24, 244, 610, 24)
@@ -114,7 +115,18 @@ function Show-Check($st) {
   $bs = New-Object System.Windows.Forms.Button; $bs.Text = 'Send'; $bs.Font = New-Font 12 $true; $bs.SetBounds(24, 404, 150, 44)
   $bs.BackColor = [System.Drawing.Color]::FromArgb(20, 32, 58); $bs.ForeColor = [System.Drawing.Color]::White; $bs.FlatStyle = 'Flat'
   $bl = New-Object System.Windows.Forms.Button; $bl.Text = 'Remind me in 10 min'; $bl.Font = New-Font 10 $false; $bl.SetBounds(454, 404, 180, 44)
-  $fm.Controls.AddRange(@($l1, $t1, $l2, $t2, $er, $bs, $bl))
+  # not this person's laptop: unlink only this laptop and stop
+  $bn = New-Object System.Windows.Forms.Button; $bn.Text = "Not $who - stop here"; $bn.Font = New-Font 10 $false; $bn.SetBounds(190, 404, 250, 44)
+  $script:cWho = $who
+  $bn.Add_Click({
+    $r = [System.Windows.Forms.MessageBox]::Show(('These pop-ups on this laptop are for ' + $script:cWho + '. Stop them on this laptop?' + [Environment]::NewLine + 'Then get the helper again from your own My day.'), 'Govianu', 'YesNo', 'Question')
+    if ($r -ne 'Yes') { return }
+    try { [void](Invoke-Hub 'POST' 'forget' @{}) } catch {}
+    try { Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Startup')) 'Govianu pop-ups.lnk') -Force -ErrorAction SilentlyContinue } catch {}
+    try { Remove-Item -LiteralPath (Join-Path $Dir 'config.txt') -Force -ErrorAction SilentlyContinue } catch {}
+    Close-Check; $tray.Visible = $false; [System.Windows.Forms.Application]::Exit()
+  })
+  $fm.Controls.AddRange(@($l1, $t1, $l2, $t2, $er, $bs, $bn, $bl))
   $fm.AcceptButton = $null
   $script:cDid = $t1; $script:cNext = $t2; $script:cErr = $er; $script:cSend = $bs
   $bs.Add_Click({
