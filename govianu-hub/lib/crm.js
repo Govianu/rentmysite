@@ -3277,6 +3277,7 @@ router.get('/api/worktime/me', h(async (req) => {
 }));
 router.post('/api/worktime/tick', h((req) => worktime.tick(req.u, req.body || {})));
 router.post('/api/worktime/now', h((req) => worktime.checkIn(req.u, req.body || {})));
+router.delete('/api/worktime/update/:id', h((req) => worktime.removeUpdate(req.u, String(req.params.id))));
 router.get('/api/worktime/ongoing', hrOrAdmin, h(() => worktime.ongoing()));
 // ── Daily targets per department (lib/crm-targets.js): connected calls, professional network, meetings …
 const targets = require('./crm-targets').create({ db, save: () => save(), today, deptsOf: (u) => deptsOf(u), DEPT, callsFor: (u, d) => callsFor(u, d), activityOf: (u) => sheetWork.get(u.id)?.activity || [], staff: () => rules.staff() });

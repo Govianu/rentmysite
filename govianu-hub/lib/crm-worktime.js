@@ -69,7 +69,7 @@ function state(u, at = D.now()) {
       : { tasks: list.map((title, i) => ({ i, title, done: ticks.has(i), at: ticks.get(i)?.at || null })), done: list.filter((_, i) => ticks.has(i)).length, total: list.length, source: 'standard', sheetAt: fromSheet ? fromSheet.at : null }),
     activity: fromSheet ? fromSheet.activity : [],
     checkDue, dueAt: working && dueOk ? dueAt : null, lateBy, noAnswer: checkDue && lateBy >= c.noAnswer, checkEvery: c.checkEvery,
-    lastNow: lastNow && { text: lastNow.text, at: lastNow.at },
+    lastNow: lastNow && { id: lastNow.id, text: lastNow.text, at: lastNow.at },
     working, loggedIn: Boolean(att?.in), loggedOut: Boolean(att?.out), inAt: att?.in || null, inGeo: att?.geo || null, out: out && { reason: out.reason, note: out.note || '', at: out.out }, leave: Boolean(leave),
     updates: nows.map((x) => ({ text: x.text, at: x.at })),
   };
@@ -104,6 +104,14 @@ function sheetTick(u, t, at = D.now()) {
   if (log().some((x) => x.uid === u.id && x.date === d && x.kind === 'tick' && x.task === t.key)) return false;
   add(u, { kind: 'tick', task: t.key, title: t.title, src: 'sheet', at });
   return true;
+}
+// take back a 3-hourly update (sent from the wrong account): the person themselves, HR or the admin
+function removeUpdate(u, id) {
+  const l = log(), i = l.findIndex((x) => x.id === id && x.kind === 'now');
+  if (i < 0) throw E(404, 'That update is not there any more');
+  if (l[i].uid !== u.id && u.role !== 'admin' && u.role !== 'hr') throw E(403, 'Only your own updates');
+  l.splice(i, 1); D.save();
+  return { ok: true };
 }
 function checkIn(u, body) {
   // the 3-hourly update: what they did in the last 3 hours and what they will do next, both typed by hand
@@ -366,4 +374,4 @@ async function mapLink(raw) {
   throw E(400, 'Could not read the place from that link. In Google Maps, press and hold the office pin, copy the two numbers shown at the top and paste them here instead.');
 }
 
-module.exports = { geoNote, mapLink, mapCoords, tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, popOn: (uid) => subs().some((s) => s.uid === uid && s.pop), setSendPush: (fn) => { sendPush = fn; }, hm };
+module.exports = { removeUpdate, geoNote, mapLink, mapCoords, tasksOfDept: (k) => lines(taskText(k)), dur, sheetTick, init, TASKS, tasksFor, state, tick, checkIn, geoCheck, metres, ongoing, settingsOut, saveSettings, reportText, sendReport, startTimer, pushTick, pushKey, subscribe, nextMsg, pushTo, popOn: (uid) => subs().some((s) => s.uid === uid && s.pop), setSendPush: (fn) => { sendPush = fn; }, hm };

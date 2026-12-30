@@ -2607,8 +2607,10 @@ function wtCheck(){
   alCheck();
   if (!S.me || S.me.me.role === "admin") return;
   var d = document.getElementById("wtdlg"); if (d && d.open) { if (!document.hidden && document.hasFocus()) wtBlink(false); return; }
-  api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue) wtAsk(st); else if (S.pipState !== "alert" || !st.working) pipShow("idle"); if (!st.working) { var a = document.getElementById("aldlg"); if (a) a.remove(); } }).catch(function(){});
+  api("/worktime/me").then(function(st){ S.wt = st; if (st.checkDue && !wtNotMe()) wtAsk(st); else if (S.pipState !== "alert" || !st.working) pipShow("idle"); if (!st.working) { var a = document.getElementById("aldlg"); if (a) a.remove(); } }).catch(function(){});
 }
+// several accounts signed in on one computer: the pop-up says whose it is, and "Not me" stops it for that account here
+function wtNotMe(){ try { return localStorage.getItem("gvNoAsk_" + S.me.me.id) === "1"; } catch (e) { return false; } }
 function wtAsk(st, own){
   var d = document.getElementById("wtdlg");
   if (!d) { d = document.createElement("dialog"); d.id = "wtdlg"; d.className = "wtpop"; document.body.appendChild(d); }
@@ -2617,9 +2619,11 @@ function wtAsk(st, own){
   d.setAttribute("aria-label", "Your " + hrs + "-hour update");
   // both answers are typed by hand – no ready-made choices
   d.innerHTML = (own ? '<div class="wtin"><h2>Your ' + hrs + "-hour update</h2>" : '<div class="wtbig">Go update your ' + hrs + "-hour check<small>Write what you did and what you will do next – it goes to HR.</small></div><div class=\"wtin\">") + (own ? "<p class=\"meta\">Write it in your own words – it goes to HR.</p>" : "") +
+    '<p style="margin:.2rem 0 .6rem;font-weight:700">For: ' + esc(S.me.me.name) + ((S.me.accounts || []).length > 1 ? ' <span class="meta" style="font-weight:400">(' + (S.me.accounts || []).length + ' accounts on this computer – make sure this is yours)</span>' : "") + "</p>" +
     '<label for="wtdid">What did you do in the last ' + hrs + ' hours?</label><textarea id="wtdid" rows="3" maxlength="400" placeholder="e.g. Called 18 Kengeri leads, 4 interested, fixed 1 site visit"></textarea>' +
     '<label for="wtnext" style="margin-top:.6rem">What will you do next?</label><textarea id="wtnext" rows="2" maxlength="400" placeholder="e.g. Follow up the 4 interested leads on WhatsApp"></textarea>' +
-    '<p class="meta" id="wterr" style="color:var(--bad);min-height:1em;margin:.3rem 0 0"></p><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + "</div></div>";
+    '<p class="meta" id="wterr" style="color:var(--bad);min-height:1em;margin:.3rem 0 0"></p><div class="acts"><button class="btn" id="wtsend" type="button">Send</button>' + (own ? '<button class="btn ghost" id="wtx" type="button">Close</button>' : "") + (!own && (S.me.accounts || []).length > 1 ? '<button class="btn ghost" id="wtnotme" type="button">Not me – don’t ask on this computer</button>' : "") + "</div></div>";
+  setTimeout(function(){ var nm = document.getElementById("wtnotme"); if (nm) nm.onclick = function(){ try { localStorage.setItem("gvNoAsk_" + S.me.me.id, "1"); } catch (e) {} d.close(); if (S.pipState === "check") pipShow("idle"); toast("This computer won’t ask for " + S.me.me.name + " any more"); }; }, 0);
   if (!own) { if (document.hidden || !document.hasFocus()) wtBlink(true); if (S.pipState !== "check") pipShow("check", st); }
   d.onclose = function(){ wtBlink(false); };
   var x = document.getElementById("wtx"); if (x) x.onclick = function(){ d.close(); };
@@ -3216,9 +3220,10 @@ function ongoingTab(){
       }).join("");
       // one line per person: their latest 3-hour update and how many tasks are done (not every tick)
       var fl = rows.filter(function(r){ return r.lastNow || r.done; }).sort(function(a, b){ return ((b.lastNow && b.lastNow.at) || 0) - ((a.lastNow && a.lastNow.at) || 0); });
-      var feed = fl.length ? fl.map(function(r){ return "<div><span class=\"meta\">" + (r.lastNow ? time(r.lastNow.at) : "—") + "</span> <b>" + esc(r.name) + '</b> <span class="pill">' + r.done + "/" + r.total + " tasks</span> " + (r.lastNow ? esc(r.lastNow.text) : '<span class="meta">no 3-hour update yet</span>') + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
+      var feed = fl.length ? fl.map(function(r){ return "<div><span class=\"meta\">" + (r.lastNow ? time(r.lastNow.at) : "—") + "</span> <b>" + esc(r.name) + '</b> <span class="pill">' + r.done + "/" + r.total + " tasks</span> " + (r.lastNow ? esc(r.lastNow.text) + (r.lastNow.id ? ' <button class="linkbtn" type="button" data-wtrm="' + esc(r.lastNow.id) + '" data-wtwho="' + esc(r.name) + '" style="color:var(--bad)">Remove</button>' : "") : '<span class="meta">no 3-hour update yet</span>') + "</div>"; }).join("") : '<p class="meta">Nothing yet today.</p>';
       var fbar = fk ? '<div class="ogfbar"><b>' + OGF[fk][0] + " (" + rows.length + ")</b>" + (rows.length ? "" : " – nobody right now") + ' <button class="linkbtn" data-ogf="' + fk + '">Show everyone</button></div>' : "";
       live.innerHTML = alerts + sum + '<section class="card ogfeed" style="margin-bottom:1rem"><h2>Today’s updates <span class="meta">' + fl.length + "</span></h2>" + '<div style="max-height:320px;overflow:auto">' + feed + "</div></section>" + '<section class="card" id="ogtable">' + fbar + '<div class="tw"><table class="ptable ogt"><thead><tr><th style="width:20%">Person</th><th style="width:18%">Status</th><th style="width:32%">Doing now (latest update)</th><th style="width:18%">Tasks done</th><th style="width:12%">Next check</th></tr></thead><tbody>' + (body || '<tr><td colspan="5" class="empty">' + (fk ? "Nobody in this list right now" : "No employees yet") + "</td></tr>") + '</tbody></table></div></section>';
+      live.querySelectorAll("[data-wtrm]").forEach(function(b){ b.onclick = function(){ b.disabled = true; api("/worktime/update/" + encodeURIComponent(b.dataset.wtrm), {method: "DELETE"}).then(function(){ toast("Removed " + b.dataset.wtwho + "’s update"); draw(); }).catch(function(e){ b.disabled = false; fail(e); }); }; });
       live.querySelectorAll("[data-ogf]").forEach(function(b){
         var go = function(){ S.ogF = S.ogF === b.dataset.ogf ? null : b.dataset.ogf; draw(); setTimeout(function(){ var t = document.getElementById("ogtable"); if (t && S.ogF) t.scrollIntoView({behavior: "smooth", block: "start"}); }, 250); };
         b.onclick = go; b.onkeydown = function(e){ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
