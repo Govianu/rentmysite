@@ -2334,7 +2334,14 @@ function wtPushState(){
   return Notification.permission === "granted" ? "on" : Notification.permission === "denied" ? "blocked" : "off";
 }
 function wtKey(b64){ var p = (b64 + "===".slice((b64.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"), r = atob(p), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+// whose the pop-ups / notifications on this laptop are: the account that turned them on, while it is still signed in here
+function devOwnerHere(id){ return (S.me.accounts || []).some(function(a){ return a.id === id; }); }
 function wtPush(ask, then, pop){
+  // a page load only renews this laptop's notifications for their owner (or takes them if nobody here owns them);
+  // turning them on by hand takes them over
+  var owner = ""; try { owner = localStorage.getItem("gvPushUid") || ""; } catch (e) {}
+  if (!ask && owner && owner !== S.me.me.id && devOwnerHere(owner)) return;
+  try { localStorage.setItem("gvPushUid", S.me.me.id); } catch (e) {}
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) { if (ask) toast(/iPhone|iPad/.test(navigator.userAgent) ? "On iPhone, add the dashboard to the Home Screen first (Share → Add to Home Screen)" : "This browser can’t show alerts – use Chrome or Edge"); return; }
   var base = API.replace(/\/api$/, "");
   var go = function(){
@@ -2386,6 +2393,9 @@ window.addEventListener("message", function(e){
 // the extension is there but not connected (or connected to someone else): connect it to whoever is signed in here
 function ghPair(){
   if (!S.me || !S.ext || S.ghPairing || (S.ext.paired && S.ext.uid === S.me.me.id)) return;
+  // already this laptop's pop-ups for another account that is still signed in here: keep it (opening someone else's
+  // account in a tab must not move the pop-ups to them) – it moves only when that account signs out of this laptop
+  if (S.ext.paired && S.ext.uid && devOwnerHere(S.ext.uid)) return;
   S.ghPairing = true;
   var hd = {"content-type": "application/json"}, as = tabAs(); if (as) hd["x-crm-as"] = as;
   fetch(API + "/helper/new", {method: "POST", headers: hd, credentials: "same-origin", body: JSON.stringify({base: ghBase(), json: 1})}).then(function(r){ return r.ok ? r.json() : null; }).then(function(x){
