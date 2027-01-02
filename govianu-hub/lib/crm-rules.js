@@ -23,18 +23,20 @@ const HUB_URL = process.env.CRM_URL || 'https://hub.govianu.com/crm';
 // 10 AM – 6 PM (same 15-minute login buffer). Someone's own week off set on Employees → Edit still wins.
 // all: the hours on every working day (a team without weekOff keeps the office's week off).
 // Until 31 December 2026: everyone else 9 AM – 6 PM (log in by 9:15); HR, Architecture and Site Engineer 8:30 – 5:30.
-// From 1 January 2027: everyone 8:30 AM – 5:30 PM (log in by 8:45); Architecture and Site Engineer 8:30 AM – 6 PM.
+// From 1 January 2027: everyone 8:30 AM – 5:30 PM (log in by 8:45); Architecture and Site Engineer 8:30 AM – 6 PM;
+// Sales on Sunday 10:30 AM – 6:30 PM.
 // later: a team's hours that change from a date (the last one whose date has come wins).
 const NEW_HOURS_FROM = '2027-01-01';
 const NEW_HOURS = { start: '08:30', out: '17:30' };
 const TEAM_RULES = {
-  sales: { from: '2026-12-07', name: 'Sales', weekOff: [2], hours: { 0: { start: '10:00', out: '18:00' } } },
+  sales: { from: '2026-12-07', name: 'Sales', weekOff: [2], hours: { 0: { start: '10:00', out: '18:00' } }, later: [{ from: NEW_HOURS_FROM, hours: { 0: { start: '10:30', out: '18:30' } } }] },
   architecture: { from: '2026-12-10', name: 'Architecture', all: { start: '08:30', out: '17:30' }, later: [{ from: NEW_HOURS_FROM, all: { start: '08:30', out: '18:00' } }] },
   siteeng: { from: '2026-12-15', name: 'Site Engineer', all: { start: '08:30', out: '17:30' }, later: [{ from: NEW_HOURS_FROM, all: { start: '08:30', out: '18:00' } }] },
   hrop: { from: '2026-12-10', name: 'HR', all: { start: '08:30', out: '17:30' } },
 };
 // a team's all-day hours on a date, after any later change
 const teamAll = (t, date) => (t?.later || []).filter((x) => date >= x.from).reduce((a, x) => x.all || a, t?.all);
+const teamHours = (t, date) => (t?.later || []).filter((x) => date >= x.from).reduce((a, x) => x.hours || a, t?.hours);
 // the office's own hours on a date (everyone not in a team with its own hours)
 const baseHours = (date) => (date >= NEW_HOURS_FROM ? { start: hm(NEW_HOURS.start, '08:30'), out: hm(NEW_HOURS.out, '17:30') } : { start: START, out: OUT });
 const BUFFER = IN - START, NOLOGIN_GAP = NOLOGIN_AT - START;
@@ -69,7 +71,7 @@ function createRules(ctx) {
   // the hours for a person on a day (Sales on Sunday: 10–6); in = log in by, nologin = when the reminder goes
   function shift(u, date = today()) {
     const t = teamOf(u, date);
-    const b = baseHours(date), h = t?.hours?.[weekday(date)] || teamAll(t, date), start = h ? hm(h.start, '09:00') : b.start, out = h ? hm(h.out, '18:00') : b.out;
+    const b = baseHours(date), h = teamHours(t, date)?.[weekday(date)] || teamAll(t, date), start = h ? hm(h.start, '09:00') : b.start, out = h ? hm(h.out, '18:00') : b.out;
     return { start, in: start + BUFFER, out, nologin: start + NOLOGIN_GAP, absent: null };
   }
   // everyone the rules apply to: active people except admins
@@ -240,7 +242,7 @@ function createRules(ctx) {
     // the office's hours, or a person's own for today (Sales on Sunday: 10–6)
     info: (u) => {
       const d = today(), b = baseHours(d), sh = u ? shift(u) : { start: b.start, in: b.start + BUFFER, out: b.out, nologin: b.start + NOLOGIN_GAP };
-      const teams = Object.values(TEAM_RULES).filter((t) => d >= t.from).map((t) => [t, teamAll(t, d)]).filter(([t, all]) => t.weekOff || t.hours || !all || hm(all.start, '09:00') !== b.start || hm(all.out, '18:00') !== b.out).map(([t, all]) => `${t.name}: ${t.weekOff ? t.weekOff.map((x) => DAYS[x]).join(', ') + ' off' : ''}${all ? ` ${clock(hm(all.start, '09:00'))} – ${clock(hm(all.out, '18:00'))}` : ''}${Object.entries(t.hours || {}).map(([k, h]) => `, ${DAYS[k]} ${clock(hm(h.start, '09:00'))} – ${clock(hm(h.out, '18:00'))}`).join('')}`);
+      const teams = Object.values(TEAM_RULES).filter((t) => d >= t.from).map((t) => [t, teamAll(t, d)]).filter(([t, all]) => t.weekOff || teamHours(t, d) || !all || hm(all.start, '09:00') !== b.start || hm(all.out, '18:00') !== b.out).map(([t, all]) => `${t.name}: ${t.weekOff ? t.weekOff.map((x) => DAYS[x]).join(', ') + ' off' : ''}${all ? ` ${clock(hm(all.start, '09:00'))} – ${clock(hm(all.out, '18:00'))}` : ''}${Object.entries(teamHours(t, d) || {}).map(([k, h]) => `, ${DAYS[k]} ${clock(hm(h.start, '09:00'))} – ${clock(hm(h.out, '18:00'))}`).join('')}`);
       return { startTime: clock(sh.start), inMin: sh.in, outMin: sh.out, inTime: clock(sh.in), outTime: clock(sh.out), noLoginAt: clock(sh.nologin), dprCheckAt: clock(DPR_CHECK_AT), weekOff: u ? offDays(u) : WEEK_OFF, teams: teams.join(' · '), dprTo: DPR_TO, dprCc: DPR_CC };
     },
   };
